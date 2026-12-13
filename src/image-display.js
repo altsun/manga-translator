@@ -16,6 +16,12 @@ export function createImageDisplayGate() {
       shown = { ticket, image };
       return true;
     },
+    rebind(previous, active, display) {
+      const image = this.imageFor(previous, display);
+      if (!image || !active || previous.id !== active.id ||
+          previous.imageBlob !== active.imageBlob) return false;
+      return this.commit(this.begin(active), active, image);
+    },
     imageFor(active, display) {
       if (!shown || !this.isCurrent(shown.ticket, active) || !display.complete ||
           display.currentSrc !== shown.image.src) return null;

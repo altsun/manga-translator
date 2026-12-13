@@ -24,3 +24,19 @@ test("new request and changed blob invalidate a same-page image", () => {
   page.imageBlob = {};
   assert.equal(gate.commit(second, page, { src: "blob:old" }), false);
 });
+
+test("undo rebinds the same page/blob without allowing a new image to use the old mask", () => {
+  const gate = createImageDisplayGate();
+  const before = { id: "p", imageBlob: {} };
+  const after = { ...before };
+  const image = { src: "blob:page" };
+  const display = { complete: true, currentSrc: image.src };
+  const ticket = gate.begin(before);
+  assert.equal(gate.commit(ticket, before, image), true);
+  assert.equal(gate.rebind(before, { ...after, imageBlob: {} }, display), false);
+  assert.equal(gate.rebind(before, { ...after, id: "q" }, display), false);
+  assert.equal(gate.rebind(before, after, { ...display, currentSrc: "blob:other" }), false);
+  assert.equal(gate.rebind(before, after, display), true);
+  assert.equal(gate.imageFor(after, display), image);
+  assert.equal(gate.commit(ticket, before, image), false);
+});

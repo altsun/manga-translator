@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 25 unit tests and the three existing
+the detection edge is excluded. The 27 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -90,3 +90,22 @@ and load state. The overlap model also simulates loss of the crop canvas:
 only the detected fill is omitted, and the explicit rectangle and
 quadrilateral remain ordered. These checks do not simulate browser resource
 limits, image decoding, painting or event dispatch.
+
+### Undo/Redo and archive admission
+
+History may replace the active page object without changing its blob. The
+gate rebinds only if the visible image still matches the prior ticket and
+the replacement has the same page ID and blob; otherwise it requests a fresh
+render. The unit test rejects changed IDs, changed blobs, mismatched sources
+and an old ticket after a successful rebind.
+
+Before archive open can replace editor state, all declared original/clean
+images must exist and decode in the candidate, in sequence. A render error
+during open also rejects before persistence, history reset, or success.
+The bounded model runs the actual importer with archive and decoder doubles
+through 162 availability/decodability and active-page combinations. It
+checks the modeled commit stays unchanged on rejection. Source wiring checks
+that archive admission and strict render precede persistence, and retained
+negative controls show that skipping decoding admits unreadable bytes and
+that a non-strict render violates the ordering contract. This does not
+exercise browser image decoders or a real IndexedDB transaction.

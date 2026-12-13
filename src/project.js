@@ -172,7 +172,18 @@ export async function exportProject(state) {
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
-export async function importProject(file) {
+async function decodeArchiveImage(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    await loadImage(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Validate into a detached candidate before the caller changes the editor
+// or writes anything to IndexedDB. Decode sequentially for large archives.
+export async function importProject(file, decodeImage = decodeArchiveImage) {
   const zip = await JSZip.loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
@@ -186,13 +197,21 @@ export async function importProject(file) {
   Object.assign(state.settings, data.settings || {});
   for (const p of data.pages || []) {
     const imgEntry = zip.file(p.imageFile);
-    if (!imgEntry) continue;
+    const pageLabel = state.pages.length + 1;
+    if (!imgEntry) throw new Error(`Thiếu ảnh gốc của trang ${pageLabel}.`);
     const blob = await imgEntry.async("blob");
     const typed = blob.slice(0, blob.size, p.mime || blob.type || "image/png");
     let cleanBlob = null;
     if (p.cleanFile) {
       const cleanEntry = zip.file(p.cleanFile);
-      if (cleanEntry) cleanBlob = await cleanEntry.async("blob");
+      if (!cleanEntry) throw new Error(`Thiếu ảnh đã xoá chữ của trang ${pageLabel}.`);
+      cleanBlob = await cleanEntry.async("blob");
+    }
+    try {
+      await decodeImage(typed);
+      if (cleanBlob) await decodeImage(cleanBlob);
+    } catch {
+      throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
     }
     state.pages.push({
       id: p.id || uid("p"),

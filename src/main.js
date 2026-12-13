@@ -743,12 +743,12 @@ function renderAll() {
   if (state.display.compare) renderResult();
 }
 function applySnapshot(snap) {
-  const ids = new Set(snap.pages.map((p) => p.id));
+  const previousActive = activePage();
+  const nextPages = new Map(snap.pages.map((p) => [p.id, p]));
   for (const p of state.pages) {
-    if (!ids.has(p.id)) {
-      dropPageImage(p.id);
-      dropCleanImage(p.id);
-    }
+    const next = nextPages.get(p.id);
+    if (!next || next.imageBlob !== p.imageBlob) dropPageImage(p.id);
+    if (!next || next.cleanBlob !== p.cleanBlob) dropCleanImage(p.id);
   }
   const oldThumbs = new Map(state.pages.map((p) => [p.id, p.thumb]));
   state.name = snap.name;
@@ -763,6 +763,9 @@ function applySnapshot(snap) {
   if (!state.pages.some((p) => p.id === selectedId)) selectedId = null;
   initTransUI();
   initGeminiLimitsUI();
+  if (!imageDisplay.rebind(previousActive, activePage(), els.pageImg)) {
+    void renderActive();
+  }
   renderAll();
   for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${p.id}"] img`));
   persist(state).catch(() => {});
@@ -927,7 +930,7 @@ async function setActivePage(id) {
 const imageDisplay = createImageDisplayGate();
 els.pageImg.addEventListener("load", scheduleOverlayFills);
 
-async function renderActive() {
+async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
   const ticket = imageDisplay.begin(page);
   els.overlay.replaceChildren();
@@ -947,10 +950,14 @@ async function renderActive() {
   try {
     ({ img } = await getPageImage(page));
   } catch (err) {
+    if (throwOnError) throw err;
     if (imageDisplay.isCurrent(ticket, activePage())) setStatus(`Lỗi tải trang: ${err.message}`);
     return;
   }
-  if (!imageDisplay.commit(ticket, activePage(), img)) return;
+  if (!imageDisplay.commit(ticket, activePage(), img)) {
+    if (throwOnError) throw new Error("Trang đang mở đã thay đổi.");
+    return;
+  }
   els.pageImg.src = img.src;
   page.width = img.naturalWidth;
   page.height = img.naturalHeight;
@@ -3529,7 +3536,7 @@ async function loadProjectFile(file) {
     if (!state.palette) state.palette = [];
     els.projectName.value = state.name || "";
     renderGlobalFields();
-    await renderActive();
+    await renderActive({ throwOnError: true });
     renderPages();
     applyCompareUI();
     applyToolsPos();

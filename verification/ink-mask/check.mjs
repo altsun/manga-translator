@@ -167,7 +167,7 @@ function checkFillWiring(render, main) {
   assert.match(render, /shape\.kind === "runs" \? 0 : r\.style\.feather/);
   assert.match(render, /export function paintOverlayFills[\s\S]+?regionFills\(regions,/);
   assert.match(render, /function drawMasks[\s\S]+?of regionFills\(/);
-  assert.match(main, /if \(!imageDisplay\.commit\(ticket, activePage\(\), img\)\) return;\s*els\.pageImg\.src = img\.src;/);
+  assert.match(main, /if \(!imageDisplay\.commit\(ticket, activePage\(\), img\)\) \{[\s\S]*?return;\s*\}\s*els\.pageImg\.src = img\.src;/);
   assert.match(main, /const img = imageDisplay\.imageFor\(page, els\.pageImg\);\s*if \(img\) paintOverlayFills\(layer, img, page\.regions\)/);
 }
 checkFillWiring(renderSource, mainSource);
@@ -288,3 +288,64 @@ stale.begin(pageB);
 assert.equal(stale.commit(ticket, pageB, first), false);
 assert.throws(() => assert.equal(true, stale.commit(ticket, pageB, first)));
 console.log(`${gateEvents.length} image-request schedules, ${displayCases} display observations, and stale-commit control passed.`);
+
+// Preflight model: all four declared images must exist and decode before
+// importProject returns a candidate to the editor, regardless of active page.
+const { importProject } = await import("../../src/project.js");
+const archivePaths = ["a.png", "a.clean.png", "b.png", "b.clean.png"];
+const statuses = ["missing", "unreadable", "valid"];
+const previousZip = globalThis.JSZip;
+let archiveStates = 0;
+try {
+  globalThis.JSZip = {
+    loadAsync: async ({ entries, activeId }) => ({
+      file(name) {
+        if (name === "project.json") return { async: async () => JSON.stringify({
+          activeId,
+          pages: ["a", "b"].map(id => ({ id, imageFile: id + ".png", cleanFile: id + ".clean.png" })),
+        }) };
+        return entries[name] === "missing" ? null : { async: async () => new Blob([entries[name]]) };
+      },
+    }),
+  };
+  for (let state = 0; state < 3 ** archivePaths.length; state++) {
+    const entries = Object.fromEntries(archivePaths.map((p, i) =>
+      [p, statuses[Math.floor(state / 3 ** i) % 3]]));
+    for (const activeId of ["a", "b"]) {
+      const accepted = archivePaths.every(p => entries[p] === "valid");
+      const prior = { saved: "old project", history: ["old project"] };
+      const candidate = importProject({ entries, activeId }, async (image) => {
+        if (await image.text() !== "valid") throw new Error("invalid pixels");
+      }).then((model) => {
+        prior.saved = model;
+        prior.history = [model];
+        return model;
+      });
+      if (accepted) {
+        const model = await candidate;
+        assert.equal(model.pages.length, 2);
+        assert.equal(model.activeId, activeId);
+        assert.equal(prior.saved, model);
+        assert.deepEqual(prior.history, [model]);
+      } else {
+        await assert.rejects(candidate);
+        assert.deepEqual(prior, { saved: "old project", history: ["old project"] });
+        // Without preflight, a declared but undecodable image could be accepted.
+        if (!Object.values(entries).includes("missing")) {
+          assert.equal((await importProject({ entries, activeId }, async () => {})).pages.length, 2);
+        }
+      }
+      archiveStates++;
+    }
+  }
+} finally { globalThis.JSZip = previousZip; }
+const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
+  mainSource.indexOf("/* ---------------- UI wiring"));
+function checkImportOrder(source) {
+  assert.match(source, /const next = await importProject\(file\);[\s\S]*?state = next;[\s\S]*?await renderActive\(\{ throwOnError: true \}\);[\s\S]*?await persist\(state\);[\s\S]*?resetHistory\(\)/);
+}
+checkImportOrder(archiveOpen);
+assert.throws(() => checkImportOrder(archiveOpen.replace("await renderActive({ throwOnError: true })", "await renderActive()")));
+const snap = mainSource.slice(mainSource.indexOf("function applySnapshot("), mainSource.indexOf("function undo("));
+assert.match(snap, /state\.pages = snap\.pages[\s\S]*?imageDisplay\.rebind\(previousActive, activePage\(\), els\.pageImg\)[\s\S]*?void renderActive\(\);[\s\S]*?renderAll\(\)/);
+console.log(`${archiveStates} archive admission states; decode bypass and swallowed-render controls rejected.`);
