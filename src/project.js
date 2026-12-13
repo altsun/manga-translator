@@ -1,6 +1,6 @@
 import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
-import { defaultStyle, rectangleDimensions } from "./regions.js";
+import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -252,7 +252,12 @@ function decodeArchiveRegion(region, pageLabel) {
   }
   const style = archiveStyle(region.style, region.h, fail);
   const dimensions = shape === "rect" ? rectangleDimensions(region.w, region.h) : {};
-  return { ...region, ...dimensions, id: region.id || uid("r"), shape, text: region.text ?? "",
+  // Older v1 editors round-tripped extension fields verbatim. An unrelated
+  // legacy value under this newly reserved name must not block recovery.
+  const { translationPosition, ...rest } = region;
+  const anchor = validTranslationPosition(translationPosition)
+    ? { translationPosition: { x: translationPosition.x, y: translationPosition.y } } : {};
+  return { ...rest, ...dimensions, ...anchor, id: region.id || uid("r"), shape, text: region.text ?? "",
     source: region.source ?? "", rot: region.rot ?? 0, style };
 }
 

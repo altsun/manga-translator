@@ -7,7 +7,8 @@ import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
 const openSource = extract("async function loadProjectFile(", "/* ---------------- UI wiring");
-const displaySource = extract("async function renderActive(", "function fitScale(") +
+const displaySource = extract("let resultRaster = null;", "function scheduleResult(") +
+  extract("async function renderActive(", "function fitScale(") +
   extract("async function renderResult(", "/* ---------------- Overlay");
 
 export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource, alteredOpen = openSource }) {
@@ -52,6 +53,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       return { img };
     },
     workingImage: async () => { canvasStarted(); await release; if (failure === "working") throw Error("working"); return img; },
+    renderResultRegions() { resultGuides = ["new"]; },
     updateResultEmpty: noop, globalTextStyle: () => ({ size: 24 }),
     renderPage: (_img, _regions, options) => {
       if (failure === "canvas") throw Error("canvas");
@@ -75,6 +77,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       // Let an open that forgot to await comparison reach its success status.
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(ctx.document.body.inert, true);
+      assert.deepEqual(resultGuides, [], "no interactive guides before the new comparison paints");
       assert.ok(!statuses.some((s) => s.startsWith("Đã mở ")));
       if (separateBackground) await ctx.renderResult();
       if (failure === "stale") page.imageBlob = {};
@@ -92,7 +95,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   assert.deepEqual(rows, !committed ? ["old"] : failure === "pages" ? [] : ["new"]);
   const expectedUI = !committed ? ["old"] : ["original", "pages"].includes(failure) ? [] : ["new"];
   assert.deepEqual(regionRows, expectedUI);
-  assert.deepEqual(resultGuides, committed ? [] : ["old"]);
+  assert.deepEqual(resultGuides, !committed ? ["old"] : expectsCompare && failure === "none" ? ["new"] : []);
   assert.deepEqual(inspector, expectedUI);
   assert.equal(ctx.document.body.inert, false);
   assert.equal(gate.active, false);
@@ -121,7 +124,7 @@ test("negative controls detect missing inspector invalidation and a TM checkpoin
   }));
   await assert.rejects(checkDisplay({
     compare: true, failure: "pages", clean: false, separateBackground: false,
-    alteredOpen: openSource.replace("els.resultRegions.replaceChildren();", ""),
+    alteredOpen: openSource.replace("els.resultRegions.replaceChildren();", "").replace("clearResultRaster();", ""),
   }), { name: "AssertionError" });
   await assert.rejects(checkDisplay({
     compare: false, failure: "none", clean: false, separateBackground: false,

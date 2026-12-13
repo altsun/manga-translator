@@ -51,7 +51,7 @@ try {
     for (const f of ["left", "top", "width", "height", "transform"])
       check(a.style[f] === b.style[f], "rectangle " + f);
     check(get("#overlay polygon").getAttribute("points") === get("#resultRegions polygon").getAttribute("points"), "quad points");
-    check(frame.contentWindow.getComputedStyle(b).pointerEvents === "none", "pointer transparency");
+    check(frame.contentWindow.getComputedStyle(b).pointerEvents === "auto", "translation guides accept pointers");
   };
   compareGeometry();
   check(!get("#showRegionLabels").checked && !get("#overlay .tag"), "default label hidden");
@@ -71,6 +71,28 @@ try {
   const pointer = (target, type, x, y) => target.dispatchEvent(
     new win.PointerEvent(type, {bubbles: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1}),
   );
+  const right = () => get("#resultRegions .box");
+  const left = () => get("#overlay .box");
+  const rightStart = right().style.left;
+  const leftStart = left().style.left;
+  const rightRect = right().getBoundingClientRect();
+  pointer(right(), "pointerdown", rightRect.left + 10, rightRect.top + 10);
+  check(left().classList.contains("selected") && right().classList.contains("selected"), "right click highlights both");
+  const priorRaster = get("#resultCanvas").toDataURL();
+  pointer(win, "pointermove", rightRect.left + 36, rightRect.top + 22);
+  check(left().style.left === leftStart && right().style.left !== rightStart, "right drag leaves left fixed");
+  await until(() => get("#resultCanvas").toDataURL() !== priorRaster);
+  const placed = right().style.left;
+  const pressK = () => frame.contentDocument.documentElement.dispatchEvent(
+    new win.KeyboardEvent("keydown", {key:"k", bubbles:true}));
+  pressK();
+  check(right().classList.contains("keep"), "K enables Keep during the drag");
+  pointer(win, "pointermove", rightRect.left + 80, rightRect.top + 62);
+  pressK();
+  pointer(win, "pointermove", rightRect.left + 110, rightRect.top + 82);
+  check(!right().classList.contains("keep") && right().style.left === placed,
+    "disabling Keep cannot resume the cancelled pointer gesture");
+  pointer(win, "pointerup", rightRect.left + 110, rightRect.top + 82);
   let box = get("#overlay .box");
   let rect = box.getBoundingClientRect();
   pointer(box, "pointerdown", rect.left + 10, rect.top + 10);
@@ -78,7 +100,7 @@ try {
   const start = box.style.left;
   pointer(win, "pointermove", rect.left + 35, rect.top + 37);
   check(box === get("#overlay .box") && box.style.left !== start, "stable original during move");
-  compareGeometry();
+  check(right().style.left === placed, "left drag leaves translated position fixed");
   pointer(win, "pointerup", rect.left + 35, rect.top + 37);
   box = get("#overlay .box");
   rect = box.getBoundingClientRect();
@@ -87,15 +109,69 @@ try {
   const beforeResize = box.style.width;
   pointer(win, "pointermove", rect.right + 23, rect.bottom + 21);
   check(box === get("#overlay .box") && beforeResize !== box.style.width, "stable original during resize");
-  compareGeometry();
+  check(right().style.width === box.style.width, "shared size follows resize");
   pointer(win, "pointerup", rect.right + 23, rect.bottom + 21);
+  const qRight = () => get("#resultRegions polygon");
+  const qLeft = () => get("#overlay polygon");
+  qRight().dispatchEvent(new win.KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+  check(qRight().getAttribute("aria-pressed") === "true" && qLeft().classList.contains("selected"), "quad keyboard selection");
+  const xBeforeKey = qRight().getAttribute("points");
+  qRight().dispatchEvent(new win.KeyboardEvent("keydown", {key:"ArrowRight", shiftKey:true, bubbles:true}));
+  check(qRight().getAttribute("points") !== xBeforeKey && qRight() === frame.contentDocument.activeElement,
+    "keyboard move restores focus");
+  const reset = get("#btnResetTranslationPosition");
+  check(reset, "inspector reset reachable from source selection");
+  reset.click();
+  check(qRight().getAttribute("points") === qLeft().getAttribute("points"), "inspector resets translation to source");
+  const measureAnchors = () => {
+    const scale = Number(get("#resultRegions svg").getAttribute("width")) / 320;
+    const rectAnchor = {x:(parseFloat(right().style.left)+parseFloat(right().style.width)/2)/scale,
+      y:(parseFloat(right().style.top)+parseFloat(right().style.height)/2)/scale};
+    const vertices = qRight().getAttribute("points").split(" ").map(s=>s.split(",").map(Number));
+    const quadAnchor = {x:vertices.reduce((sum,p)=>sum+p[0],0)/vertices.length,
+      y:vertices.reduce((sum,p)=>sum+p[1],0)/vertices.length};
+    return [rectAnchor,quadAnchor];
+  };
+  const qBefore = qRight().getAttribute("points");
+  const qSource = qLeft().getAttribute("points");
+  const qr = qRight().getBoundingClientRect();
+  pointer(qRight(), "pointerdown", qr.left + 5, qr.top + 5);
+  pointer(win, "pointermove", qr.left + 25, qr.top + 17);
+  check(qBefore !== qRight().getAttribute("points") && qSource === qLeft().getAttribute("points"), "independent quad placement");
+  pointer(win, "pointerup", qr.left + 25, qr.top + 17);
+  const expectedAnchors = measureAnchors();
   get("#compareToggle").click();
+  const preview = () => get("#overlay [data-preview-for='" + left().dataset.id + "']");
+  let solo = left();
+  const bounds = solo.getBoundingClientRect();
+  pointer(solo.querySelector('[data-dir="se"]'), "pointerdown", bounds.right, bounds.bottom);
+  solo = left();
+  const oldPreview = preview();
+  const anchorX = parseFloat(oldPreview.style.left) + parseFloat(oldPreview.style.width) / 2;
+  pointer(win, "pointermove", bounds.right + 18, bounds.bottom + 15);
+  check(solo === left(), "single-pane guide retains drag identity");
+  check(oldPreview !== preview() && preview().style.width === solo.style.width, "single-pane preview follows live resize");
+  check(Math.abs(parseFloat(preview().style.left) + parseFloat(preview().style.width) / 2 - anchorX) < 0.01,
+    "single-pane resize keeps independent text center");
+  pointer(win, "pointerup", bounds.right + 18, bounds.bottom + 15);
   get("#showBoxes").click();
   check(!get("#overlay .box") && !get("#resultRegions .box"), "single-pane guides off");
   check([...frame.contentDocument.querySelectorAll("#overlay .preview")].some(n => n.textContent === "…"), "actual punctuation retained");
+  const findAnchors = (project) => [a.id,b.id].map(id =>
+    project?.pages[0]?.regions.find(r => r.id === id)?.translationPosition);
+  const samePosition = (p,a) => p && Math.abs(p.x-a.x)<0.02 && Math.abs(p.y-a.y)<0.02;
+  let saved;
+  await until(() => {
+    void restore().then(p => { saved = findAnchors(p); });
+    return saved?.every((p,i) => samePosition(p,expectedAnchors[i]));
+  });
   frame.contentWindow.location.reload();
   await until(loaded);
   check(get("#showRegionLabels").checked && get("#overlay .tag"), "persist opt-in");
+  check(measureAnchors().every((p,i) => samePosition(p,saved[i])),
+    "saved and reloaded rectangle and polygon anchors match");
+  check(right().style.left !== left().style.left, "independent rectangle survives reload");
+  check(qRight().getAttribute("points") !== qLeft().getAttribute("points"), "independent polygon survives reload");
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + error.message;

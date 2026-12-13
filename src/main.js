@@ -27,6 +27,9 @@ import {
   enableCustomTextStyle,
   regionSize,
   regionCenter,
+  translationCenter,
+  translationRegion,
+  pinTranslationPosition,
   regionAngleDeg,
   regionBounds,
   rectCorners,
@@ -963,6 +966,7 @@ els.pageImg.addEventListener("load", scheduleOverlayFills);
 async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
   const ticket = imageDisplay.begin(page);
+  if (!resultRasterMatches(page)) clearResultRaster();
   els.overlay.replaceChildren();
   els.resultRegions.replaceChildren();
   els.pageImg.removeAttribute("src");
@@ -1113,6 +1117,24 @@ function zoomToRegion(r) {
 
 /* ---------------- Result (khung đối chiếu) ---------------- */
 let resultRaf = null;
+let resultRaster = null;
+
+function resultRasterMatches(page) {
+  return !!page && resultRaster?.page === page &&
+    resultRaster.imageBlob === page.imageBlob && resultRaster.cleanBlob === page.cleanBlob;
+}
+
+function clearResultRaster() {
+  resultRaster = null;
+  els.resultRegions.replaceChildren();
+  els.resultCanvas.width = 0;
+}
+
+function publishResultRaster(page, imageBlob, cleanBlob) {
+  resultRaster = { page, imageBlob, cleanBlob };
+  renderResultRegions(page, state.display.scale);
+}
+
 function scheduleResult() {
   if (!state.display.compare || projectOpen.awaitingDisplay) return;
   if (resultRaf) cancelAnimationFrame(resultRaf);
@@ -1133,6 +1155,7 @@ async function renderResult({ throwOnError = false } = {}) {
   if (!state.display.compare || (!throwOnError && projectOpen.awaitingDisplay)) return;
   const page = activePage();
   if (!page) return;
+  if (!resultRasterMatches(page)) clearResultRaster();
   const imageBlob = page.imageBlob;
   const cleanBlob = page.cleanBlob;
   const isCurrent = () => state.display.compare && activePage() === page &&
@@ -1152,11 +1175,13 @@ async function renderResult({ throwOnError = false } = {}) {
     if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(canvas, 0, 0);
+    publishResultRaster(page, imageBlob, cleanBlob);
     els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
     els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
     els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
     els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
   } catch (err) {
+    if (isCurrent()) clearResultRaster();
     if (throwOnError) throw err;
     if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
   }
@@ -1265,20 +1290,47 @@ function regionBox(r, s, selected = false) {
 }
 
 function renderResultRegions(page, scale) {
-  if (!page || !state.display.compare || !state.display.showBoxes) {
+  if (!resultRasterMatches(page) || !state.display.compare || !state.display.showBoxes) {
     els.resultRegions.replaceChildren();
     return;
   }
+  const focused = document.activeElement;
+  const focusId = focused && els.resultRegions.contains(focused) ? focused.dataset.id : null;
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
   for (const r of page.regions) {
-    if (r.shape === "quad") {
-      if (r.quad) svg.appendChild(regionPolygon(r, scale));
-    } else {
-      nodes.push(regionBox(r, scale));
-    }
+    const translated = translationRegion(r);
+    const selected = r.id === selectedId;
+    const guide = translated.shape === "quad"
+      ? translated.quad && regionPolygon(translated, scale, selected)
+      : regionBox(translated, scale, selected);
+    if (!guide) continue;
+    guide.dataset.id = r.id;
+    guide.setAttribute("tabindex", "0");
+    guide.setAttribute("role", "button");
+    guide.setAttribute("aria-pressed", String(selected));
+    guide.setAttribute("aria-label", r.text?.trim() || r.source?.trim() || "Chọn vùng dịch");
+    guide.style.cursor = r.style.keep ? "pointer" : "move";
+    if (translated.shape === "quad") svg.appendChild(guide);
+    else nodes.push(guide);
   }
   els.resultRegions.replaceChildren(...nodes);
+  if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
+}
+
+function translatedPreview(r, scale) {
+  const translated = translationRegion(r);
+  const { w, h } = regionSize(translated);
+  const preview = makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), scale);
+  preview.dataset.previewFor = r.id;
+  return preview;
+}
+
+function refreshSinglePanePreview(r, scale) {
+  if (state.display.compare || !r.text || r.style.keep) return;
+  // Do not rebuild the original overlay: the in-progress resize owns its box.
+  const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
+  if (current) current.replaceWith(translatedPreview(r, scale));
 }
 
 function renderOverlay() {
@@ -1324,21 +1376,14 @@ function renderOverlay() {
   }
   frag.appendChild(svg);
 
-  // 3) khung chữ nhật (DOM box) + preview + tay cầm
+  if (showResultOnOrig) {
+    for (const r of page.regions) {
+      if (!r.text || r.style.keep) continue;
+      frag.appendChild(translatedPreview(r, s));
+    }
+  }
   for (const r of page.regions) {
-    if (r.shape === "quad") {
-      if (showResultOnOrig && r.text && !r.style.keep) {
-        const size = regionSize(r);
-        frag.appendChild(makePreview(r, size.w, size.h, regionCenter(r), regionAngleDeg(r), s));
-      }
-      continue;
-    }
-    if (!state.display.showBoxes) {
-      if (showResultOnOrig && r.text && !r.style.keep) {
-        frag.appendChild(makePreview(r, r.w, r.h, regionCenter(r), regionAngleDeg(r), s));
-      }
-      continue;
-    }
+    if (r.shape === "quad" || !state.display.showBoxes) continue;
     const box = regionBox(r, s, r.id === selectedId);
     box.dataset.id = r.id;
     if (r.cls !== "text_bubble" || showRegionLabels) {
@@ -1348,16 +1393,6 @@ function renderOverlay() {
         r.source ? " • " + r.source.slice(0, 18) : ""
       }`;
       box.appendChild(tag);
-    }
-    if (showResultOnOrig && r.text && !r.style.keep) {
-      const pv = makePreview(r, r.w, r.h, { x: r.x + r.w / 2, y: r.y + r.h / 2 }, 0, s);
-      pv.style.position = "absolute";
-      pv.style.left = "0";
-      pv.style.top = "0";
-      pv.style.width = "100%";
-      pv.style.height = "100%";
-      pv.style.transform = "";
-      box.appendChild(pv);
     }
     for (const dir of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
       const h = document.createElement("div");
@@ -1392,8 +1427,8 @@ function syncOverflowWarning(r = activeRegion()) {
 
 /* ---------------- Overlay interaction ---------------- */
 
-function toImageCoords(e) {
-  const rect = els.stage.getBoundingClientRect();
+function toImageCoords(e, stage = els.stage) {
+  const rect = stage.getBoundingClientRect();
   const s = state.display.scale;
   return { x: (e.clientX - rect.left) / s, y: (e.clientY - rect.top) / s };
 }
@@ -1526,8 +1561,59 @@ async function applyBrush() {
   }
 }
 
+function resultRegionForEvent(e) {
+  const guide = e.target.closest("[data-id]");
+  const page = activePage();
+  if (!guide || !state.display.compare || !state.display.showBoxes || !resultRasterMatches(page)) return null;
+  return page.regions.find(r => r.id === guide.dataset.id);
+}
+
+els.resultRegions.addEventListener("pointerdown", (e) => {
+  if (projectOpen.active || busy || drag || currentStroke || drawStart || e.button !== 0) return;
+  const r = resultRegionForEvent(e);
+  if (!r) return;
+  if (r.id !== selectedId) select(r.id);
+  lastClick = { id: null, t: 0 };
+  if (!r.style.keep) {
+    drag = { mode: "translationMove", region: r, pointerId: e.pointerId,
+      start: toImageCoords(e, els.resultStage), orig: translationCenter(r), moved: false };
+    // Capture on the stable parent; guide children are rebuilt while dragging.
+    try { els.resultRegions.setPointerCapture(e.pointerId); } catch { /* No active capture. */ }
+  }
+  e.preventDefault();
+});
+
+const RESULT_ARROWS = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+function placeTranslation(region, page, x, y) {
+  if (region.style.keep || !Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
+  const next = {x:clamp(x,0.5,page.width-0.5), y:clamp(y,0.5,page.height-0.5)};
+  const prior = translationCenter(region);
+  if (prior.x === next.x && prior.y === next.y) return false;
+  region.translationPosition = next;
+  return true;
+}
+
+els.resultRegions.addEventListener("keydown", (e) => {
+  if (projectOpen.active || busy || drag || e.altKey || e.ctrlKey || e.metaKey) return;
+  const arrow = Object.hasOwn(RESULT_ARROWS, e.key) ? RESULT_ARROWS[e.key] : null;
+  if (!arrow && e.key !== "Enter" && e.key !== " ") return;
+  const r = resultRegionForEvent(e);
+  if (!r) return;
+  if (r.id !== selectedId) select(r.id);
+  if (arrow && !r.style.keep) {
+    const p = translationCenter(r), step = e.shiftKey ? 10 : 1;
+    if (placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
+      renderOverlay();
+      renderFields();
+      persistSoon();
+    }
+  }
+  els.resultRegions.querySelector(`[data-id="${CSS.escape(r.id)}"]`)?.focus({preventScroll:true});
+  e.preventDefault();
+});
+
 els.overlay.addEventListener("pointerdown", (e) => {
-  if (busy && !queueRunning) return;
+  if (drag?.mode === "translationMove" || (busy && !queueRunning)) return;
   if (brushMode) {
     startStroke(e);
     e.preventDefault();
@@ -1639,6 +1725,20 @@ window.addEventListener("pointermove", (e) => {
     return;
   }
   if (!drag) return;
+  if (drag.mode === "translationMove") {
+    const page = activePage();
+    if (e.pointerId !== drag.pointerId || !resultRasterMatches(page) || !page.regions.includes(drag.region)) return;
+    const p = toImageCoords(e, els.resultStage);
+    const dx = Math.round(p.x - drag.start.x);
+    const dy = Math.round(p.y - drag.start.y);
+    if (!drag.moved && !dx && !dy) return;
+    if (!placeTranslation(drag.region, page, drag.orig.x + dx, drag.orig.y + dy)) return;
+    drag.moved = true;
+    renderResultRegions(page, state.display.scale);
+    scheduleResult();
+    e.preventDefault();
+    return;
+  }
   const s = state.display.scale;
   const p = toImageCoords(e);
   const r = drag.region;
@@ -1654,6 +1754,7 @@ window.addEventListener("pointermove", (e) => {
     const dx = p.x - drag.start.x;
     const dy = p.y - drag.start.y;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+    if (dx || dy) pinTranslationPosition(r);
     r.quad = drag.origQuad.map((q) => [Math.round(q[0] + dx), Math.round(q[1] + dy)]);
     syncQuadBbox(r);
     renderOverlay();
@@ -1675,8 +1776,11 @@ window.addEventListener("pointermove", (e) => {
   const dy = p.y - drag.start.y;
   if (Math.abs(dx) > 3 || Math.abs(dy) > 3 || drag.mode === "resize") drag.moved = true;
   if (drag.mode === "move") {
-    r.x = Math.round(drag.orig.x + dx);
-    r.y = Math.round(drag.orig.y + dy);
+    const x = Math.round(drag.orig.x + dx);
+    const y = Math.round(drag.orig.y + dy);
+    if (x !== r.x || y !== r.y) pinTranslationPosition(r);
+    r.x = x;
+    r.y = y;
   } else if (drag.mode === "resize") {
     const a = ((drag.orig.rot || 0) * Math.PI) / 180;
     const cos = Math.cos(a);
@@ -1705,12 +1809,31 @@ window.addEventListener("pointermove", (e) => {
     r.y = Math.round(ncy - nh / 2);
   }
   positionBox(drag.boxEl, r, s);
+  refreshSinglePanePreview(r, s);
   renderResultRegions(activePage(), s);
   scheduleOverlayFills();
   e.preventDefault();
 });
 
-window.addEventListener("pointerup", () => {
+function finishTranslationDrag(e) {
+  if (drag?.mode !== "translationMove" || drag.pointerId !== e.pointerId) return false;
+  const d = drag;
+  drag = null;
+  if (d.moved) {
+    renderOverlay();
+    renderFields();
+    schedulePersist();
+  }
+  return true;
+}
+
+window.addEventListener("pointercancel", finishTranslationDrag);
+els.resultRegions.addEventListener("lostpointercapture", finishTranslationDrag);
+window.addEventListener("pointerup", (e) => {
+  if (drag?.mode === "translationMove") {
+    finishTranslationDrag(e);
+    return;
+  }
   if (projectOpen.active) return;
   if (currentStroke) {
     endStroke();
@@ -1794,10 +1917,20 @@ function finishDraw(a, b) {
   persistSoon();
 }
 
+function setRegionKeep(r, keep) {
+  r.style.keep = keep;
+  if (!keep || drag?.mode !== "translationMove" || drag.region !== r) return;
+  const pointerId = drag.pointerId;
+  drag = null;
+  // Clear ownership before releasing capture, so a late event cannot finish
+  // a stale gesture if Keep is immediately switched off again.
+  if (els.resultRegions.hasPointerCapture(pointerId)) els.resultRegions.releasePointerCapture(pointerId);
+}
+
 function toggleKeep() {
   const r = activeRegion();
   if (!r) return;
-  r.style.keep = !r.style.keep;
+  setRegionKeep(r, !r.style.keep);
   renderOverlay();
   renderRegionsList();
   renderFields();
@@ -2031,6 +2164,7 @@ function renderFields() {
       <input type="number" id="fldOutlineWidth" min="0" max="10" value="${escapeHtml(r.style.outlineWidth || 2)}" style="max-width:64px"/>
     </div>
 
+    ${r.translationPosition ? '<div class="region-actions"><button type="button" id="btnResetTranslationPosition">Đưa chữ dịch về vùng gốc</button></div>' : ""}
     <details class="adv-fields">
       <summary>Nâng cao</summary>
     <div class="row">
@@ -2234,9 +2368,15 @@ function renderFields() {
     refresh();
   });
   on("#fldKeep", "change", (e) => {
-    r.style.keep = e.target.checked;
+    setRegionKeep(r, e.target.checked);
     renderOverlay();
     renderRegionsList();
+    schedulePersist();
+  });
+  on("#btnResetTranslationPosition", "click", () => {
+    delete r.translationPosition;
+    renderOverlay();
+    renderFields();
     schedulePersist();
   });
   on("#fldRot", "input", (e) => {
@@ -3688,7 +3828,7 @@ async function loadProjectFile(file) {
     applyToolsPos();
     if (resultRaf !== null) cancelAnimationFrame(resultRaf);
     resultRaf = null;
-    els.resultCanvas.width = 0;
+    clearResultRaster();
     await renderPages();
     await renderActive({ throwOnError: true });
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);

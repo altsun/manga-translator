@@ -762,7 +762,11 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 .help-body .steps li { line-height: 1.9; }
 
 /* Region guides belong to the editor, never to the exported canvas. */
-.result-regions, .result-regions * { pointer-events: none; }
+.result-regions { pointer-events: none; }
+.result-regions [data-id] { pointer-events: auto; touch-action: none; }
+.result-regions [data-id].keep { cursor: pointer; }
+.result-regions svg:has([data-id]) { touch-action: none; }
+.result-regions [data-id]:focus-visible { outline: 2px solid var(--select); }
 @media (max-width: 480px) {
   .zoombar .zone.left { flex-wrap: wrap; }
 }
