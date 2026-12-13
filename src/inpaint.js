@@ -129,6 +129,22 @@ function resizeCanvas(src, size, smooth) {
   return c;
 }
 
+// Clip the soft blend to the text mask; the detector does not supply a true outline.
+export function blendInpaintRegion(ctx, tile, win, shape, preserveBorder) {
+  if (!preserveBorder) {
+    ctx.drawImage(tile, win.x, win.y);
+    return;
+  }
+  ctx.save();
+  try {
+    pathShape(ctx, shape);
+    ctx.clip();
+    ctx.drawImage(tile, win.x, win.y);
+  } finally {
+    ctx.restore();
+  }
+}
+
 /**
  * Xoá chữ bằng LaMa manga int8 (input 512 cố định), theo từng cửa sổ quanh mỗi vùng.
  * Trả về canvas ảnh đã làm sạch, giữ nguyên kích thước gốc.
@@ -152,11 +168,12 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     const shape = shapeFor(r);
     const bb = shapeBounds(shape);
     if (bb.w < 3 || bb.h < 3) continue;
-    targets.push({ shape, bb });
+    const preserveBorder = r.cls === "text_bubble" && !!r.bubble && r.style?.eraseMode === "text";
+    targets.push({ shape, bb, preserveBorder });
   }
 
   for (let i = 0; i < targets.length; i++) {
-    const { shape, bb } = targets[i];
+    const { shape, bb, preserveBorder } = targets[i];
     const win = clampRect(expand(bb, contextPad), W, H);
     const S = Math.max(64, Math.max(win.w, win.h));
     const ox = Math.floor((S - win.w) / 2);
@@ -221,7 +238,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     wctx.drawImage(feath, 0, 0);
     wctx.globalCompositeOperation = "source-over";
 
-    octx.drawImage(winRes, win.x, win.y);
+    blendInpaintRegion(octx, winRes, win, shape, preserveBorder);
     onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
   }
 

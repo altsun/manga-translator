@@ -1,4 +1,4 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds } from "./regions.js";
+import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize } from "./regions.js";
 
 let measureCtx = null;
 function getMeasureCtx() {
@@ -11,12 +11,14 @@ function getMeasureCtx() {
   return measureCtx;
 }
 
-export function computeLayout(region) {
+export function computeLayout(region, preferredSize) {
   const ctx = getMeasureCtx();
   const { w, h } = regionSize(region);
   const s = region.style || {};
   const text = `${s.prefix || ""}${region.text || ""}${s.suffix || ""}`;
-  return fitText(ctx, text, w, h, s);
+  const size = effectiveTextSize(region, preferredSize);
+  const style = size === s.size ? s : { ...s, size };
+  return fitText(ctx, text, w, h, style);
 }
 
 function drawMasks(ctx, regions) {
@@ -53,6 +55,11 @@ function drawRegionText(ctx, region, layout) {
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(ang);
+  if (style.autoFit) {
+    ctx.beginPath();
+    ctx.rect(-w / 2, -h / 2, w, h);
+    ctx.clip();
+  }
   ctx.font = fontString(style, size);
   ctx.textBaseline = "middle";
   ctx.textAlign = style.align === "left" ? "left" : style.align === "right" ? "right" : "center";
@@ -94,7 +101,7 @@ function restoreKept(ctx, r, originalImage) {
   ctx.restore();
 }
 
-export function renderPage(image, regions, { skipErase = false, originalImage = null } = {}) {
+export function renderPage(image, regions, { skipErase = false, originalImage = null, preferredSize } = {}) {
   const W = image.naturalWidth || image.width;
   const H = image.naturalHeight || image.height;
   const canvas = document.createElement("canvas");
@@ -112,13 +119,13 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
   }
 
   if (!skipErase) drawMasks(ctx, regions);
-  const layouts = regions.map((r) => ({ r, layout: computeLayout(r) }));
+  const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
   for (const { r, layout } of layouts) drawRegionText(ctx, r, layout);
   return canvas;
 }
 
-export async function exportPageBlob(image, regions, { type = "image/png", quality, skipErase = false, originalImage = null } = {}) {
-  const canvas = renderPage(image, regions, { skipErase, originalImage });
+export async function exportPageBlob(image, regions, { type = "image/png", quality, skipErase = false, originalImage = null, preferredSize } = {}) {
+  const canvas = renderPage(image, regions, { skipErase, originalImage, preferredSize });
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 

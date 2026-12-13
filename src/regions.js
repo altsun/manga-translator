@@ -278,7 +278,7 @@ export function wrapText(ctx, tokens, maxWidth) {
   const lines = [];
   let line = "";
   const push = () => {
-    lines.push(line);
+    lines.push(line.trimEnd());
     line = "";
   };
   for (const tok of tokens) {
@@ -286,26 +286,15 @@ export function wrapText(ctx, tokens, maxWidth) {
       if (line) line += " ";
       continue;
     }
-    const candidate = line ? line + tok : tok;
-    if (ctx.measureText(candidate).width <= maxWidth || !line) {
-      if (ctx.measureText(candidate).width > maxWidth && !line) {
-        // break a single oversized token by characters
-        let chunk = "";
-        for (const ch of tok) {
-          if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
-            lines.push(chunk);
-            chunk = ch;
-          } else {
-            chunk += ch;
-          }
-        }
-        line = chunk;
-      } else {
-        line = candidate;
+    if (line && ctx.measureText(line + tok).width > maxWidth) push();
+    if (ctx.measureText(tok).width > maxWidth && !line) {
+      // An oversized token may also arrive immediately after wrapping a line.
+      for (const ch of tok) {
+        if (line && ctx.measureText(line + ch).width > maxWidth) push();
+        line += ch;
       }
     } else {
-      push();
-      line = tok;
+      line += tok;
     }
   }
   push();
@@ -321,6 +310,20 @@ function wrapPreservingBreaks(ctx, text, maxWidth) {
   return lines.length ? lines : [""];
 }
 
+// Keep shared sizing behavior consistent when rendering, editing and saving presets.
+export function effectiveTextSize(region, preferredSize) {
+  if (!region.custom && region.style?.autoFit && Number.isFinite(preferredSize) && preferredSize > 0) {
+    return preferredSize;
+  }
+  return region.style?.size;
+}
+
+export function enableCustomTextStyle(region, preferredSize) {
+  if (region.custom) return;
+  region.style.size = effectiveTextSize(region, preferredSize);
+  region.custom = true;
+}
+
 export function fitText(ctx, text, boxW, boxH, style) {
   const safeW = Math.max(8, boxW - 4);
   const raw = applyTransform(text || "", style.textTransform);
@@ -334,7 +337,8 @@ export function fitText(ctx, text, boxW, boxH, style) {
     return { size, lines, lh, total: lines.length * lh };
   }
 
-  const cap = Math.round(clamp(boxH, 8, 160));
+  const preferred = Number.isFinite(style.size) && style.size > 0 ? style.size : 24;
+  const cap = Math.floor(clamp(Math.min(boxH, preferred), min, 160));
   for (let size = cap; size >= min; size--) {
     ctx.font = fontString(style, size);
     const lines = wrapPreservingBreaks(ctx, raw, safeW);

@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fitText, defaultStyle, enableCustomTextStyle, makeRegion } from "../../src/regions.js";
+import { computeLayout, renderPage } from "../../src/render.js";
+import { blendInpaintRegion } from "../../src/inpaint.js";
+
+const source = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+const code = source.slice(source.indexOf("let autoRunning = false;"),
+  source.indexOf("/* ---------------- Hàng đợi tự động nhiều trang"));
+assert.match(code, /async function runAuto/);
+function runStatus(body, key, outcome) {
+  const events = [];
+  const btnAuto = { disabled: false };
+  const run = new Function("activePage", "queueRunning", "state", "providerNeedsKey", "els",
+    "autoProcessPage", "setStatus", "refreshIcons", "busy", "console", body + "\nreturn runAuto;")(
+    () => ({}), false, { pages: [{}] }, () => !key, { btnAuto },
+    async () => {
+      if (outcome === "error") throw new Error("synthetic");
+      return outcome === "success";
+    },
+    (...args) => events.push(args), () => {}, false, { error() {} },
+  );
+  return run().then(() => ({ last: events.at(-1), disabled: btnAuto.disabled }));
+}
+for (const key of [false, true]) {
+  for (const outcome of ["success", "no-regions", "error"]) {
+    const { last, disabled } = await runStatus(code, key, outcome);
+    assert.equal(Boolean(last[1]), false);
+    assert.equal(Boolean(last[2]), key && outcome === "success");
+    assert.equal(disabled, false);
+  }
+}
+const bad = code.replace("vùng nào.\", false, ok)", "vùng nào.\", ok)");
+assert.notEqual(bad, code);
+assert.equal((await runStatus(bad, true, "success")).last[1], true);
+
+let draws = [];
+function fakeContext() {
+  return {
+    font: "700 24px sans-serif",
+    measureText(s) { return { width: Array.from(s).length * Number(this.font.match(/([0-9]+)px/)[1]) / 2 }; },
+    drawImage() { draws.push("draw"); },
+    beginPath() {}, rect() {}, clip() { draws.push("clip"); },
+    translate() {}, rotate() {}, save() { draws.push("save"); }, restore() { draws.push("restore"); },
+    fillText() { draws.push("text"); },
+  };
+}
+globalThis.document = { createElement: () => ({ getContext: fakeContext }) };
+
+const entries = ["Hi", "Chào cậu", "A MỘTTỪDÀIKHÔNGCÓDẤUCÁCH", "Một\nhai"];
+let states = 0;
+for (const preferred of [12, 24, 36]) for (const width of [8, 24, 48, 120, 240])
+  for (const height of [8, 24, 30, 60, 160]) for (const text of entries) {
+    const ctx = fakeContext();
+    const style = defaultStyle(preferred);
+    const out = fitText(ctx, text, width, height, style);
+    assert.ok(out.size >= 7 && out.size <= preferred);
+    assert.equal(out.lines.join("").replace(/\s/g, ""), text.replace(/\s/g, ""));
+    if (!out.overflow) {
+      assert.ok(out.total <= height + 1);
+      assert.ok(out.lines.every(line => ctx.measureText(line).width <= Math.max(8, width - 4) + 0.5));
+    }
+    states++;
+  }
+const plain = makeRegion({ box: { x: 0, y: 0, w: 200, h: 100 }, text: "Hi", style: defaultStyle(60) });
+assert.equal(computeLayout(plain, 24).size, 24);
+assert.equal(computeLayout({ ...plain, custom: true }, 24).size, 60);
+assert.equal(computeLayout({ ...plain, style: { ...plain.style, autoFit: false } }, 24).size, 60);
+assert.equal(fitText(fakeContext(), "x abcdefghijklmnop", 24, 100, defaultStyle(12)).lines[0], "x");
+draws = [];
+renderPage({ width: 200, height: 100 }, [plain], { skipErase: true, preferredSize: 24 });
+assert.deepEqual(draws, ["draw", "save", "clip", "text", "restore"]);
+draws = [];
+renderPage({ width: 200, height: 100 }, [{ ...plain, style: { ...plain.style, autoFit: false } }], { skipErase: true });
+assert.deepEqual(draws, ["draw", "save", "text", "restore"]);
+for (const preserve of [false, true]) {
+  draws = [];
+  blendInpaintRegion(fakeContext(), {}, { x: 0, y: 0 },
+    { kind: "rect", x: 3, y: 3, w: 7, h: 7 }, preserve);
+  assert.deepEqual(draws, preserve ? ["save", "clip", "draw", "restore"] : ["draw"]);
+}
+console.log(`${states} layout cases, 6 terminal states, 1 historical spinner mutant, and clipping traces passed.`);
+
+const warningCode = source.slice(source.indexOf("function syncOverflowWarning("),
+  source.indexOf("/* ---------------- Overlay interaction"));
+function warningFixture(body) {
+  const r = { text: "Hi", style: { autoFit: true }, width: 3, glyphWidth: 1 };
+  const field = { value: "Hi", selectionStart: 1, selectionEnd: 1 };
+  let message = "";
+  let writes = 0;
+  const notice = {
+    get textContent() { return message; },
+    set textContent(value) { message = value; writes++; },
+  };
+  const pane = {
+    querySelector(selector) { return selector === "#fldOverflow" ? notice : field; },
+    set innerHTML(_) { throw new Error("Warning must not replace the focused input"); },
+  };
+  const sync = new Function("activeRegion", "els", "fitPreview", body + "\nreturn syncOverflowWarning;")(
+    () => r, { fields: pane }, (item) => ({ overflow: item.text.length * item.glyphWidth > item.width }),
+  );
+  return { r, sync, field, pane, notice, writes: () => writes };
+}
+let warningStates = 0;
+for (const text of ["", "Hi", "Too long"]) for (const width of [1, 3, 20])
+  for (const glyphWidth of [1, 2]) for (const autoFit of [false, true]) {
+    const w = warningFixture(warningCode);
+    // Drive edits both ways so regressions that fail to clear the notice are visible.
+    for (const value of ["Too long", text, ""]) {
+      Object.assign(w.r, { text: value, width, glyphWidth });
+      w.r.style.autoFit = autoFit;
+      w.sync();
+      const expected = !!value && autoFit && value.length * glyphWidth > width;
+      assert.equal(Boolean(w.notice.textContent), expected);
+      assert.equal(w.pane.querySelector("#fldText"), w.field);
+      assert.equal(w.field.selectionStart, 1);
+      const writes = w.writes();
+      w.sync();
+      assert.equal(w.writes(), writes);
+      warningStates++;
+    }
+  }
+const stale = warningFixture(warningCode.replace('if (notice.textContent !== message)', 'if (message)'));
+stale.r.text = "Too long";
+stale.sync();
+assert.ok(stale.notice.textContent);
+stale.r.text = "";
+stale.sync();
+assert.ok(stale.notice.textContent, "Negative control demonstrates the stale notice");
+
+const overlay = source.slice(source.indexOf("function renderOverlay("), source.indexOf("function fitPreview("));
+assert.match(overlay, /^function renderOverlay\(\) \{\s*syncOverflowWarning\(\);/);
+for (const [start, end] of [['on("#fldText"', 'on("#fldSource"'], ['const refresh = debounce', '/* ----------------']]) {
+  const startIndex = source.indexOf(start);
+  assert.ok(startIndex >= 0);
+  assert.match(source.slice(startIndex, source.indexOf(end, startIndex + start.length)), /renderOverlay\(\)/);
+}
+assert.match(source, /<textarea id="fldText" aria-describedby="fldOverflow"/);
+console.log(`${warningStates} overflow-notice transitions, wiring checks, and one stale-notice mutant passed.`);
+
+let promotions = 0;
+for (const local of [7, 18, 86]) for (const shared of [12, 24, 36, undefined]) {
+  for (const autoFit of [false, true]) for (const custom of [false, true]) {
+    const r = makeRegion({ box: { x: 0, y: 0, w: 200, h: 100 }, text: "Hi", style: { ...defaultStyle(local), size: local, autoFit } });
+    r.custom = custom;
+    const expected = !custom && autoFit && shared !== undefined ? shared : local;
+    const before = computeLayout(r, shared);
+    enableCustomTextStyle(r, shared);
+    r.style.color = "#884422";
+    const after = computeLayout(r, shared);
+    assert.equal(r.style.size, expected);
+    assert.deepEqual(after, before);
+    assert.equal(r.custom, true);
+    promotions++;
+  }
+}
+const uncopied = { ...plain, custom: true, style: { ...plain.style, size: 86 } };
+assert.notEqual(computeLayout(uncopied, 24).size, computeLayout(plain, 24).size);
+assert.equal((source.match(/enableCustomTextStyle\(\w+, globalTextStyle\(\)\.size\)/g) || []).length, 3);
+console.log(`${promotions} custom-style transitions and one stale-cap mutant passed.`);
