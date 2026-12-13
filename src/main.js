@@ -1157,6 +1157,7 @@ function makePreview(r, w, h, c, ang, s) {
 }
 
 function renderOverlay() {
+  syncOverflowWarning();
   const page = activePage();
   const s = state.display.scale;
   scheduleResult();
@@ -1305,6 +1306,14 @@ function renderOverlay() {
 
 function fitPreview(r) {
   return computeLayout(r, globalTextStyle().size);
+}
+
+function syncOverflowWarning(r = activeRegion()) {
+  const notice = els.fields.querySelector("#fldOverflow");
+  if (!notice) return;
+  const overflows = r?.text?.trim() && r.style.autoFit && fitPreview(r).overflow;
+  const message = overflows ? "Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ." : "";
+  if (notice.textContent !== message) notice.textContent = message;
 }
 
 /* ---------------- Overlay interaction ---------------- */
@@ -1844,8 +1853,8 @@ function renderFields() {
         <button type="button" class="preset-chip add" id="btnSavePreset" title="Lưu kiểu chữ đang dùng thành kiểu nhanh">＋ Lưu kiểu</button>
       </div>
     </div>
-    <textarea id="fldText" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
-    ${r.text && r.style.autoFit && fitPreview(r).overflow ? '<p role="status">Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ.</p>' : ""}
+    <textarea id="fldText" aria-describedby="fldOverflow" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
+    <p id="fldOverflow" role="status" style="margin:0"></p>
 
     <div>
       <label>Nguyên văn (OCR)</label>
@@ -2008,6 +2017,7 @@ function renderFields() {
       <button id="btnDeleteRegion" class="danger" style="flex:1">Xoá vùng</button>
     </div>`;
 
+  syncOverflowWarning(r);
   const on = (id, ev, fn) => els.fields.querySelector(id)?.addEventListener(ev, fn);
 
   els.fields.querySelectorAll(".preset-chip[data-id]").forEach((btn) => {

@@ -80,3 +80,60 @@ for (const preserve of [false, true]) {
   assert.deepEqual(draws, preserve ? ["save", "clip", "draw", "restore"] : ["draw"]);
 }
 console.log(`${states} layout cases, 6 terminal states, 1 historical spinner mutant, and clipping traces passed.`);
+
+const warningCode = source.slice(source.indexOf("function syncOverflowWarning("),
+  source.indexOf("/* ---------------- Overlay interaction"));
+function warningFixture(body) {
+  const r = { text: "Hi", style: { autoFit: true }, width: 3, glyphWidth: 1 };
+  const field = { value: "Hi", selectionStart: 1, selectionEnd: 1 };
+  let message = "";
+  let writes = 0;
+  const notice = {
+    get textContent() { return message; },
+    set textContent(value) { message = value; writes++; },
+  };
+  const pane = {
+    querySelector(selector) { return selector === "#fldOverflow" ? notice : field; },
+    set innerHTML(_) { throw new Error("Warning must not replace the focused input"); },
+  };
+  const sync = new Function("activeRegion", "els", "fitPreview", body + "\nreturn syncOverflowWarning;")(
+    () => r, { fields: pane }, (item) => ({ overflow: item.text.length * item.glyphWidth > item.width }),
+  );
+  return { r, sync, field, pane, notice, writes: () => writes };
+}
+let warningStates = 0;
+for (const text of ["", "Hi", "Too long"]) for (const width of [1, 3, 20])
+  for (const glyphWidth of [1, 2]) for (const autoFit of [false, true]) {
+    const w = warningFixture(warningCode);
+    // Drive edits both ways so regressions that fail to clear the notice are visible.
+    for (const value of ["Too long", text, ""]) {
+      Object.assign(w.r, { text: value, width, glyphWidth });
+      w.r.style.autoFit = autoFit;
+      w.sync();
+      const expected = !!value && autoFit && value.length * glyphWidth > width;
+      assert.equal(Boolean(w.notice.textContent), expected);
+      assert.equal(w.pane.querySelector("#fldText"), w.field);
+      assert.equal(w.field.selectionStart, 1);
+      const writes = w.writes();
+      w.sync();
+      assert.equal(w.writes(), writes);
+      warningStates++;
+    }
+  }
+const stale = warningFixture(warningCode.replace('if (notice.textContent !== message)', 'if (message)'));
+stale.r.text = "Too long";
+stale.sync();
+assert.ok(stale.notice.textContent);
+stale.r.text = "";
+stale.sync();
+assert.ok(stale.notice.textContent, "Negative control demonstrates the stale notice");
+
+const overlay = source.slice(source.indexOf("function renderOverlay("), source.indexOf("function fitPreview("));
+assert.match(overlay, /^function renderOverlay\(\) \{\s*syncOverflowWarning\(\);/);
+for (const [start, end] of [['on("#fldText"', 'on("#fldSource"'], ['const refresh = debounce', '/* ----------------']]) {
+  const startIndex = source.indexOf(start);
+  assert.ok(startIndex >= 0);
+  assert.match(source.slice(startIndex, source.indexOf(end, startIndex + start.length)), /renderOverlay\(\)/);
+}
+assert.match(source, /<textarea id="fldText" aria-describedby="fldOverflow"/);
+console.log(`${warningStates} overflow-notice transitions, wiring checks, and one stale-notice mutant passed.`);

@@ -22,3 +22,11 @@ The screenshot is not a fixture and must not be committed.
 These bounded checks passed offline. Simulated metrics and canvas calls do not
 prove real font rasterization, OCR, Gemini, or model output quality. Visual
 comparison on synthetic dialogue in a browser is a separate acceptance step.
+
+- Live overflow notice: enumerate 108 synthetic edit/geometry/font/auto-fit
+  transitions using the actual notice updater and a stub inspector. Warnings
+  appear and clear in place; the input object and cursor stay untouched, and
+  repeated identical layouts cause no DOM write. Source wiring checks cover
+  text input and debounced layout refresh without relying on a running browser.
+  An updater that only shows warnings and never clears them is a negative
+  control.
