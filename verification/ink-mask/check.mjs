@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inkMaskRuns, projectInkRuns } from "../../src/ink-mask.js";
 import { pathShape } from "../../src/regions.js";
+import { flatPaperColor } from "../../src/flat-paper.js";
 
 const w = 16, h = 12;
 const possibilities = [5, 6, 7, 8, 9, 10].flatMap(x => [[x, 4], [x, 5]]);
@@ -134,7 +135,10 @@ const assertEmptyGuard = (code) => {
 };
 assertEmptyGuard(routine);
 assert.throws(() => assertEmptyGuard(routine.replace("if (!mask)", "if (false)")));
-assert.throws(() => assertEmptyGuard(routine.replace("processed++;", "")));
+assert.throws(() => assertEmptyGuard(routine.replace(
+  "blendInpaintRegion(octx, winRes, win, shape, preserveBorder);" + String.fromCharCode(10) + "    processed++;",
+  "blendInpaintRegion(octx, winRes, win, shape, preserveBorder);",
+)));
 console.log(`${projections} exact-overlap projections and four negative controls passed.`);
 
 const { detectedInkFill, usesDetectedInk } = await import("../../src/detected-fill.js");
@@ -610,3 +614,41 @@ assert.throws(() => assert.deepEqual(unboundedFringe, fringeActual));
 assert.match(routine, /inkMaskRuns\(pixels, cropBox\.w, cropBox\.h, \{ inpaintFringe: true \}\)/);
 assert.match(routine, /projectInkRuns\(shape\.runs,/);
 console.log(`${fringeStates} fringe cases plus old-halo and unbounded-growth negative controls passed.`);
+
+// Finite count oracle: thresholds around the interior background, rim, and
+// dominant tone; dark pixels already in the sparse glyph mask do not vote.
+let paperCases = 0;
+for (const width of [12, 16, 20]) for (const height of [12, 16]) for (const tone of [249, 252, 255]) {
+  const gx = Math.floor(width / 2), gy = Math.floor(height / 2);
+  const maskIndex = gy * width + gx;
+  const inside = [], outside = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    if (p !== maskIndex) (x < 2 || x >= width - 2 || y < 2 || y >= height - 2 ? outside : inside).push(p);
+  }
+  const n = inside.length, m = outside.length;
+  for (const badInner of [0, Math.floor(n * .02), Math.floor(n * .02) + 1])
+    for (const badRim of [0, Math.floor(m * .1), Math.floor(m * .1) + 1])
+      for (const alt of [0, Math.floor(n * .2) - badInner, Math.floor(n * .2) + 1 - badInner])
+        for (const reverse of [false, true]) {
+          const data = new Uint8ClampedArray(width * height * 4);
+          const write = (p, v) => data.set([v, v, v, 255], p * 4);
+          for (let p = 0; p < width * height; p++) write(p, tone);
+          write(maskIndex, 15);
+          const ink = reverse ? [...inside].reverse() : inside;
+          for (const p of ink.slice(0, badInner)) write(p, 130);
+          for (const p of ink.slice(badInner, badInner + alt)) write(p, tone - 1);
+          for (const p of outside.slice(0, badRim)) write(p, 130);
+          const admitted = badInner <= Math.floor(n * .02) &&
+            badRim <= Math.floor(m * .1) && badInner + alt <= Math.floor(n * .2);
+          assert.deepEqual(flatPaperColor(data, width, height, [[gx, gy, 1]]), admitted ? [tone, tone, tone] : null);
+          paperCases++;
+        }
+}
+const checkPaperRouting = (code) => {
+  assert.match(code, /paper: flatPaperColor\(pixels, cropBox\.w, cropBox\.h, runs\)/);
+  assert.match(code, /if \(paper\) \{[\s\S]*?pathShape\(octx, shape\);\s*octx\.fill\(\);[\s\S]*?continue;/);
+};
+checkPaperRouting(routine);
+assert.throws(() => checkPaperRouting(routine.replace("pathShape(octx, shape);", "octx.fillRect(bb.x, bb.y, bb.w, bb.h);")));
+console.log(`${paperCases} flat-paper admission cases and a broad-paint wiring negative control passed.`);

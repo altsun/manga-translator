@@ -1,6 +1,7 @@
 import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
+import { flatPaperColor } from "./flat-paper.js";
 
 const MODEL_URL =
   "https://huggingface.co/Liiesl/lama-manga-onnx-quant/resolve/main/lama-manga_int8.onnx";
@@ -182,17 +183,35 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         skipped++;
         continue;
       }
-      targets.push({ shape: { kind: "runs", ...cropBox, runs }, bb: cropBox, preserveBorder: true });
+      targets.push({
+        shape: { kind: "runs", ...cropBox, runs }, bb: cropBox, preserveBorder: true,
+        paper: flatPaperColor(pixels, cropBox.w, cropBox.h, runs),
+      });
     } else {
       targets.push({ shape, bb, preserveBorder });
     }
   }
-  if (!targets.length) return { canvas: output, processed: 0, skipped };
+  if (!targets.length) return { canvas: output, processed: 0, skipped, flat: 0 };
   let processed = 0;
+  let flat = 0;
   let sess;
 
   for (let i = 0; i < targets.length; i++) {
-    const { shape, bb, preserveBorder } = targets[i];
+    const { shape, bb, preserveBorder, paper } = targets[i];
+    if (paper) {
+      octx.save();
+      try {
+        octx.fillStyle = `rgb(${paper.join(", ")})`;
+        pathShape(octx, shape);
+        octx.fill();
+      } finally {
+        octx.restore();
+      }
+      flat++;
+      processed++;
+      onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
+      continue;
+    }
     const win = clampRect(expand(bb, contextPad), W, H);
     if (win.w <= 0 || win.h <= 0) {
       skipped++;
@@ -279,7 +298,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return { canvas: output, processed, skipped };
+  return { canvas: output, processed, skipped, flat };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.

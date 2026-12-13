@@ -242,3 +242,19 @@ with/without an outline), two negative controls and focused regression tests
 passed. This checks coverage and mask boundaries with synthetic RGBA data,
 not neural inference quality on an actual manga page, and does not expand
 support to light text on dark artwork.
+
+### Uniform paper bypass
+
+Run `node verification/ink-mask/check.mjs` and `node --test test/flat-paper.test.js`.
+For detected upright text only, if at least 98% of unmasked interior samples
+and 90% of the rim are near-white neutral, and one observed opaque RGB tone
+covers at least 80% of the unmasked interior, replace the same native sparse
+glyph runs with that exact tone. Other regions keep the LaMa path. No additional
+pixels become writable; explicit rectangular and brush modes are unchanged.
+
+The bounded verifier checks 972 cases around the three threshold boundaries
+and the order of samples. It rejects a wiring control that paints the whole
+rectangle. The regression exercises the actual inpaint entry point with a
+recording canvas and no model runtime. All passed. This heuristic does not
+recognize every textured or colored background, and a synthetic canvas is
+not browser or LaMa acceptance. No user images are included in tests.
