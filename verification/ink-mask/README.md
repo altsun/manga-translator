@@ -48,16 +48,18 @@ or the output quality of the real ONNX model. The manual brush path is unchanged
 Detected text-mode regions do not paint at all until they have nonblank
 translated text. Once translated, a supported rectangular region may paint
 only its selected native-resolution runs, without blur or rectangle fallback.
-Compare/PNG/ZIP render from the canvas policy; single-pane editing paints the same runs on a transparent canvas
-above the original, using the same ordered painter. Existing LaMa clean rasters and explicit
-manual/bubble fills are unchanged. An ambiguous dark, rotated or unreadable
+Compare/PNG/ZIP render to canvas; single-pane editing renders the same
+ordered fill descriptors as SVG above the original. No full-page overlay
+canvas is allocated. Only bounded per-region samples use a canvas, so a
+sample failure can omit detected ink without hiding manual/bubble fills.
+Existing LaMa clean rasters are unchanged. An ambiguous dark, rotated or unreadable
 region keeps the source pixels; translated text can overlap the original in
 that case, so use the manual eraser for those regions.
 
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 23 unit tests and the three existing
+the detection edge is excluded. The 25 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -68,10 +70,23 @@ visual appearance and the real manga/model are not verified by these runs.
 
 ### Layer priority
 
-The same fill painter runs for the single-pane overlay and compare/export.
+The same descriptor list drives the single-pane SVG and compare/export.
 The bounded order check executes both entry points against a synthetic
-recording canvas at an overlap. It explores all 16 ordered subsets of a
+SVG sink and recording canvas at an overlap. It explores all 16 ordered subsets of a
 detected ink region, a manual rectangle and a quadrilateral. The last
 covering region must win. The old order (detected fills always on top)
 fails six cases. This check does not model compositor antialiasing, pointer
 timing, or real browser pixels.
+
+
+### Image request identity
+
+A render ticket changes on each request, even when reloading the same page.
+A stale load cannot commit; the SVG sampler is enabled only when the
+committed image belongs to the active page/blob and the completed DOM image
+reports the same source. The bounded checker explores all 720 orderings of
+three request/completion pairs, with 25,920 observations over image identity
+and load state. The overlap model also simulates loss of the crop canvas:
+only the detected fill is omitted, and the explicit rectangle and
+quadrilateral remain ordered. These checks do not simulate browser resource
+limits, image decoding, painting or event dispatch.

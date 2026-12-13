@@ -38,13 +38,24 @@ try {
   assert(bytes(translated).every((p, i) => p === png[i]), "PNG differs from preview");
   const manual = { ...region, cls: "manual", text: "", x: 11, y: 8, w: 4, h: 4,
     style: { ...region.style, fillColor: "#118833", feather: 0 } };
-  const overlay = document.createElement("canvas");
-  overlay.width = src.width;
-  overlay.height = src.height;
+  const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  overlay.setAttribute("width", src.width);
+  overlay.setAttribute("height", src.height);
   for (const [order, expected] of [[[region, manual], 17], [[manual, region], 255]]) {
     paintOverlayFills(overlay, src, order);
-    assert(red(overlay, 12, 9) === expected, "overlay did not respect fill order");
-    assert(red(renderPage(src, order), 12, 9) === expected, "compare did not respect fill order");
+    const blob = new Blob([new XMLSerializer().serializeToString(overlay)], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const visual = new Image();
+      visual.src = url;
+      await visual.decode();
+      const raster = document.createElement("canvas");
+      raster.width = src.width;
+      raster.height = src.height;
+      raster.getContext("2d").drawImage(visual, 0, 0);
+      assert(red(raster, 12, 9) === expected, "overlay did not respect fill order");
+      assert(red(renderPage(src, order), 12, 9) === expected, "compare did not respect fill order");
+    } finally { URL.revokeObjectURL(url); }
   }
   result.textContent = "PASS";
 } catch (err) { result.textContent = "FAIL: " + err.message; }

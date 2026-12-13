@@ -23,17 +23,22 @@ export function computeLayout(region, preferredSize) {
   return fitText(ctx, text, w, h, style);
 }
 
+function regionFills(regions, width, height, readPixels) {
+  // Build selections from the original, independent of prior overlapping fills.
+  return regions.flatMap((r) => {
+    const shape = usesDetectedInk(r) ? detectedInkFill(r, width, height, readPixels) : eraseShape(r);
+    if (!shape) return [];
+    return [{ shape, color: r.style.fillColor || "#ffffff",
+      feather: shape.kind === "runs" ? 0 : r.style.feather || 0 }];
+  });
+}
+
 function drawMasks(ctx, regions, readPixels) {
-  // Inspect the original pixels before painting any region, including overlapping fills.
-  const shapes = regions.map((r) => usesDetectedInk(r)
-    ? detectedInkFill(r, ctx.canvas.width, ctx.canvas.height, readPixels)
-    : eraseShape(r));
-  for (const [i, r] of regions.entries()) {
-    const s = shapes[i];
-    if (!s) continue;
-    const feather = s.kind === "runs" ? 0 : r.style.feather || 0;
+  for (const { shape: s, color, feather } of regionFills(
+    regions, ctx.canvas.width, ctx.canvas.height, readPixels,
+  )) {
     if (feather > 0) ctx.filter = `blur(${feather}px)`;
-    ctx.fillStyle = r.style.fillColor || "#ffffff";
+    ctx.fillStyle = color;
     if (s.kind === "poly" || s.kind === "runs") {
       pathShape(ctx, s);
       ctx.fill();
@@ -51,11 +56,15 @@ function drawMasks(ctx, regions, readPixels) {
 }
 
 
-export function paintOverlayFills(canvas, image, regions) {
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+function rectanglePath(x, y, w, h) {
+  return `M${x} ${y}h${w}v${h}h${-w}z`;
+}
+
+export function paintOverlayFills(layer, image, regions) {
+  const W = image.naturalWidth || image.width;
+  const H = image.naturalHeight || image.height;
   let sample;
-  drawMasks(ctx, regions, (x, y, w, h) => {
+  const fills = regionFills(regions, W, H, (x, y, w, h) => {
     sample ??= document.createElement("canvas");
     sample.width = w;
     sample.height = h;
@@ -63,6 +72,25 @@ export function paintOverlayFills(canvas, image, regions) {
     reader.drawImage(image, x, y, w, h, 0, 0, w, h);
     return reader.getImageData(0, 0, w, h).data;
   });
+  const shapes = fills.map(({ shape: s, color, feather }) => {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    let d;
+    if (s.kind === "runs") {
+      d = s.runs.map(([x, y, w]) => rectanglePath(s.x + x, s.y + y, w, 1)).join("");
+    } else if (s.kind === "poly") {
+      d = `M${s.pts.map(([x, y]) => `${x} ${y}`).join("L")}z`;
+    } else if (s.rot) {
+      d = rectanglePath(-s.w / 2, -s.h / 2, s.w, s.h);
+      path.setAttribute("transform", `translate(${s.cx} ${s.cy}) rotate(${s.rot})`);
+    } else {
+      d = rectanglePath(s.x, s.y, s.w, s.h);
+    }
+    path.setAttribute("d", d);
+    path.setAttribute("fill", color);
+    if (feather > 0) path.style.filter = `blur(${feather}px)`;
+    return path;
+  });
+  layer.replaceChildren(...shapes);
 }
 
 function drawRegionText(ctx, region, layout) {

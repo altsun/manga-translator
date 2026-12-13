@@ -163,17 +163,17 @@ for (const cls of ["text_bubble", "text_free", "manual"]) {
 const renderSource = readFileSync(new URL("../../src/render.js", import.meta.url), "utf8");
 const mainSource = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 function checkFillWiring(render, main) {
-  assert.match(render, /usesDetectedInk\(r\)\s*\? detectedInkFill\([\s\S]+?: eraseShape\(r\)/);
-  assert.match(render, /s\.kind === "runs" \? 0 : r\.style\.feather/);
-  assert.match(render, /export function paintOverlayFills[\s\S]+?drawMasks\(ctx, regions,/);
-  assert.match(render, /if \(!skipErase\) drawMasks\(ctx, regions,/);
-  assert.match(main, /paintOverlayFills\(canvas, img, page\.regions\)/);
-  assert.doesNotMatch(main, /eraseShape\(r\)/);
+  assert.match(render, /usesDetectedInk\(r\) \? detectedInkFill\([\s\S]+?: eraseShape\(r\)/);
+  assert.match(render, /shape\.kind === "runs" \? 0 : r\.style\.feather/);
+  assert.match(render, /export function paintOverlayFills[\s\S]+?regionFills\(regions,/);
+  assert.match(render, /function drawMasks[\s\S]+?of regionFills\(/);
+  assert.match(main, /if \(!imageDisplay\.commit\(ticket, activePage\(\), img\)\) return;\s*els\.pageImg\.src = img\.src;/);
+  assert.match(main, /const img = imageDisplay\.imageFor\(page, els\.pageImg\);\s*if \(img\) paintOverlayFills\(layer, img, page\.regions\)/);
 }
 checkFillWiring(renderSource, mainSource);
 assert.throws(() => checkFillWiring(renderSource.replace("? detectedInkFill", "? eraseShape"), mainSource));
-assert.throws(() => checkFillWiring(renderSource, mainSource.replace("canvas, img, page.regions", "canvas, img, []")));
-console.log(`${fillStates} fallback policy states and two broad-fill wiring mutations passed.`);
+assert.throws(() => checkFillWiring(renderSource, mainSource.replace("imageDisplay.imageFor(page, els.pageImg)", "loadedImage")));
+console.log(`${fillStates} fallback policy states and two wiring mutations passed.`);
 
 const { paintOverlayFills, renderPage } = await import("../../src/render.js");
 const { defaultStyle } = await import("../../src/regions.js");
@@ -214,23 +214,77 @@ function coversPoint(x, y, width, height) {
   return x <= 8 && y <= 4 && x + width > 8 && y + height > 4;
 }
 const originalDocument = globalThis.document;
-globalThis.document = { createElement: fakeCanvas };
+const makePath = () => ({
+  attributes: {}, style: {},
+  setAttribute(name, value) { this.attributes[name] = value; },
+});
+const svgLayer = () => ({
+  children: [], replaceChildren(...shapes) { this.children = shapes; },
+});
+globalThis.document = { createElement: fakeCanvas, createElementNS: makePath };
 try {
   const orders = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(mask =>
     permutations(layers.filter((_, i) => mask & (1 << i))));
   let detectedLastFailures = 0;
   for (const order of orders) {
-    const overlay = fakeCanvas();
+    const overlay = svgLayer();
     paintOverlayFills(overlay, sourcePage, order);
     const compare = renderPage(sourcePage, order);
     const correct = order.at(-1)?.style.fillColor ?? null;
-    assert.equal(overlay.colorAtOverlap, correct);
+    assert.deepEqual(overlay.children.map(p => p.attributes.fill), order.map(r => r.style.fillColor));
     assert.equal(compare.colorAtOverlap, correct);
     const oldOrder = [...order.filter(r => !usesDetectedInk(r)), ...order.filter(usesDetectedInk)];
     if ((oldOrder.at(-1)?.style.fillColor ?? null) !== correct) detectedLastFailures++;
   }
   assert.equal(detectedLastFailures, 6);
+  const overlay = svgLayer();
+  globalThis.document.createElement = () => ({ getContext: () => null });
+  paintOverlayFills(overlay, { width: 100000, height: 100000 }, layers);
+  assert.deepEqual(overlay.children.map(p => p.attributes.fill), ["#f00", "#00f"]);
+  assert.ok(overlay.children.every(p => p.attributes.d));
+  console.log("Failed crop allocation preserves explicit fills in layer order.");
   console.log(`${orders.length} overlapping layer orders passed; the old detected-on-top ordering failed ${detectedLastFailures}.`);
 } finally {
   globalThis.document = originalDocument;
 }
+
+const { createImageDisplayGate } = await import("../../src/image-display.js");
+const pageA = { imageBlob: {} }, pageB = { imageBlob: {} };
+const first = { src: "blob:a-old" }, second = { src: "blob:b" }, third = { src: "blob:a-new" };
+const gateEvents = permutations(["selectA", "selectB", "reloadA", "finishA", "finishB", "finishReload"]);
+let displayCases = 0;
+for (const trace of gateEvents) {
+  const gate = createImageDisplayGate();
+  let active = null, mostRecent = null, expected = null;
+  const pending = new Map();
+  const starts = { selectA: [pageA, first], selectB: [pageB, second], reloadA: [pageA, third] };
+  const finishes = { finishA: "selectA", finishB: "selectB", finishReload: "reloadA" };
+  for (const event of trace) {
+    if (starts[event]) {
+      const [page, image] = starts[event];
+      active = page;
+      mostRecent = event;
+      expected = null;
+      pending.set(event, { ticket: gate.begin(page), image });
+    } else {
+      const start = finishes[event];
+      const request = pending.get(start);
+      if (request) {
+        const mayCommit = start === mostRecent;
+        assert.equal(gate.commit(request.ticket, active, request.image), mayCommit);
+        if (mayCommit) expected = request.image;
+      }
+    }
+    for (const complete of [true, false]) for (const image of [first, second, third]) {
+      assert.equal(gate.imageFor(active, { complete, currentSrc: image.src }),
+        complete && expected === image ? image : null);
+      displayCases++;
+    }
+  }
+}
+const stale = createImageDisplayGate();
+const ticket = stale.begin(pageA);
+stale.begin(pageB);
+assert.equal(stale.commit(ticket, pageB, first), false);
+assert.throws(() => assert.equal(true, stale.commit(ticket, pageB, first)));
+console.log(`${gateEvents.length} image-request schedules, ${displayCases} display observations, and stale-commit control passed.`);

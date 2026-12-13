@@ -28,6 +28,7 @@ import {
   regionBounds,
   rectCorners,
 } from "./regions.js";
+import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
@@ -923,12 +924,16 @@ async function setActivePage(id) {
   persistSoon();
 }
 
+const imageDisplay = createImageDisplayGate();
+els.pageImg.addEventListener("load", scheduleOverlayFills);
+
 async function renderActive() {
   const page = activePage();
+  const ticket = imageDisplay.begin(page);
+  els.overlay.replaceChildren();
+  els.pageImg.removeAttribute("src");
   if (!page) {
     els.panes.classList.add("empty");
-    els.pageImg.removeAttribute("src");
-    els.overlay.innerHTML = "";
     els.emptyHint.classList.remove("hidden");
     els.pageInfo.textContent = "";
     renderRegionsList();
@@ -938,7 +943,14 @@ async function renderActive() {
   els.panes.classList.remove("empty");
   els.emptyHint.classList.add("hidden");
   setStatus("Đang tải trang…", true);
-  const { img } = await getPageImage(page);
+  let img;
+  try {
+    ({ img } = await getPageImage(page));
+  } catch (err) {
+    if (imageDisplay.isCurrent(ticket, activePage())) setStatus(`Lỗi tải trang: ${err.message}`);
+    return;
+  }
+  if (!imageDisplay.commit(ticket, activePage(), img)) return;
   els.pageImg.src = img.src;
   page.width = img.naturalWidth;
   page.height = img.naturalHeight;
@@ -1101,19 +1113,14 @@ let fillOverlayFrame = null;
 
 function scheduleOverlayFills() {
   if (fillOverlayFrame !== null) return;
-  fillOverlayFrame = requestAnimationFrame(async () => {
+  fillOverlayFrame = requestAnimationFrame(() => {
     fillOverlayFrame = null;
     const page = activePage();
-    const canvas = els.overlay.querySelector("canvas[data-region-fills]");
-    if (!page || !canvas || state.display.compare) return;
-    try {
-      const { img } = await getPageImage(page);
-      if (canvas.isConnected && activePage() === page && !state.display.compare) {
-        paintOverlayFills(canvas, img, page.regions);
-      }
-    } catch {
-      // Keep the original visible if the image is no longer available.
-    }
+    const layer = els.overlay.querySelector("g[data-region-fills]");
+    if (!page || !layer || state.display.compare) return;
+    const img = imageDisplay.imageFor(page, els.pageImg);
+    if (img) paintOverlayFills(layer, img, page.regions);
+    else layer.replaceChildren();
   });
 }
 
@@ -1163,15 +1170,6 @@ function renderOverlay() {
   const frag = document.createDocumentFragment();
   const showResultOnOrig = !state.display.compare;
 
-  if (showResultOnOrig) {
-    const canvas = document.createElement("canvas");
-    canvas.dataset.regionFills = "";
-    canvas.width = W;
-    canvas.height = H;
-    canvas.style.cssText = `position:absolute;inset:0;pointer-events:none;width:${W * s}px;height:${H * s}px`;
-    frag.appendChild(canvas);
-  }
-
   // 2) layer SVG cho hình tứ giác (fill + viền + tay cầm)
   const svg = document.createElementNS(SVGNS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -1181,6 +1179,12 @@ function renderOverlay() {
   svg.style.left = "0";
   svg.style.top = "0";
   svg.style.pointerEvents = "none";
+
+  if (showResultOnOrig) {
+    const layer = document.createElementNS(SVGNS, "g");
+    layer.setAttribute("data-region-fills", "");
+    svg.appendChild(layer);
+  }
 
   for (const r of page.regions) {
     if (r.shape !== "quad" || !r.quad) continue;
