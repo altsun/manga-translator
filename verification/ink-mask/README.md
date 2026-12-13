@@ -206,3 +206,21 @@ Both tabs must run the revision-aware editor for this guarantee. Existing
 unversioned data is read without a migration and gains a revision on first
 save. The model does not cover old code that still writes without revisions,
 external origin-data deletion, crash durability, or hand-merging unsaved edits.
+
+### Project image, controls, and pending TM ownership
+
+Run `node --test test/project-image-ownership.test.js test/project-open-display.test.js test/project-persist.test.js`.
+The model executes real cache, thumbnail queue, TM and Open functions with deterministic
+browser boundaries. It checks 12 queue schedules (three completion orders
+permuted, with identical or different replacement blobs), 8 original/clean cache
+interleavings, six timer/checkpoint/publication orders, and the 80 Open display
+cases above. Old queue entries may neither populate replacement caches nor autosave;
+old region/inspector controls must be removed before the replacement can unlock;
+a pending translation-memory update must be settled into the outgoing model before
+its checkpoint and must never reach a replacement. Revision writes are tested
+without a secure-context-only random UUID API. Removing queue and completion
+guards, inspector invalidation, or checkpoint settlement fails the corresponding
+check. All model cases and controls passed.
+
+Limits: simulated image/DOM/IndexedDB boundaries, no real-browser acceptance, no
+random-collision proof, and no validation of pixels or image decoder internals.

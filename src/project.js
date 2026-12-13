@@ -72,7 +72,9 @@ async function writeProject(state) {
         t.abort();
         return;
       }
-      nextRevision = crypto.randomUUID();
+      // getRandomValues is also available when the editor is served over HTTP on a LAN.
+      nextRevision = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, "0")).join("");
       const keysReq = pages.getAllKeys();
       keysReq.onsuccess = () => {
         const ids = new Set(state.pages.map((p) => p.id));

@@ -10,9 +10,9 @@ const openSource = extract("async function loadProjectFile(", "/* --------------
 const displaySource = extract("async function renderActive(", "function fitScale(") +
   extract("async function renderResult(", "/* ---------------- Overlay");
 
-export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource }) {
+export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource, alteredOpen = openSource }) {
   const statuses = [], painted = [], saves = [];
-  let rows = ["old"];
+  let rows = ["old"], regionRows = ["old"], inspector = ["old"];
   const old = { id: "a" }, page = { id: "a", regions: [], imageBlob: {} };
   if (clean) page.cleanBlob = {};
   const candidate = { name: "new", pages: [page], settings: { style: {} } };
@@ -24,8 +24,9 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   const classList = { add: noop, remove: noop };
   const gate = createProjectOpenGate();
   const img = { src: "fixture", naturalWidth: 2, naturalHeight: 3 };
+  const outgoing = { name: "old", pages: [old], tm: [], display: { compare, scale: 1 } };
   const ctx = {
-    state: { name: "old", pages: [old], display: { compare, scale: 1 } },
+    state: outgoing,
     projectOpen: gate, prepareSavedProject, bootReady: Promise.resolve(), busy: false, drag: null,
     currentStroke: null, drawStart: null, resultRaf: 19,
     cancelAnimationFrame: (id) => assert.equal(id, 19),
@@ -34,7 +35,9 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       if (failure === "prepare") throw Error("prepare");
       return candidate;
     },
+    settlePendingTm(model) { assert.equal(model, outgoing); model.tm.push("settled"); },
     persist: async (model) => {
+      if (model === outgoing) assert.deepEqual(model.tm, ["settled"]);
       if (failure === "save" && model === candidate) throw Error("save");
       saves.push(model.name);
     },
@@ -42,8 +45,8 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     resetHistory() { candidate.display = { compare, scale: 1 }; },
     dropPageImage: noop, dropCleanImage: noop, renderGlobalFields: noop, applyCompareUI: noop,
     applyToolsPos: noop, renderPages: async () => { if (failure === "pages") throw Error("pages"); rows = ["new"]; },
-    activePage: () => ctx.state.pages[0], applyScale: noop, renderOverlay: noop, renderRegionsList: noop,
-    renderFields: noop, makeThumb: noop, imageDisplay: { begin: noop, commit: () => true },
+    activePage: () => ctx.state.pages[0], applyScale: noop, renderOverlay: noop, renderRegionsList: () => { regionRows = ["new"]; },
+    renderFields: () => { inspector = ["new"]; }, makeThumb: noop, imageDisplay: { begin: noop, commit: () => true },
     getPageImage: async () => {
       if (failure === "original") throw Error("original");
       return { img };
@@ -55,12 +58,13 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       assert.equal(options.skipErase, clean);
       return { width: 2, height: 3 };
     },
-    els: { pagesList: { replaceChildren: () => { rows = []; } }, projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
+    els: { regionList: { replaceChildren: () => { regionRows = []; } },
+      fields: { replaceChildren: () => { inspector = []; } }, pagesList: { replaceChildren: () => { rows = []; } }, projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
       panes: { classList }, emptyHint: { classList }, pageInfo: {}, resultStage: { style: {} },
       resultCanvas: { width: 9, style: {}, getContext: () => failure === "context" ? null :
         { clearRect: noop, drawImage: () => { if (failure === "draw") throw Error("draw"); painted.push("new"); } } } },
   };
-  runInNewContext(openSource + alteredSource, ctx);
+  runInNewContext(alteredOpen + alteredSource, ctx);
   const completion = ctx.loadProjectFile({});
   const expectsCompare = compare && !["prepare", "save", "original", "pages"].includes(failure);
   if (expectsCompare) {
@@ -84,6 +88,9 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   assert.match(statuses.at(-1), success ? /^Đã mở / : committed ? /^Đã lưu project mới nhưng chưa hiển thị được:/ : /^Lỗi mở project:/);
   assert.equal(painted.length, expectsCompare && failure === "none" ? 1 : 0);
   assert.deepEqual(rows, !committed ? ["old"] : failure === "pages" ? [] : ["new"]);
+  const expectedUI = !committed ? ["old"] : ["original", "pages"].includes(failure) ? [] : ["new"];
+  assert.deepEqual(regionRows, expectedUI);
+  assert.deepEqual(inspector, expectedUI);
   assert.equal(ctx.document.body.inert, false);
   assert.equal(gate.active, false);
 }
@@ -102,4 +109,15 @@ test("negative control detects archive success before comparison paints", async 
   const mutated = displaySource.replace("await renderResult({ throwOnError: true })", "renderResult({ throwOnError: true })");
   await assert.rejects(checkDisplay({ compare: true, clean: false, failure: "none",
     separateBackground: false, alteredSource: mutated }), { name: "AssertionError" });
+});
+
+test("negative controls detect missing inspector invalidation and a TM checkpoint without settlement", async () => {
+  await assert.rejects(checkDisplay({
+    compare: false, failure: "original", clean: false, separateBackground: false,
+    alteredOpen: openSource.replace("els.fields.replaceChildren();", ""),
+  }));
+  await assert.rejects(checkDisplay({
+    compare: false, failure: "none", clean: false, separateBackground: false,
+    alteredOpen: openSource.replace("settlePendingTm(state);", ""),
+  }));
 });

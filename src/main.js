@@ -186,37 +186,42 @@ let busy = false;
 let bootDone;
 const bootReady = new Promise((r) => (bootDone = r));
 
+function cachedImage(cache, pageId, blob) {
+  const entry = cache.get(pageId);
+  if (entry && entry.blob === blob) return entry.promise;
+  if (entry) dropCachedImage(cache, pageId);
+  const url = URL.createObjectURL(blob);
+  const pending = { blob, url };
+  pending.promise = loadImage(url).then((img) => ({ img, url }), (err) => {
+    if (cache.get(pageId) === pending) dropCachedImage(cache, pageId);
+    throw err;
+  });
+  cache.set(pageId, pending);
+  return pending.promise;
+}
+
+function dropCachedImage(cache, pageId) {
+  const entry = cache.get(pageId);
+  if (!entry) return;
+  cache.delete(pageId);
+  const release = () => URL.revokeObjectURL(entry.url);
+  void entry.promise.then(release, release);
+}
+
 const imageCache = new Map();
 function getPageImage(page) {
-  if (imageCache.has(page.id)) return imageCache.get(page.id);
-  const url = URL.createObjectURL(page.imageBlob);
-  const promise = loadImage(url).then((img) => ({ img, url }));
-  imageCache.set(page.id, promise);
-  return promise;
+  return cachedImage(imageCache, page.id, page.imageBlob);
 }
 function dropPageImage(pageId) {
-  const entry = imageCache.get(pageId);
-  if (entry) {
-    entry.then(({ url }) => URL.revokeObjectURL(url)).catch(() => {});
-    imageCache.delete(pageId);
-  }
+  dropCachedImage(imageCache, pageId);
 }
 
 const cleanCache = new Map();
 function getCleanImage(page) {
-  if (!page.cleanBlob) return null;
-  if (cleanCache.has(page.id)) return cleanCache.get(page.id);
-  const url = URL.createObjectURL(page.cleanBlob);
-  const promise = loadImage(url).then((img) => ({ img, url }));
-  cleanCache.set(page.id, promise);
-  return promise;
+  return page.cleanBlob ? cachedImage(cleanCache, page.id, page.cleanBlob) : null;
 }
 function dropCleanImage(pageId) {
-  const entry = cleanCache.get(pageId);
-  if (entry) {
-    entry.then(({ url }) => URL.revokeObjectURL(url)).catch(() => {});
-    cleanCache.delete(pageId);
-  }
+  dropCachedImage(cleanCache, pageId);
 }
 async function workingImage(page) {
   if (page.cleanBlob) {
@@ -872,13 +877,15 @@ let thumbQueue = [];
 let thumbRunning = 0;
 function queueThumb(page, imgEl) {
   if (!imgEl || page.thumb) return;
-  thumbQueue.push({ page, imgEl });
+  thumbQueue.push({ model: state, page, blob: page.imageBlob, imgEl });
   pumpThumbs();
 }
 function pumpThumbs() {
   const MAX = 3;
   while (thumbRunning < MAX && thumbQueue.length) {
-    const { page, imgEl } = thumbQueue.shift();
+    const { model, page, blob, imgEl } = thumbQueue.shift();
+    const stillCurrent = () => state === model && state.pages.includes(page) && page.imageBlob === blob;
+    if (!stillCurrent()) continue;
     if (page.thumb) {
       if (imgEl.isConnected) imgEl.src = page.thumb;
       continue;
@@ -886,6 +893,7 @@ function pumpThumbs() {
     thumbRunning++;
     getPageImage(page)
       .then(({ img }) => {
+        if (!stillCurrent()) return;
         if (!page.thumb) page.thumb = makeThumb(img);
         if (imgEl.isConnected) imgEl.src = page.thumb;
         persistOnly();
@@ -2446,18 +2454,22 @@ function tmRemember(src, dst) {
 }
 // Cập nhật TM khi người dùng sửa tay (gộp sau khi ngừng gõ để tránh lưu câu dở).
 let tmPending = null;
-const flushTm = debounce(() => {
-  if (!tmPending) return;
+function settlePendingTm(model) {
+  if (model !== state || tmPending?.model !== model) return false;
   const { src, dst } = tmPending;
   tmPending = null;
+  flushTm.cancel();
   tmRemember(src, dst);
-  schedulePersist();
+  return true;
+}
+const flushTm = debounce(() => {
+  if (settlePendingTm(state)) schedulePersist();
 }, 900);
 function tmRememberSoon(src, dst) {
   src = (src || "").trim();
   dst = (dst || "").trim();
   if (!src || !dst) return;
-  tmPending = { src, dst };
+  tmPending = { model: state, src, dst };
   flushTm();
 }
 // Điền sẵn từ TM cho vùng có nguyên văn nhưng chưa dịch; trả về số vùng đã điền.
@@ -3509,6 +3521,7 @@ function newProject() {
       : "Tạo project mới? (Project hiện tại đã xuất, vẫn có thể Mở lại sau.)";
     if (!confirm(msg)) return;
   }
+  settlePendingTm(state);
   const hasMemory = (state.glossary || []).length || (state.tm || []).length || (state.styles || []).length;
   const keepMemory = hasMemory
     ? confirm(
@@ -3584,6 +3597,7 @@ async function loadProjectFile(file) {
       return candidate;
     }, persist, async () => {
       projectOpen.seal();
+      settlePendingTm(state);
       // The previous workspace remains recoverable until replacement commits.
       try {
         await persist(state);
@@ -3604,6 +3618,11 @@ async function loadProjectFile(file) {
     projectOpen.publish();
     state = next;
     els.pagesList.replaceChildren();
+    els.regionList.replaceChildren();
+    els.fields.replaceChildren();
+    els.overlay.replaceChildren();
+    els.pageImg.removeAttribute("src");
+    els.pageInfo.textContent = "";
     selectedId = null;
     projectDirty = false;
     resetHistory();

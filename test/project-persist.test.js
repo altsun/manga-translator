@@ -63,7 +63,10 @@ function database(initial) {
       queueMicrotask(() => request.onsuccess());
       return request;
     } },
-    crypto: { randomUUID: () => "r" + ++token },
+    crypto: { getRandomValues: (bytes) => {
+      new DataView(bytes.buffer).setUint32(12, ++token);
+      return bytes;
+    } },
     current: () => structuredClone(saved),
     abortNext(error, before = () => {}) { rejectWrite = error; beforeAbort = before; },
   };
@@ -146,5 +149,6 @@ test("queued same-tab writes advance the revision without a false conflict", asy
   await a.restore();
   await Promise.all([a.persist(project("first")), a.persist(project("second"))]);
   assert.equal(db.current().meta.name, "second");
+  assert.match(db.current().meta.revision, /^[0-9a-f]{32}$/);
   assert.deepEqual(Object.keys(db.current().pages), ["second"]);
 });
