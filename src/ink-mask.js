@@ -80,3 +80,25 @@ export function inkMaskRuns(rgba, width, height) {
   }
   return runs.length ? runs : null;
 }
+
+// Binary max projection: mark exactly the model cells with positive-area
+// overlap with the source runs. Sampling at a cell center can miss thin ink.
+export function projectInkRuns(runs, size, offsetX, offsetY, modelSize) {
+  const mask = new Uint8Array(modelSize * modelSize);
+  let hasInk = false;
+  for (const [x, y, length] of runs) {
+    const left = Math.max(0, x + offsetX);
+    const right = Math.min(size, x + offsetX + length);
+    const top = y + offsetY;
+    if (right <= left || top < 0 || top >= size) continue;
+    const x0 = Math.floor(left * modelSize / size);
+    const x1 = Math.ceil(right * modelSize / size);
+    const y0 = Math.floor(top * modelSize / size);
+    const y1 = Math.ceil((top + 1) * modelSize / size);
+    for (let row = y0; row < y1; row++) {
+      mask.fill(1, row * modelSize + x0, row * modelSize + x1);
+    }
+    hasInk = true;
+  }
+  return hasInk ? mask : null;
+}

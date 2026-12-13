@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inkMaskRuns } from "../src/ink-mask.js";
+import { inkMaskRuns, projectInkRuns } from "../src/ink-mask.js";
 import { pathShape } from "../src/regions.js";
 import { inpaintImage } from "../src/inpaint.js";
 
@@ -93,4 +93,33 @@ test("a long interior rule and a nearly full crop outline are still rejected", (
     outline.pixel(3, i, 0); outline.pixel(26, i, 0);
   }
   assert.equal(inkMaskRuns(outline.data, 30, 30), null);
+});
+
+test("one-pixel ink survives a 2096-to-512 crop resize without filling the box", () => {
+  const mask = projectInkRuns([[0, 0, 1]], 2096, 48, 48, 512);
+  const selectedCells = Array.from(mask.keys()).filter(i => mask[i]);
+  assert.deepEqual(selectedCells, [11 * 512 + 11]);
+});
+
+test("the projection clips out-of-window runs and handles partial edge overlap", () => {
+  assert.equal(projectInkRuns([], 8, 0, 0, 4), null);
+  assert.equal(projectInkRuns([[0, 0, 1]], 8, -1, 0, 4), null);
+  const mask = projectInkRuns([[0, 0, 2]], 8, -1, 7, 4);
+  assert.deepEqual(Array.from(mask.keys()).filter(i => mask[i]), [12]);
+});
+
+test("an empty geometric mask counts as skipped without initializing LaMa", async () => {
+  const orig = globalThis.document;
+  const blank = new Uint8ClampedArray(512 * 512 * 4);
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    drawImage() {}, fillRect() {}, save() {}, translate() {}, beginPath() {},
+    rect() {}, fill() {}, restore() {}, getImageData: () => ({ data: blank }),
+  }) }) };
+  try {
+    const result = await inpaintImage({ width: 20, height: 20 }, [
+      { x: 4, y: 4, w: 12, h: 12, shape: "rect", cls: "manual" },
+    ]);
+    assert.equal(result.processed, 0);
+    assert.equal(result.skipped, 1);
+  } finally { globalThis.document = orig; }
 });

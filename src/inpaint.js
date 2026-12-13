@@ -1,6 +1,6 @@
 import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
-import { inkMaskRuns } from "./ink-mask.js";
+import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 
 const MODEL_URL =
   "https://huggingface.co/Liiesl/lama-manga-onnx-quant/resolve/main/lama-manga_int8.onnx";
@@ -188,30 +188,44 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     }
   }
   if (!targets.length) return { canvas: output, processed: 0, skipped };
-  const ort = getOrt();
-  const sess = await ensureInpaintModel({ onProgress });
-  const inName = sess.inputNames[0];
-  const outName = sess.outputNames[0];
+  let processed = 0;
+  let sess;
 
   for (let i = 0; i < targets.length; i++) {
     const { shape, bb, preserveBorder } = targets[i];
     const win = clampRect(expand(bb, contextPad), W, H);
+    if (win.w <= 0 || win.h <= 0) {
+      skipped++;
+      continue;
+    }
     const S = Math.max(64, Math.max(win.w, win.h));
     const ox = Math.floor((S - win.w) / 2);
     const oy = Math.floor((S - win.h) / 2);
 
-    const sqImg = squareFromImage(image, win, S, ox, oy);
-    const sqMask = squareMask(shape, win, S, ox, oy);
-
-    const img512 = resizeCanvas(sqImg, SIZE, true);
-    const mask512 = resizeCanvas(sqMask, SIZE, false);
-    const id = img512.getContext("2d").getImageData(0, 0, SIZE, SIZE).data;
-    const md = mask512.getContext("2d").getImageData(0, 0, SIZE, SIZE).data;
-
     const n = SIZE * SIZE;
+    let mask;
+    if (shape.kind === "runs") {
+      mask = projectInkRuns(shape.runs, S, shape.x + ox - win.x, shape.y + oy - win.y, SIZE);
+    } else {
+      const sqMask = squareMask(shape, win, S, ox, oy);
+      const md = resizeCanvas(sqMask, SIZE, false).getContext("2d").getImageData(0, 0, SIZE, SIZE).data;
+      mask = new Uint8Array(n);
+      for (let p = 0; p < n; p++) mask[p] = md[p * 4] > 127 ? 1 : 0;
+      if (!mask.includes(1)) mask = null;
+    }
+    if (!mask) {
+      skipped++;
+      continue;
+    }
+
+    sess ??= await ensureInpaintModel({ onProgress });
+    const ort = getOrt();
+    const sqImg = squareFromImage(image, win, S, ox, oy);
+    const img512 = resizeCanvas(sqImg, SIZE, true);
+    const id = img512.getContext("2d").getImageData(0, 0, SIZE, SIZE).data;
     const input = new Float32Array(4 * n);
     for (let p = 0; p < n; p++) {
-      const mk = md[p * 4] > 127 ? 1 : 0;
+      const mk = mask[p];
       const inv = 1 - mk;
       input[p] = (id[p * 4] / 255) * inv;
       input[n + p] = (id[p * 4 + 1] / 255) * inv;
@@ -220,8 +234,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     }
 
     const tensor = new ort.Tensor("float32", input, [1, 4, SIZE, SIZE]);
-    const out = await sess.run({ [inName]: tensor });
-    const res = out[outName].data; // 3*SIZE*SIZE
+    const out = await sess.run({ [sess.inputNames[0]]: tensor });
+    const res = out[sess.outputNames[0]].data; // 3*SIZE*SIZE
 
     const outCanvas = newCanvas(SIZE, SIZE);
     const octx2 = outCanvas.getContext("2d");
@@ -260,11 +274,12 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     wctx.globalCompositeOperation = "source-over";
 
     blendInpaintRegion(octx, winRes, win, shape, preserveBorder);
+    processed++;
     onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return { canvas: output, processed: targets.length, skipped };
+  return { canvas: output, processed, skipped };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inkMaskRuns } from "../../src/ink-mask.js";
+import { inkMaskRuns, projectInkRuns } from "../../src/ink-mask.js";
 import { pathShape } from "../../src/regions.js";
 
 const w = 16, h = 12;
@@ -90,3 +90,49 @@ for (const transpose of [false, true]) for (const size of [23, 24, 25, 26]) {
   shortAxisCases++;
 }
 console.log(`${shortAxisCases} short-axis glyph and rule cases; old single-axis filter rejected valid glyphs.`);
+
+// Exact integer oracle: for each source pixel and model cell, compare
+// rational interval endpoints by cross multiplication (no floor/ceil).
+function overlap(pixel, cell, sourceSize, modelSize) {
+  return pixel * modelSize < (cell + 1) * sourceSize &&
+    cell * sourceSize < (pixel + 1) * modelSize;
+}
+function occupied(runs, s, m, dx, dy) {
+  const expected = new Uint8Array(m * m);
+  for (const [x, y, width] of runs) for (let p = x; p < x + width; p++) {
+    for (let row = 0; row < m; row++) for (let col = 0; col < m; col++) {
+      if (overlap(p + dx, col, s, m) && overlap(y + dy, row, s, m)) {
+        expected[row * m + col] = 1;
+      }
+    }
+  }
+  return expected.includes(1) ? expected : null;
+}
+let projections = 0;
+for (let s = 1; s <= 8; s++) for (let m = 1; m <= 8; m++) {
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      for (let width = 1; width <= s - x; width++) {
+        const runs = [[x, y, width], [0, s - 1, 1]].slice(0, 1 + (x + y) % 2);
+        assert.deepEqual(projectInkRuns(runs, s, dx, dy, m), occupied(runs, s, m, dx, dy));
+        projections++;
+      }
+    }
+  }
+}
+
+const row = 48;
+const centerSampler = (s, m, pixel) => Array.from({ length: m }, (_, dest) =>
+  Math.floor((dest + 0.5) * s / m)).includes(pixel);
+assert.throws(() => assert.equal(centerSampler(2096, 512, row), true));
+assert.deepEqual(projectInkRuns([[0, 0, 1]], 2096, row, row, 512),
+  occupied([[0, 0, 1]], 2096, 512, row, row));
+assert.throws(() => assert.deepEqual(new Uint8Array(4).fill(1), occupied([[0, 0, 1]], 8, 2, 0, 0)));
+const assertEmptyGuard = (code) => {
+  assert.match(code, /if \(!mask\) \{\s*skipped\+\+;\s*continue;\s*\}\s*sess \?\?=/);
+  assert.match(code, /await sess\.run[\s\S]+blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\);\s*processed\+\+/);
+};
+assertEmptyGuard(routine);
+assert.throws(() => assertEmptyGuard(routine.replace("if (!mask)", "if (false)")));
+assert.throws(() => assertEmptyGuard(routine.replace("processed++;", "")));
+console.log(`${projections} exact-overlap projections and four negative controls passed.`);

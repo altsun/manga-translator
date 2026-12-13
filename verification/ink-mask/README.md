@@ -29,3 +29,16 @@ A separate 32-case matrix transposes horizontal lines and vertical columns.
 It accepts a near-square glyph spanning only the crop’s short axis, keeps
 rejecting a component that touches the border, and rejects long rules. The old
 single-axis rule is the negative control; real font masks remain unverified.
+
+## Model-mask projection
+
+The same native ink runs drive the final composite clip. Each 512×512 model
+cell is enabled if and only if it has positive-area overlap with a selected
+source pixel after crop translation. Integer inequalities independently
+verify 54,000 bounded cases; a 2096→512 one-pixel regression and four
+negative controls cover dropped ink, a full mask, the empty guard and success
+accounting. A synthetic canvas test exercises the empty-mask path through
+`inpaintImage`: it skips the region without initializing LaMa. The model may
+receive a whole coarse cell for a single thin stroke; that does not widen the
+native-resolution composite clip. This does not establish browser rendering
+or the output quality of the real ONNX model. The manual brush path is unchanged.
