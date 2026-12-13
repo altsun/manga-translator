@@ -224,3 +224,21 @@ check. All model cases and controls passed.
 
 Limits: simulated image/DOM/IndexedDB boundaries, no real-browser acceptance, no
 random-collision proof, and no validation of pixels or image decoder internals.
+
+### LaMa antialias fringe
+
+Run `node verification/ink-mask/check.mjs` and
+`node --test test/ink-mask.test.js`. For automatically detected upright text,
+the same sparse runs drive the LaMa model mask and the native-size compositor
+clip. The extra fringe is LaMa-only: a pixel must be neutral, adequately
+opaque, inside the crop, no more than two cardinal steps through eligible pixels
+from admitted ink, and not next to a rejected dark component. The regular screen
+preview keeps its previous mask and detection still does not erase. If the
+expanded selection exceeds existing area/run bounds, retain the previous sparse
+mask; never fill the entire rectangle.
+
+Result: 8,192 neighborhood states (four pixel categories, six positions,
+with/without an outline), two negative controls and focused regression tests
+passed. This checks coverage and mask boundaries with synthetic RGBA data,
+not neural inference quality on an actual manga page, and does not expand
+support to light text on dark artwork.

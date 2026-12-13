@@ -3,7 +3,32 @@
 const MAX_PIXELS = 262144;
 const MAX_RUNS = 16384;
 
-export function inkMaskRuns(rgba, width, height) {
+// LaMa can reconstruct the faint antialias pixels outside the ordinary one-pixel
+// halo, but only when those pixels enter both the model mask and the final clip.
+function neutralFringe(rgba, width, height, selected, dark) {
+  const fringe = new Uint8Array(width * height);
+  for (let depth = 1; depth <= 2; depth++) {
+    for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+      const p = y * width + x;
+      if (dark[p] || fringe[p]) continue;
+      const k = p * 4;
+      const lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
+      const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
+      if (rgba[k + 3] < 245 || lo <= 175 || hi > 225 || hi - lo > 20) continue;
+      // Don't extend into the fringe of an outline rejected by the core mask.
+      if (dark[p - width - 1] === 3 || dark[p - width] === 3 || dark[p - width + 1] === 3 ||
+          dark[p - 1] === 3 || dark[p + 1] === 3 ||
+          dark[p + width - 1] === 3 || dark[p + width] === 3 || dark[p + width + 1] === 3) continue;
+      const attached = depth === 1
+        ? selected[p - 1] || selected[p + 1] || selected[p - width] || selected[p + width]
+        : fringe[p - 1] === 1 || fringe[p + 1] === 1 || fringe[p - width] === 1 || fringe[p + width] === 1;
+      if (attached) fringe[p] = depth;
+    }
+  }
+  return fringe;
+}
+
+export function inkMaskRuns(rgba, width, height, { inpaintFringe = false } = {}) {
   const size = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 5 || height < 5 || size > MAX_PIXELS || rgba?.length !== size * 4) return null;
@@ -59,26 +84,33 @@ export function inkMaskRuns(rgba, width, height) {
     for (let i = 0; i < n; i++) selected[pending[i]] = 1;
   }
 
-  const runs = [];
-  let count = 0;
-  for (let y = 1; y < height - 1; y++) {
-    let start = -1;
-    for (let x = 1; x < width; x++) {
-      const p = y * width + x;
-      // A one-pixel halo covers antialiasing without including rejected dark components.
-      const hasInk = x < width - 1 && dark[p] !== 3 &&
-        (selected[p] || selected[p - 1] || selected[p + 1] || selected[p - width] || selected[p + width]);
-      if (hasInk) {
-        if (start < 0) start = x;
-        if (++count * 100 > size * 35) return null;
-      } else if (start >= 0) {
-        runs.push([start, y, x - start]);
-        if (runs.length > MAX_RUNS) return null;
-        start = -1;
+  function collectRuns(fringe) {
+    const runs = [];
+    let count = 0;
+    for (let y = 1; y < height - 1; y++) {
+      let start = -1;
+      for (let x = 1; x < width; x++) {
+        const p = y * width + x;
+        // Keep the existing one-pixel halo and add only connected neutral fringe.
+        const hasInk = x < width - 1 && dark[p] !== 3 &&
+          (fringe?.[p] || selected[p] || selected[p - 1] || selected[p + 1] ||
+            selected[p - width] || selected[p + width]);
+        if (hasInk) {
+          if (start < 0) start = x;
+          if (++count * 100 > size * 35) return null;
+        } else if (start >= 0) {
+          runs.push([start, y, x - start]);
+          if (runs.length > MAX_RUNS) return null;
+          start = -1;
+        }
       }
     }
+    return runs.length ? runs : null;
   }
-  return runs.length ? runs : null;
+
+  const core = collectRuns(null);
+  if (!core || !inpaintFringe) return core;
+  return collectRuns(neutralFringe(rgba, width, height, selected, dark)) ?? core;
 }
 
 // Binary max projection: mark exactly the model cells with positive-area
