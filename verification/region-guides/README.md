@@ -25,3 +25,16 @@ The bounded check is not a proof of layout in all browsers. The browser test
 does not use the owner's artwork, call OCR or translation providers, export
 files or access a live deployment. Exports use the unmodified canvas renderer,
 not either DOM overlay.
+
+The pointer-move model executes the actual editor handler on 324 states
+covering movement, all eight resize handles, zoom, rotation, direction and
+comparison mode. The result redraw must observe the same updated rectangle
+after positioning the existing original node, before pointerup. Both omission
+of the redraw and positioning a detached box fail the check. The browser
+fixture additionally confirms move and resize on both layouts.
+
+Chromium automation uses inherited pipes rather than opening a debugging port;
+the loopback server only serves fixture and editor assets. The runner keeps
+Chromium's sandbox on by default. Set `CHROME_NO_SANDBOX=1` only in a disposable
+isolated container that cannot run a sandboxed Chromium (the setup used for this
+verification).

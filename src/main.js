@@ -1705,6 +1705,7 @@ window.addEventListener("pointermove", (e) => {
     r.y = Math.round(ncy - nh / 2);
   }
   positionBox(drag.boxEl, r, s);
+  renderResultRegions(activePage(), s);
   scheduleOverlayFills();
   e.preventDefault();
 });
@@ -3671,6 +3672,7 @@ async function loadProjectFile(file) {
     els.regionList.replaceChildren();
     els.fields.replaceChildren();
     els.overlay.replaceChildren();
+    els.resultRegions.replaceChildren();
     els.pageImg.removeAttribute("src");
     els.pageInfo.textContent = "";
     selectedId = null;

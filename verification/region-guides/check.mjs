@@ -89,3 +89,54 @@ for (const [old, bad, model] of [
   assert.throws(() => run(mutant, model), assert.AssertionError);
 }
 console.log(`Region guides: ${count} bounded render states and 4 rejected mutants.`);
+
+const moveSource = main.slice(main.indexOf('window.addEventListener("pointermove"'),
+  main.indexOf('window.addEventListener("pointerup"'));
+const positionSource = main.slice(main.indexOf("function positionBox("), main.indexOf("let ghostEl"));
+function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
+  const region = { ...base, rot, style: {} };
+  const page = { regions: [region] };
+  const originalBox = new Node();
+  const drag = { mode, dir, region, start: {x: 0, y: 0}, orig: {...region}, boxEl: originalBox };
+  const before = JSON.stringify(region);
+  let refreshed = 0;
+  let prevented = false;
+  const state = { display: { scale, compare } };
+  const runtime = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
+    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills",
+    positionSource + source);
+  runtime({addEventListener(name, handler) {
+    assert.equal(name, "pointermove");
+    handler({preventDefault() { prevented = true; }});
+  }}, drag, {active:false}, null, null, state, () => ({x: dx, y: dy}), () => page,
+  (p, s) => {
+    refreshed++;
+    assert.equal(p, page);
+    assert.equal(s, scale);
+    assert.equal(drag.boxEl, originalBox);
+    for (const [key, coord] of Object.entries({left: "x", top: "y", width: "w", height: "h"}))
+      assert.equal(originalBox.style[key], `${region[coord] * scale}px`, "original geometry current at result redraw");
+  }, noop);
+  assert.notEqual(JSON.stringify(region), before);
+  assert.equal(refreshed, 1, "refresh guides before pointer release");
+  assert.ok(prevented);
+}
+let gestures = 0;
+for (const compare of [false, true])
+for (const scale of [0.5, 1, 2])
+for (const rot of [0, 25, -30])
+for (const [dx, dy] of [[80, 75], [-29, -37]])
+for (const dir of ["move", "nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+  checkGesture(moveSource, {mode: dir === "move" ? "move" : "resize", dir, scale, rot, dx, dy, compare});
+  gestures++;
+}
+for (const source of [
+  moveSource.replace("  renderResultRegions(activePage(), s);\n", ""),
+  moveSource.replace("positionBox(drag.boxEl, r, s);", "positionBox({style:{}}, r, s);"),
+]) {
+  assert.notEqual(source, moveSource);
+  assert.throws(() => checkGesture(source, {
+    mode:"move", dir:"move", scale:2, rot:0, dx:80, dy:75, compare:true,
+  }), assert.AssertionError);
+}
+console.log(`Region guides: ${gestures} bounded pointer-move states and 2 rejected mutants.`);

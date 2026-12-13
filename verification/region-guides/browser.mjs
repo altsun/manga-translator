@@ -67,6 +67,28 @@ try {
   get("#zoomIn").click();
   check(get("#overlay .box").style.left !== prev, "zoom");
   compareGeometry();
+  const win = frame.contentWindow;
+  const pointer = (target, type, x, y) => target.dispatchEvent(
+    new win.PointerEvent(type, {bubbles: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1}),
+  );
+  let box = get("#overlay .box");
+  let rect = box.getBoundingClientRect();
+  pointer(box, "pointerdown", rect.left + 10, rect.top + 10);
+  box = get("#overlay .box");
+  const start = box.style.left;
+  pointer(win, "pointermove", rect.left + 35, rect.top + 37);
+  check(box === get("#overlay .box") && box.style.left !== start, "stable original during move");
+  compareGeometry();
+  pointer(win, "pointerup", rect.left + 35, rect.top + 37);
+  box = get("#overlay .box");
+  rect = box.getBoundingClientRect();
+  pointer(box.querySelector('[data-dir="se"]'), "pointerdown", rect.right, rect.bottom);
+  box = get("#overlay .box");
+  const beforeResize = box.style.width;
+  pointer(win, "pointermove", rect.right + 23, rect.bottom + 21);
+  check(box === get("#overlay .box") && beforeResize !== box.style.width, "stable original during resize");
+  compareGeometry();
+  pointer(win, "pointerup", rect.right + 23, rect.bottom + 21);
   get("#compareToggle").click();
   get("#showBoxes").click();
   check(!get("#overlay .box") && !get("#resultRegions .box"), "single-pane guides off");
@@ -93,47 +115,61 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const profile = await mkdtemp(join(tmpdir(), "mt-guides-"));
 const browser = spawn(process.env.CHROME_BIN || "chromium", [
-  "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
-  `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank",
-], { stdio: "ignore" });
-let startError;
-browser.on("error", err => { startError = err; });
-let ws;
-try {
-  let port;
-  for (let i = 0; i < 80 && !port; i++) {
-    if (startError) throw startError;
-    if (browser.exitCode !== null) throw new Error("Chromium exited before CDP was ready");
-    port = (await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0];
-    if (!port) await wait(50);
+  "--headless", "--disable-dev-shm-usage", "--disable-background-networking",
+  ...(process.env.CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
+  `--user-data-dir=${profile}`, "--remote-debugging-pipe", "about:blank",
+], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+
+let id = 0, incoming = "", transportError;
+const pending = new Map();
+function failPending(err) {
+  transportError ??= err;
+  for (const request of pending.values()) request.reject(transportError);
+}
+browser.on("error", failPending);
+browser.on("exit", () => failPending(new Error("Chromium exited")));
+browser.stdio[3].on("error", failPending);
+browser.stdio[4].on("error", failPending);
+browser.stdio[4].setEncoding("utf8");
+browser.stdio[4].on("data", chunk => {
+  incoming += chunk;
+  for (let end; (end = incoming.indexOf("\0")) !== -1;) {
+    const raw = incoming.slice(0, end);
+    incoming = incoming.slice(end + 1);
+    try {
+      const {id, error, result} = JSON.parse(raw);
+      const request = pending.get(id);
+      if (error) request?.reject(new Error(error.message));
+      else request?.resolve(result);
+    } catch (err) { failPending(err); }
   }
-  assert.ok(port, "Chromium debugging port");
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === "page");
-  ws = new WebSocket(target.webSocketDebuggerUrl);
-  await Promise.race([new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }), wait(3000).then(() => { throw new Error("CDP open timeout"); })]);
-  let id = 0;
-  async function cdp(method, params) {
-    const current = ++id;
-    const {result, error} = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { ws.removeEventListener("message", receive); reject(new Error(method + " timed out")); }, 3000);
-      function receive({data}) {
-        const message = JSON.parse(data);
-        if (message.id !== current) return;
-        clearTimeout(timer);
-        ws.removeEventListener("message", receive);
-        resolve(message);
-      }
-      ws.addEventListener("message", receive);
-      ws.send(JSON.stringify({id: current, method, params}));
+});
+function cdp(method, params = {}, sessionId) {
+  if (transportError) return Promise.reject(transportError);
+  const requestId = ++id;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => settle(reject, new Error(method + " timed out")), 5000);
+    function settle(callback, value) {
+      clearTimeout(timer);
+      pending.delete(requestId);
+      callback(value);
+    }
+    pending.set(requestId, {
+      resolve: value => settle(resolve, value),
+      reject: error => settle(reject, error),
     });
-    if (error) throw new Error(error.message);
-    return result;
-  }
+    browser.stdio[3].write(JSON.stringify({id: requestId, method, params, sessionId}) + "\0");
+  });
+}
+try {
+  const {targetInfos} = await cdp("Target.getTargets");
+  const {targetId} = targetInfos.find(x => x.type === "page");
+  const {sessionId} = await cdp("Target.attachToTarget", {targetId, flatten: true});
   for (const width of [1150, 390]) {
-    await cdp("Page.navigate", {url: `http://127.0.0.1:${server.address().port}/fixture?width=${width}`});
+    await cdp("Page.navigate", {url: `http://127.0.0.1:${server.address().port}/fixture?width=${width}`}, sessionId);
     let verdict;
     for (let i = 0; i < 100; i++) {
-      const r = await cdp("Runtime.evaluate", {expression: `location.search === "?width=${width}" ? document.querySelector("#verdict")?.textContent : null`, returnByValue: true});
+      const r = await cdp("Runtime.evaluate", {expression: `location.search === "?width=${width}" ? document.querySelector("#verdict")?.textContent : null`, returnByValue: true}, sessionId);
       verdict = r.result.value;
       if (verdict && verdict !== "WAIT") break;
       await wait(50);
@@ -142,7 +178,6 @@ try {
   }
   console.log("Chromium desktop and narrow-layout guide checks passed.");
 } finally {
-  ws?.close();
   browser.kill();
   server.closeAllConnections();
   await new Promise(r => server.close(r));
