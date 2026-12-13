@@ -104,6 +104,8 @@ const els = {
   dropzone: $("dropzone"),
   zoomSelect: $("zoomSelect"),
   showBoxes: $("showBoxes"),
+  showRegionLabels: $("showRegionLabels"),
+  resultRegions: $("resultRegions"),
   compareToggle: $("compareToggle"),
   cZoomIn: $("cZoomIn"),
   cZoomOut: $("cZoomOut"),
@@ -962,6 +964,7 @@ async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
   const ticket = imageDisplay.begin(page);
   els.overlay.replaceChildren();
+  els.resultRegions.replaceChildren();
   els.pageImg.removeAttribute("src");
   if (!page) {
     els.panes.classList.add("empty");
@@ -1052,6 +1055,10 @@ function syncZoomSelect() {
   sel.value = custom.value;
 }
 
+let showRegionLabels = false;
+try { showRegionLabels = localStorage.getItem("mt-showRegionLabels") === "true"; }
+catch { /* A blocked store keeps the default. */ }
+
 function applyCompareUI() {
   const on = !!state.display.compare;
   els.compareToggle.checked = on;
@@ -1076,6 +1083,7 @@ function applyScale() {
   els.resultCanvas.style.height = `${page.height * s}px`;
   syncZoomSelect();
   renderBrush();
+  renderResultRegions(page, s);
   scheduleResult();
 }
 
@@ -1209,21 +1217,7 @@ function makePreview(r, w, h, c, ang, s) {
   return pv;
 }
 
-function renderOverlay() {
-  syncOverflowWarning();
-  const page = activePage();
-  const s = state.display.scale;
-  scheduleResult();
-  if (!page || !state.display.showBoxes) {
-    els.overlay.innerHTML = "";
-    return;
-  }
-  const W = page.width;
-  const H = page.height;
-  const frag = document.createDocumentFragment();
-  const showResultOnOrig = !state.display.compare;
-
-  // 2) layer SVG cho hình tứ giác (fill + viền + tay cầm)
+function regionSvg(W, H, s, withFills = false) {
   const svg = document.createElementNS(SVGNS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("width", W * s);
@@ -1233,26 +1227,82 @@ function renderOverlay() {
   svg.style.top = "0";
   svg.style.pointerEvents = "none";
 
-  if (showResultOnOrig) {
+  if (withFills) {
     const layer = document.createElementNS(SVGNS, "g");
     layer.setAttribute("data-region-fills", "");
     svg.appendChild(layer);
   }
 
+  return svg;
+}
+
+function regionPolygon(r, s, selected = false) {
+  const poly = document.createElementNS(SVGNS, "polygon");
+  poly.setAttribute(
+    "class",
+    "quad-poly" + (selected ? " selected" : "") + (r.style.keep ? " keep" : ""),
+  );
+  poly.setAttribute("points", r.quad.map((p) => `${p[0]},${p[1]}`).join(" "));
+  poly.setAttribute("fill", "rgba(59,130,246,0.10)");
+  poly.setAttribute("stroke", r.style.keep ? "#8a8a92" : "#3b82f6");
+  if (r.style.keep) poly.setAttribute("stroke-dasharray", `${6 / s} ${4 / s}`);
+  poly.setAttribute("stroke-width", 1.5 / s);
+  return poly;
+}
+
+function regionBox(r, s, selected = false) {
+  const box = document.createElement("div");
+  box.className = `box ${regionClass(r)}${r.style.keep ? " keep" : ""}${selected ? " selected" : ""}`;
+  box.style.left = `${r.x * s}px`;
+  box.style.top = `${r.y * s}px`;
+  box.style.width = `${r.w * s}px`;
+  box.style.height = `${r.h * s}px`;
+  if (r.rot) {
+    box.style.transform = `rotate(${r.rot}deg)`;
+    box.style.transformOrigin = "center";
+  }
+  return box;
+}
+
+function renderResultRegions(page, scale) {
+  if (!page || !state.display.compare || !state.display.showBoxes) {
+    els.resultRegions.replaceChildren();
+    return;
+  }
+  const svg = regionSvg(page.width, page.height, scale);
+  const nodes = [svg];
   for (const r of page.regions) {
-    if (r.shape !== "quad" || !r.quad) continue;
+    if (r.shape === "quad") {
+      if (r.quad) svg.appendChild(regionPolygon(r, scale));
+    } else {
+      nodes.push(regionBox(r, scale));
+    }
+  }
+  els.resultRegions.replaceChildren(...nodes);
+}
+
+function renderOverlay() {
+  syncOverflowWarning();
+  const page = activePage();
+  const s = state.display.scale;
+  scheduleResult();
+  renderResultRegions(page, s);
+  if (!page || (!state.display.showBoxes && state.display.compare)) {
+    els.overlay.replaceChildren();
+    return;
+  }
+  const W = page.width;
+  const H = page.height;
+  const frag = document.createDocumentFragment();
+  const showResultOnOrig = !state.display.compare;
+
+  const svg = regionSvg(W, H, s, showResultOnOrig);
+
+  for (const r of page.regions) {
+    if (!state.display.showBoxes || r.shape !== "quad" || !r.quad) continue;
     const selected = r.id === selectedId;
-    const poly = document.createElementNS(SVGNS, "polygon");
-    poly.setAttribute(
-      "class",
-      "quad-poly" + (selected ? " selected" : "") + (r.style.keep ? " keep" : ""),
-    );
+    const poly = regionPolygon(r, s, selected);
     poly.dataset.id = r.id;
-    poly.setAttribute("points", r.quad.map((p) => `${p[0]},${p[1]}`).join(" "));
-    poly.setAttribute("fill", "rgba(59,130,246,0.10)");
-    poly.setAttribute("stroke", r.style.keep ? "#8a8a92" : "#3b82f6");
-    if (r.style.keep) poly.setAttribute("stroke-dasharray", `${6 / s} ${4 / s}`);
-    poly.setAttribute("stroke-width", 1.5 / s);
     poly.style.pointerEvents = "auto";
     poly.style.cursor = "move";
     svg.appendChild(poly);
@@ -1283,23 +1333,22 @@ function renderOverlay() {
       }
       continue;
     }
-    const box = document.createElement("div");
-    box.className = `box ${regionClass(r)}${r.style.keep ? " keep" : ""}${r.id === selectedId ? " selected" : ""}`;
-    box.dataset.id = r.id;
-    box.style.left = `${r.x * s}px`;
-    box.style.top = `${r.y * s}px`;
-    box.style.width = `${r.w * s}px`;
-    box.style.height = `${r.h * s}px`;
-    if (r.rot) {
-      box.style.transform = `rotate(${r.rot}deg)`;
-      box.style.transformOrigin = "center";
+    if (!state.display.showBoxes) {
+      if (showResultOnOrig && r.text && !r.style.keep) {
+        frag.appendChild(makePreview(r, r.w, r.h, regionCenter(r), regionAngleDeg(r), s));
+      }
+      continue;
     }
-    const tag = document.createElement("span");
-    tag.className = "tag";
-    tag.textContent = `${r.style.keep ? "Giữ nguyên · " : ""}${CLASS_LABEL_VI[r.cls] || r.cls}${
-      r.source ? " • " + r.source.slice(0, 18) : ""
-    }`;
-    box.appendChild(tag);
+    const box = regionBox(r, s, r.id === selectedId);
+    box.dataset.id = r.id;
+    if (r.cls !== "text_bubble" || showRegionLabels) {
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = `${r.style.keep ? "Giữ nguyên · " : ""}${CLASS_LABEL_VI[r.cls] || r.cls}${
+        r.source ? " • " + r.source.slice(0, 18) : ""
+      }`;
+      box.appendChild(tag);
+    }
     if (showResultOnOrig && r.text && !r.style.keep) {
       const pv = makePreview(r, r.w, r.h, { x: r.x + r.w / 2, y: r.y + r.h / 2 }, 0, s);
       pv.style.position = "absolute";
@@ -4009,6 +4058,13 @@ function wire() {
   els.limRpm.addEventListener("change", saveLimits);
   els.limTpm.addEventListener("change", saveLimits);
   els.limRpd.addEventListener("change", saveLimits);
+  els.showRegionLabels.checked = showRegionLabels;
+  els.showRegionLabels.addEventListener("change", () => {
+    showRegionLabels = els.showRegionLabels.checked;
+    try { localStorage.setItem("mt-showRegionLabels", String(showRegionLabels)); }
+    catch { /* The choice still applies to this session. */ }
+    renderOverlay();
+  });
   els.showBoxes.addEventListener("change", () => {
     state.display.showBoxes = els.showBoxes.checked;
     if (els.cShowBoxes) els.cShowBoxes.checked = els.showBoxes.checked;

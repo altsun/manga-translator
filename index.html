@@ -191,6 +191,7 @@
           <div class="stage-scroll" id="resultScroll">
             <div class="stage" id="resultStage">
               <canvas id="resultCanvas"></canvas>
+              <div class="overlay result-regions" id="resultRegions" aria-hidden="true"></div>
             </div>
           </div>
           <span class="pane-label">Bản dịch</span>
@@ -219,7 +220,10 @@
       </div>
       <div class="zoombar">
         <div class="zone left">
-          <label class="inline" title="Hiện/ẩn các vùng đã nhận diện trên Bản gốc">
+          <label class="inline" title="Hiện nhãn “chữ trong bong bóng…” trên Bản gốc">
+            <input type="checkbox" id="showRegionLabels" /> Nhãn bong bóng
+          </label>
+          <label class="inline" title="Hiện/ẩn khung vùng trên cả hai ảnh">
             <input type="checkbox" id="showBoxes" checked /> Vùng
           </label>
         </div>
