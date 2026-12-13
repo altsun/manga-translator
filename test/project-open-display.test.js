@@ -12,7 +12,7 @@ const displaySource = extract("async function renderActive(", "function fitScale
 
 export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource, alteredOpen = openSource }) {
   const statuses = [], painted = [], saves = [];
-  let rows = ["old"], regionRows = ["old"], inspector = ["old"];
+  let rows = ["old"], regionRows = ["old"], inspector = ["old"], resultGuides = ["old"];
   const old = { id: "a" }, page = { id: "a", regions: [], imageBlob: {} };
   if (clean) page.cleanBlob = {};
   const candidate = { name: "new", pages: [page], settings: { style: {} } };
@@ -60,6 +60,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     },
     els: { regionList: { replaceChildren: () => { regionRows = []; } },
       fields: { replaceChildren: () => { inspector = []; } }, pagesList: { replaceChildren: () => { rows = []; } }, projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
+      resultRegions: { replaceChildren: () => { resultGuides = []; } },
       panes: { classList }, emptyHint: { classList }, pageInfo: {}, resultStage: { style: {} },
       resultCanvas: { width: 9, style: {}, getContext: () => failure === "context" ? null :
         { clearRect: noop, drawImage: () => { if (failure === "draw") throw Error("draw"); painted.push("new"); } } } },
@@ -68,7 +69,8 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   const completion = ctx.loadProjectFile({});
   const expectsCompare = compare && !["prepare", "save", "original", "pages"].includes(failure);
   if (expectsCompare) {
-    await pending;
+    assert.equal(await Promise.race([pending.then(() => "compare"), completion.then(() => "finished")]),
+      "compare", "project open finished without starting the expected comparison");
     try {
       // Let an open that forgot to await comparison reach its success status.
       await new Promise((resolve) => setImmediate(resolve));
@@ -90,6 +92,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   assert.deepEqual(rows, !committed ? ["old"] : failure === "pages" ? [] : ["new"]);
   const expectedUI = !committed ? ["old"] : ["original", "pages"].includes(failure) ? [] : ["new"];
   assert.deepEqual(regionRows, expectedUI);
+  assert.deepEqual(resultGuides, committed ? [] : ["old"]);
   assert.deepEqual(inspector, expectedUI);
   assert.equal(ctx.document.body.inert, false);
   assert.equal(gate.active, false);
@@ -116,6 +119,10 @@ test("negative controls detect missing inspector invalidation and a TM checkpoin
     compare: false, failure: "original", clean: false, separateBackground: false,
     alteredOpen: openSource.replace("els.fields.replaceChildren();", ""),
   }));
+  await assert.rejects(checkDisplay({
+    compare: true, failure: "pages", clean: false, separateBackground: false,
+    alteredOpen: openSource.replace("els.resultRegions.replaceChildren();", ""),
+  }), { name: "AssertionError" });
   await assert.rejects(checkDisplay({
     compare: false, failure: "none", clean: false, separateBackground: false,
     alteredOpen: openSource.replace("settlePendingTm(state);", ""),

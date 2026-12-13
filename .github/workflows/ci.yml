@@ -34,6 +34,8 @@ jobs:
         run: node verification/ink-mask/check.mjs
       - name: Verify translation display
         run: node verification/translation-display/check.mjs
+      - name: Verify region guides
+        run: node verification/region-guides/check.mjs
       - name: Verify static hosting rules
         run: node verification/pages-hosting/check.mjs
       - name: Build static output

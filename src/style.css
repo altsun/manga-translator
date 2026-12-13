@@ -760,3 +760,9 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 }
 .help-body .hb svg { width: 15px; height: 15px; margin: 0; }
 .help-body .steps li { line-height: 1.9; }
+
+/* Region guides belong to the editor, never to the exported canvas. */
+.result-regions, .result-regions * { pointer-events: none; }
+@media (max-width: 480px) {
+  .zoombar .zone.left { flex-wrap: wrap; }
+}
