@@ -12,6 +12,7 @@ const displaySource = extract("async function renderActive(", "function fitScale
 
 export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource }) {
   const statuses = [], painted = [], saves = [];
+  let rows = ["old"];
   const old = { id: "a" }, page = { id: "a", regions: [], imageBlob: {} };
   if (clean) page.cleanBlob = {};
   const candidate = { name: "new", pages: [page], settings: { style: {} } };
@@ -40,7 +41,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     selectedId: null, projectDirty: true, persistSoon: { cancel: noop }, persistOnly: { cancel: noop },
     resetHistory() { candidate.display = { compare, scale: 1 }; },
     dropPageImage: noop, dropCleanImage: noop, renderGlobalFields: noop, applyCompareUI: noop,
-    applyToolsPos: noop, renderPages: async () => { if (failure === "pages") throw Error("pages"); },
+    applyToolsPos: noop, renderPages: async () => { if (failure === "pages") throw Error("pages"); rows = ["new"]; },
     activePage: () => ctx.state.pages[0], applyScale: noop, renderOverlay: noop, renderRegionsList: noop,
     renderFields: noop, makeThumb: noop, imageDisplay: { begin: noop, commit: () => true },
     getPageImage: async () => {
@@ -54,14 +55,14 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       assert.equal(options.skipErase, clean);
       return { width: 2, height: 3 };
     },
-    els: { projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
+    els: { pagesList: { replaceChildren: () => { rows = []; } }, projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
       panes: { classList }, emptyHint: { classList }, pageInfo: {}, resultStage: { style: {} },
       resultCanvas: { width: 9, style: {}, getContext: () => failure === "context" ? null :
         { clearRect: noop, drawImage: () => { if (failure === "draw") throw Error("draw"); painted.push("new"); } } } },
   };
   runInNewContext(openSource + alteredSource, ctx);
   const completion = ctx.loadProjectFile({});
-  const expectsCompare = compare && !["prepare", "save", "original"].includes(failure);
+  const expectsCompare = compare && !["prepare", "save", "original", "pages"].includes(failure);
   if (expectsCompare) {
     await pending;
     try {
@@ -81,7 +82,8 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   assert.equal(ctx.state.name, committed ? "new" : "old");
   assert.deepEqual(saves, failure === "prepare" ? [] : failure === "save" ? ["old"] : ["old", "new"]);
   assert.match(statuses.at(-1), success ? /^Đã mở / : committed ? /^Đã lưu project mới nhưng chưa hiển thị được:/ : /^Lỗi mở project:/);
-  assert.equal(painted.length, expectsCompare && ["none", "pages"].includes(failure) ? 1 : 0);
+  assert.equal(painted.length, expectsCompare && failure === "none" ? 1 : 0);
+  assert.deepEqual(rows, !committed ? ["old"] : failure === "pages" ? [] : ["new"]);
   assert.equal(ctx.document.body.inert, false);
   assert.equal(gate.active, false);
 }

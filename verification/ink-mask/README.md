@@ -182,3 +182,27 @@ paint. A negative control that removes the compare await is rejected.
 Result: all 80 cases and the negative control passed. The model does not certify
 native canvas allocation, browser-only silent drawing failures, GPU behavior,
 IndexedDB quota, or resource limits.
+
+### Shared workspace revisions and disposable page controls
+
+Run `node --test test/project-persist.test.js test/project-open-display.test.js`
+(included in `npm test`). The two-tab storage fixture runs the production
+restore and write handlers against a serialized, rollback-capable transaction
+model. Its 24 schedules vary the other tab's write before, between, or after
+the Open checkpoint/replacement, candidate quota failure, competitor reload,
+and unversioned vs. versioned initial storage. A stale writer cannot change
+either pages or metadata; an abort preserves the last committed matching pair.
+A negative control disables the revision check and is rejected. Separate
+controls cover same-tab queued writes and request-level quota errors.
+
+The 80-case display model also checks which project's page buttons remain on
+unlock, even when rendering fails and old and new pages share the same ID.
+The wiring verifier rejects skipping the awaited rebuild. On commit, old
+controls are cleared before attempting to rebuild or display the new project.
+All cases and controls passed.
+
+Limits: synthetic scheduling, not real multi-tab IndexedDB or canvas acceptance.
+Both tabs must run the revision-aware editor for this guarantee. Existing
+unversioned data is read without a migration and gains a revision on first
+save. The model does not cover old code that still writes without revisions,
+external origin-data deletion, crash durability, or hand-merging unsaved edits.

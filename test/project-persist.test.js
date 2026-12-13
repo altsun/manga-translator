@@ -1,39 +1,150 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { persist } from "../src/project.js";
+import { runInNewContext } from "node:vm";
 
-test("a bubbled quota error survives a null transaction error and waits for abort", async () => {
-  const prior = globalThis.indexedDB;
-  const quota = new DOMException("full", "QuotaExceededError");
-  let nextError = quota;
-  let beforeAbort;
+const source = readFileSync(new URL("../src/project.js", import.meta.url), "utf8");
+const storage = source.slice(source.indexOf("const DB_NAME"), source.indexOf("export async function createPageFromBlob"))
+  .replaceAll("export ", "");
+
+function database(initial) {
+  let saved = structuredClone(initial);
+  let serial = Promise.resolve(), rejectWrite = undefined, beforeAbort = () => {};
   const db = {
-    transaction() {
-      const keys = { result: [] };
-      const tx = { error: null, objectStore: () => ({ getAllKeys: () => keys, put() {} }) };
-      queueMicrotask(() => {
-        keys.onsuccess();
-        tx.onerror({ target: { error: nextError } });
-        setImmediate(() => {
+    transaction(stores, mode) {
+      assert.equal(stores.join(","), "pages,meta");
+      let stage;
+      let aborted = false;
+      const requests = [];
+      const request = (op) => {
+        const req = {};
+        requests.push(() => { req.result = op(); req.onsuccess?.(); });
+        return req;
+      };
+      const tx = {
+        error: null,
+        abort() { aborted = true; },
+        objectStore(store) {
+          return store === "meta" ? {
+            get: () => request(() => structuredClone(stage.meta)),
+            put: (meta) => request(() => { stage.meta = structuredClone(meta); }),
+          } : {
+            getAll: () => request(() => Object.values(structuredClone(stage.pages))),
+            getAllKeys: () => request(() => Object.keys(stage.pages)),
+            delete: (id) => request(() => { delete stage.pages[id]; }),
+            put: (page) => request(() => { stage.pages[page.id] = structuredClone(page); }),
+          };
+        },
+      };
+      serial = serial.then(async () => {
+        stage = structuredClone(saved);
+        while (requests.length && !aborted) requests.shift()();
+        if (!aborted && mode === "readwrite" && rejectWrite !== undefined) {
+          tx.onerror({ target: { error: rejectWrite } });
+          rejectWrite = undefined;
+          aborted = true;
+        }
+        if (aborted) {
+          await new Promise((resolve) => setImmediate(resolve));
           beforeAbort();
-          tx.onabort();
-        });
+          tx.onabort?.();
+          return;
+        }
+        if (mode === "readwrite") saved = stage;
+        tx.oncomplete?.();
       });
       return tx;
     },
   };
-  globalThis.indexedDB = { open() {
-    const req = { result: db };
-    queueMicrotask(() => req.onsuccess());
-    return req;
-  } };
-  try {
-    for (const cause of [quota, null]) {
-      nextError = cause;
-      let settled = false;
-      beforeAbort = () => assert.equal(settled, false);
-      await assert.rejects(persist({ pages: [] }).finally(() => { settled = true; }),
-        (error) => cause ? error === cause : error instanceof Error);
+  let token = 0;
+  return {
+    indexedDB: { open() {
+      const request = { result: db };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    } },
+    crypto: { randomUUID: () => "r" + ++token },
+    current: () => structuredClone(saved),
+    abortNext(error, before = () => {}) { rejectWrite = error; beforeAbort = before; },
+  };
+}
+
+function tab(db, script = storage) {
+  return runInNewContext(script + "\n({persist, restore})", {
+    indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
+  });
+}
+const fixture = { meta: { name: "initial", order: ["a"] }, pages: { a: { id: "a" } } };
+const project = (name) => ({ name, pages: [{ id: name }] });
+
+test("a bubbled quota error survives a null transaction error and waits for abort", async () => {
+  const quota = new DOMException("full", "QuotaExceededError");
+  const db = database(fixture);
+  const a = tab(db);
+  await a.restore();
+  for (const cause of [quota, null]) {
+    let settled = false;
+    db.abortNext(cause, () => assert.equal(settled, false));
+    await assert.rejects(a.persist(project("candidate")).finally(() => { settled = true; }),
+      (error) => cause ? error === cause : error?.message === "Không lưu được project.");
+    assert.equal(db.current().meta.name, "initial");
+    assert.deepEqual(Object.keys(db.current().pages), ["a"]);
+  }
+});
+
+async function verifySchedules(script) {
+  let cases = 0;
+  // Every ordering of one competing save relative to checkpoint/replacement,
+  // with or without a quota abort and with the competing tab stale or reloaded.
+  for (const timing of ["before", "between", "after"]) {
+    for (const abort of [false, true]) for (const reload of [false, true]) for (const legacy of [false, true]) {
+      const initial = structuredClone(fixture);
+      if (!legacy) initial.meta.revision = "existing";
+      const db = database(initial);
+      const a = tab(db, script), b = tab(db, script);
+      await Promise.all([a.restore(), b.restore()]);
+      let last = "initial";
+      async function save(writer, name, ok, error = "ProjectRevisionConflict") {
+        if (ok) {
+          await writer.persist(project(name));
+          last = name;
+        } else {
+          await assert.rejects(writer.persist(project(name)), { name: error });
+        }
+        const current = db.current();
+        assert.equal(current.meta.name, last);
+        assert.deepEqual(Object.keys(current.pages), last === "initial" ? ["a"] : [last]);
+      }
+      async function competing() {
+        if (reload) await b.restore();
+        await save(b, "other", timing === "before" || reload);
+      }
+      if (timing === "before") await competing();
+      await save(a, "checkpoint", timing !== "before");
+      if (timing === "between") await competing();
+      const allowed = timing !== "before" && !(timing === "between" && reload);
+      if (allowed && abort) db.abortNext(new DOMException("full", "QuotaExceededError"));
+      await save(a, "replacement", allowed && !abort, allowed ? "QuotaExceededError" : "ProjectRevisionConflict");
+      if (timing === "after") await competing();
+      cases++;
     }
-  } finally { globalThis.indexedDB = prior; }
+  }
+  return cases;
+}
+
+test("24 bounded two-tab schedules preserve the last valid workspace", async () => {
+  assert.equal(await verifySchedules(storage), 24);
+});
+
+test("negative control rejects an unconditional stale write", async () => {
+  await assert.rejects(verifySchedules(storage.replace("actualRevision !== savedRevision", "false")));
+});
+
+test("queued same-tab writes advance the revision without a false conflict", async () => {
+  const db = database(fixture);
+  const a = tab(db);
+  await a.restore();
+  await Promise.all([a.persist(project("first")), a.persist(project("second"))]);
+  assert.equal(db.current().meta.name, "second");
+  assert.deepEqual(Object.keys(db.current().pages), ["second"]);
 });

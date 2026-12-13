@@ -776,7 +776,7 @@ function applySnapshot(snap) {
   }
   renderAll();
   for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(p.id)}"] img`));
-  persist(state).catch(() => {});
+  persist(state).catch(reportAutosaveError);
 }
 function undo() {
   if (hIndex > 0) {
@@ -799,16 +799,21 @@ function updateUndoUI() {
   if (r) r.disabled = hIndex >= history.length - 1;
 }
 
+function reportAutosaveError(err) {
+  if (err?.name === "ProjectRevisionConflict") setStatus(err.message);
+  else console.warn("persist failed", err);
+}
+
 async function schedulePersist() {
   if (projectOpen.defer("save")) return;
   projectDirty = true;
   commitSoon();
-  await persist(state).catch((e) => console.warn("persist failed", e));
+  await persist(state).catch(reportAutosaveError);
 }
 
 const persistSoon = debounce(() => schedulePersist(), 600);
 const persistOnly = debounce(() => {
-  if (!projectOpen.defer("metadata")) persist(state).catch(() => {});
+  if (!projectOpen.defer("metadata")) persist(state).catch(reportAutosaveError);
 }, 800);
 
 /* ---------------- Page rendering ---------------- */
@@ -3598,6 +3603,7 @@ async function loadProjectFile(file) {
     const previous = state;
     projectOpen.publish();
     state = next;
+    els.pagesList.replaceChildren();
     selectedId = null;
     projectDirty = false;
     resetHistory();
@@ -3612,8 +3618,8 @@ async function loadProjectFile(file) {
     if (resultRaf !== null) cancelAnimationFrame(resultRaf);
     resultRaf = null;
     els.resultCanvas.width = 0;
-    await renderActive({ throwOnError: true });
     await renderPages();
+    await renderActive({ throwOnError: true });
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);

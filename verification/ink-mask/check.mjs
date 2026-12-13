@@ -343,7 +343,7 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive, undefined, \{[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive\(\{ throwOnError: true \}\);\s*await renderPages\(\);\s*setStatus\(/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive, undefined, \{[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);\s*setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }

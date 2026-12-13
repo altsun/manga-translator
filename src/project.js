@@ -37,10 +37,6 @@ function openDB() {
   return dbPromise;
 }
 
-function tx(db, store, mode) {
-  return db.transaction(store, mode).objectStore(store);
-}
-
 function reqToPromise(req) {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -48,35 +44,61 @@ function reqToPromise(req) {
   });
 }
 
-export async function persist(state) {
+let savedRevision;
+let writeTail = Promise.resolve();
+
+export function persist(state) {
+  const pending = writeTail.then(() => writeProject(state));
+  writeTail = pending.catch(() => {});
+  return pending;
+}
+
+async function writeProject(state) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const t = db.transaction([STORE_PAGES, STORE_META], "readwrite");
     const pages = t.objectStore(STORE_PAGES);
     const meta = t.objectStore(STORE_META);
-    const keysReq = pages.getAllKeys();
-    keysReq.onsuccess = () => {
-      const ids = new Set(state.pages.map((p) => p.id));
-      for (const key of keysReq.result) if (!ids.has(key)) pages.delete(key);
-      for (const page of state.pages) {
-        pages.put({
-          id: page.id,
-          name: page.name,
-          width: page.width,
-          height: page.height,
-          mime: page.mime,
-          thumb: page.thumb,
-          imageBlob: page.imageBlob,
-          cleanBlob: page.cleanBlob || null,
-          sourceUrl: page.sourceUrl || null,
-          brushMask: page.brushMask || null,
-          regions: page.regions,
-        });
-      }
-      meta.put({ name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [] }, "state");
-    };
     let requestError;
-    t.oncomplete = () => resolve();
+    let nextRevision;
+    const versionReq = meta.get("state");
+    versionReq.onsuccess = () => {
+      const actualRevision = versionReq.result?.revision ?? null;
+      if (actualRevision !== savedRevision) {
+        requestError = new DOMException(
+          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+          "ProjectRevisionConflict",
+        );
+        t.abort();
+        return;
+      }
+      nextRevision = crypto.randomUUID();
+      const keysReq = pages.getAllKeys();
+      keysReq.onsuccess = () => {
+        const ids = new Set(state.pages.map((p) => p.id));
+        for (const key of keysReq.result) if (!ids.has(key)) pages.delete(key);
+        for (const page of state.pages) {
+          pages.put({
+            id: page.id,
+            name: page.name,
+            width: page.width,
+            height: page.height,
+            mime: page.mime,
+            thumb: page.thumb,
+            imageBlob: page.imageBlob,
+            cleanBlob: page.cleanBlob || null,
+            sourceUrl: page.sourceUrl || null,
+            brushMask: page.brushMask || null,
+            regions: page.regions,
+          });
+        }
+        meta.put({ revision: nextRevision, name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [] }, "state");
+      };
+    };
+    t.oncomplete = () => {
+      savedRevision = nextRevision;
+      resolve();
+    };
     t.onerror = (event) => {
       // The request error bubbles before IDBTransaction.error is populated.
       requestError ??= event.target?.error ?? t.error;
@@ -87,13 +109,13 @@ export async function persist(state) {
 
 export async function restore() {
   const db = await openDB();
-  const pages = await reqToPromise(tx(db, STORE_PAGES, "readonly").getAll());
-  let meta = null;
-  try {
-    meta = await reqToPromise(tx(db, STORE_META, "readonly").get("state"));
-  } catch {
-    meta = null;
-  }
+  // Restore pages and revision from the same consistent snapshot.
+  const t = db.transaction([STORE_PAGES, STORE_META], "readonly");
+  const [pages, meta] = await Promise.all([
+    reqToPromise(t.objectStore(STORE_PAGES).getAll()),
+    reqToPromise(t.objectStore(STORE_META).get("state")),
+  ]);
+  savedRevision = meta?.revision ?? null;
   const hasGlossary = (meta?.glossary || []).length || (meta?.tm || []).length || !!meta?.name;
   if (!pages.length && !hasGlossary) return null;
   const state = createState();
@@ -112,12 +134,6 @@ export async function restore() {
   state.palette = meta?.palette || [];
   if (meta?.settings) Object.assign(state.settings, meta.settings);
   return state;
-}
-
-export async function clearAll() {
-  const db = await openDB();
-  tx(db, STORE_PAGES, "readwrite").clear();
-  tx(db, STORE_META, "readwrite").clear();
 }
 
 export async function createPageFromBlob(blob, name, sourceUrl = null) {
