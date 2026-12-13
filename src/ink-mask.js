@@ -44,9 +44,15 @@ export function inkMaskRuns(rgba, width, height) {
         }
       }
     }
-    // Border-connected art and components spanning most of the box are not ink candidates.
+    const componentW = maxX - minX + 1, componentH = maxY - minY + 1;
+    const spansWidth = componentW * 4 >= 3 * width;
+    const spansHeight = componentH * 4 >= 3 * height;
+    // Square-ish glyphs can span the short axis of a narrow line or column.
+    // Reject border connections, near-whole-box artwork, and long rules.
     if (minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1 ||
-        (maxX - minX + 1) * 4 >= 3 * width || (maxY - minY + 1) * 4 >= 3 * height) {
+        (spansWidth && spansHeight) ||
+        (spansWidth && componentW >= 4 * componentH) ||
+        (spansHeight && componentH >= 4 * componentW)) {
       for (let i = 0; i < n; i++) dark[pending[i]] = 3;
       continue;
     }

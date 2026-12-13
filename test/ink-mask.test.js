@@ -64,3 +64,33 @@ test("all ambiguous or disabled regions avoids loading the model", async () => {
     assert.equal(result.skipped, 1);
   } finally { globalThis.document = orig; }
 });
+
+for (const transpose of [false, true]) {
+  test(`tight ${transpose ? "horizontal line" : "vertical column"} retains large outlined glyphs`, () => {
+    const { data, pixel } = fixture(transpose ? 90 : 30, transpose ? 30 : 90);
+    const put = (x, y) => transpose ? pixel(y, x, 0) : pixel(x, y, 0);
+    for (const top of [3, 33, 63]) {
+      for (let i = 0; i < 24; i++) {
+        put(3 + i, top); put(3 + i, top + 23);
+        put(3, top + i); put(26, top + i);
+      }
+    }
+    const runs = inkMaskRuns(data, transpose ? 90 : 30, transpose ? 30 : 90);
+    assert.ok(runs);
+    for (const top of [3, 33, 63]) {
+      assert.ok(transpose ? selected(runs, top + 8, 3) : selected(runs, 3, top + 8));
+    }
+  });
+}
+
+test("a long interior rule and a nearly full crop outline are still rejected", () => {
+  const line = fixture(30, 90);
+  for (let x = 3; x <= 26; x++) line.pixel(x, 45, 0);
+  assert.equal(inkMaskRuns(line.data, 30, 90), null);
+  const outline = fixture(30, 30);
+  for (let i = 3; i <= 26; i++) {
+    outline.pixel(i, 3, 0); outline.pixel(i, 26, 0);
+    outline.pixel(3, i, 0); outline.pixel(26, i, 0);
+  }
+  assert.equal(inkMaskRuns(outline.data, 30, 30), null);
+});

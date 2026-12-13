@@ -24,3 +24,8 @@ Gemini key or live deployment was used. On a project copy with an existing clean
 raster, rerun only AI text erase from the original; opening the saved archive
 alone does not rebuild the raster. Rerunning replaces the previous clean layer
 on success, so preserve the original project if it has manual cleanup.
+
+A separate 32-case matrix transposes horizontal lines and vertical columns.
+It accepts a near-square glyph spanning only the crop’s short axis, keeps
+rejecting a component that touches the border, and rejects long rules. The old
+single-axis rule is the negative control; real font masks remain unverified.

@@ -54,3 +54,39 @@ const assertSameClip = (text) =>
   assert.match(text, /blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\)/);
 assert.throws(() => assertSameClip(routine.replace("win, shape, preserveBorder", "win, rectangularShape, false")));
 console.log(`${states} ink configurations, two rectangle-regression controls, and mask routing passed.`);
+
+function orientedPixels(transpose, paint, longSide = 90) {
+  const width = transpose ? longSide : 30;
+  const height = transpose ? 30 : longSide;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  paint((x, y) => {
+    const i = 4 * (transpose ? x * width + y : y * width + x);
+    data.fill(0, i, i + 3);
+  });
+  return { data, width, height };
+}
+const oldFilter = (componentW, componentH, width, height) =>
+  componentW * 4 >= 3 * width || componentH * 4 >= 3 * height;
+let shortAxisCases = 0;
+for (const transpose of [false, true]) for (const size of [23, 24, 25, 26]) {
+  for (const offset of [2, 3, 4]) {
+    const fixture = orientedPixels(transpose, put => {
+      for (let i = 0; i < size; i++) {
+        put(offset + i, 8); put(offset + i, 8 + size - 1);
+        put(offset, 8 + i); put(offset + size - 1, 8 + i);
+      }
+    });
+    const { data, width, height } = fixture;
+    const touches = offset + size === 30;
+    const runs = inkMaskRuns(data, width, height);
+    assert.equal(runs === null, touches);
+    if (!touches) assert.equal(oldFilter(size, size, width, height), true);
+    shortAxisCases++;
+  }
+  const line = orientedPixels(transpose, put => {
+    for (let i = 0; i < size; i++) put(2 + i, 35);
+  });
+  assert.equal(inkMaskRuns(line.data, line.width, line.height), null);
+  shortAxisCases++;
+}
+console.log(`${shortAxisCases} short-axis glyph and rule cases; old single-axis filter rejected valid glyphs.`);
