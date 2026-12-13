@@ -82,8 +82,17 @@ try {
   pointer(win, "pointermove", rightRect.left + 36, rightRect.top + 22);
   check(left().style.left === leftStart && right().style.left !== rightStart, "right drag leaves left fixed");
   await until(() => get("#resultCanvas").toDataURL() !== priorRaster);
-  pointer(win, "pointerup", rightRect.left + 36, rightRect.top + 22);
   const placed = right().style.left;
+  const pressK = () => frame.contentDocument.documentElement.dispatchEvent(
+    new win.KeyboardEvent("keydown", {key:"k", bubbles:true}));
+  pressK();
+  check(right().classList.contains("keep"), "K enables Keep during the drag");
+  pointer(win, "pointermove", rightRect.left + 80, rightRect.top + 62);
+  pressK();
+  pointer(win, "pointermove", rightRect.left + 110, rightRect.top + 82);
+  check(!right().classList.contains("keep") && right().style.left === placed,
+    "disabling Keep cannot resume the cancelled pointer gesture");
+  pointer(win, "pointerup", rightRect.left + 110, rightRect.top + 82);
   let box = get("#overlay .box");
   let rect = box.getBoundingClientRect();
   pointer(box, "pointerdown", rect.left + 10, rect.top + 10);

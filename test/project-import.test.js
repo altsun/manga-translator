@@ -149,10 +149,10 @@ test("archive color fields retain valid colors and default invalid display value
   } finally { globalThis.JSZip = prior; }
 });
 
-test("archives preserve independent translated placement and reject malformed anchors", async () => {
+test("archives preserve valid placement and ignore legacy conflicts with the reserved anchor", async () => {
   const prior = globalThis.JSZip;
   const entries = {"first.png":"ok", "first.clean.png":"ok", "second.png":"ok"};
-  const layout = {id:"region", x:2, y:3, w:25, h:30, text:"Translated"};
+  const layout = {id:"region", x:2, y:3, w:25, h:30, source:"Original", text:"Translated", oldExtension:"Preserved"};
   const decode = async () => ({width:30,height:50});
   try {
     globalThis.JSZip = {loadAsync: async region => archive(entries, region)};
@@ -162,8 +162,10 @@ test("archives preserve independent translated placement and reject malformed an
     assert.deepEqual(restored.translationPosition,{x:15.5,y:45});
     assert.equal(restored.x,layout.x);
     assert.equal(restored.text,layout.text);
-    for (const invalid of [{x:2}, {x:"2",y:3}, {x:2,y:Infinity}, [2,3]]) {
-      await assert.rejects(read({...layout,translationPosition:invalid}), /vùng chữ/i);
+    for (const invalid of [null, 0, "legacy", {x:2}, {x:"2",y:3}, {x:2,y:Infinity}, [2,3]]) {
+      const legacy = await read({...layout,translationPosition:invalid});
+      assert.equal(Object.hasOwn(legacy,"translationPosition"),false);
+      for (const [field,value] of Object.entries(layout)) assert.equal(legacy[field],value);
     }
   } finally { globalThis.JSZip=prior; }
 });

@@ -1585,7 +1585,7 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
 
 const RESULT_ARROWS = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
 function placeTranslation(region, page, x, y) {
-  if (!Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
+  if (region.style.keep || !Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
   const next = {x:clamp(x,0.5,page.width-0.5), y:clamp(y,0.5,page.height-0.5)};
   const prior = translationCenter(region);
   if (prior.x === next.x && prior.y === next.y) return false;
@@ -1917,10 +1917,20 @@ function finishDraw(a, b) {
   persistSoon();
 }
 
+function setRegionKeep(r, keep) {
+  r.style.keep = keep;
+  if (!keep || drag?.mode !== "translationMove" || drag.region !== r) return;
+  const pointerId = drag.pointerId;
+  drag = null;
+  // Clear ownership before releasing capture, so a late event cannot finish
+  // a stale gesture if Keep is immediately switched off again.
+  if (els.resultRegions.hasPointerCapture(pointerId)) els.resultRegions.releasePointerCapture(pointerId);
+}
+
 function toggleKeep() {
   const r = activeRegion();
   if (!r) return;
-  r.style.keep = !r.style.keep;
+  setRegionKeep(r, !r.style.keep);
   renderOverlay();
   renderRegionsList();
   renderFields();
@@ -2358,7 +2368,7 @@ function renderFields() {
     refresh();
   });
   on("#fldKeep", "change", (e) => {
-    r.style.keep = e.target.checked;
+    setRegionKeep(r, e.target.checked);
     renderOverlay();
     renderRegionsList();
     schedulePersist();

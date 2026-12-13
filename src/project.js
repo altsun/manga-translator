@@ -247,13 +247,17 @@ function decodeArchiveRegion(region, pageLabel) {
       !region.quad.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)))) fail();
   if (region.bubble != null && (!archiveObject(region.bubble) ||
       ![region.bubble.x, region.bubble.y, region.bubble.w, region.bubble.h].every(Number.isFinite))) fail();
-  if (region.translationPosition != null && !validTranslationPosition(region.translationPosition)) fail();
   for (const key of ["id", "cls", "text", "source"]) {
     if (region[key] != null && typeof region[key] !== "string") fail();
   }
   const style = archiveStyle(region.style, region.h, fail);
   const dimensions = shape === "rect" ? rectangleDimensions(region.w, region.h) : {};
-  return { ...region, ...dimensions, id: region.id || uid("r"), shape, text: region.text ?? "",
+  // Older v1 editors round-tripped extension fields verbatim. An unrelated
+  // legacy value under this newly reserved name must not block recovery.
+  const { translationPosition, ...rest } = region;
+  const anchor = validTranslationPosition(translationPosition)
+    ? { translationPosition: { x: translationPosition.x, y: translationPosition.y } } : {};
+  return { ...rest, ...dimensions, ...anchor, id: region.id || uid("r"), shape, text: region.text ?? "",
     source: region.source ?? "", rot: region.rot ?? 0, style };
 }
 

@@ -335,3 +335,71 @@ for(const x of [-100,0,2,999]) for(const y of [-50,0,2,999]) {
   edgeStates++;
 }
 console.log(`Region guides: ${rasterGates} raster identity states, one stale-raster mutant, and ${edgeStates} bounded placement states.`);
+
+const keepSource = main.slice(main.indexOf("function setRegionKeep("), main.indexOf("function toggleKeep("));
+function keepCase(source, {mode, matching, hadCapture, firstKeep, secondKeep}) {
+  let released = 0;
+  const first = {style:{keep:false},translationPosition:{x:20,y:30}};
+  const second = {style:{keep:false}};
+  const drag = mode ? {mode,region:matching?first:second,pointerId:7} : null;
+  const original = JSON.stringify(first.translationPosition);
+  const open = new Function("drag","els",source+"\nreturn {setRegionKeep,get:()=>drag};");
+  let model;
+  model = open(drag,{resultRegions:{
+    hasPointerCapture(id){assert.equal(id,7);return hadCapture;},
+    releasePointerCapture(id){assert.equal(id,7);assert.equal(model.get(),null);released++;},
+  }});
+  model.setRegionKeep(first,firstKeep);
+  model.setRegionKeep(first,secondKeep);
+  const revoked = mode === "translationMove" && matching && (firstKeep || secondKeep);
+  assert.equal(model.get(),revoked?null:drag);
+  assert.equal(released,Number(revoked&&hadCapture));
+  assert.equal(first.style.keep,secondKeep);
+  assert.equal(JSON.stringify(first.translationPosition),original);
+  if (secondKeep) {
+    assert.equal(placeTranslation(first,{width:300,height:200},45,45),false);
+    assert.equal(JSON.stringify(first.translationPosition),original);
+  }
+}
+let keepStates=0;
+for (const mode of [null,"move","translationMove"])
+for (const matching of [false,true]) for (const hadCapture of [false,true])
+for (const firstKeep of [false,true]) for (const secondKeep of [false,true]) {
+  keepCase(keepSource,{mode,matching,hadCapture,firstKeep,secondKeep});
+  keepStates++;
+}
+const keepWitness={mode:"translationMove",matching:true,hadCapture:true,firstKeep:true,secondKeep:false};
+assert.throws(()=>keepCase(keepSource.replace("drag = null;","/* mutant keeps ownership */"),keepWitness),assert.AssertionError);
+assert.match(main,/setRegionKeep\(r, !r\.style\.keep\)/);
+assert.match(main,/setRegionKeep\(r, e\.target\.checked\)/);
+console.log(`Region guides: ${keepStates} Keep transitions and one stale-gesture mutant rejected.`);
+
+const projectSource=readFileSync(new URL("../../src/project.js",import.meta.url),"utf8");
+const decodeStart=projectSource.indexOf("function decodeArchiveRegion(");
+const decodeCode=projectSource.slice(decodeStart,projectSource.indexOf("function archiveStyle(",decodeStart));
+function checkArchivePlacement(code) {
+  const decode=new Function("archiveObject","archiveStyle","rectangleDimensions","uid","validTranslationPosition",
+    code+"\nreturn decodeArchiveRegion;")(
+      x=>!!x&&typeof x==="object"&&!Array.isArray(x),()=>({keep:false}),(w,h)=>({w,h}),()=>7,
+      x=>!!x&&Number.isFinite(x.x)&&Number.isFinite(x.y));
+  const valid=[{x:0,y:0},{x:1.5,y:-10}];
+  const invalid=[undefined,null,"legacy",0,[],[1,2],{x:4},{x:"4",y:2},{x:NaN,y:3},{x:2,y:Infinity}];
+  let cases=0;
+  for(const shape of ["rect","quad"]) for(const a of [...valid,...invalid]) {
+    const input={...base,shape,translationPosition:a,rot:12,extension:{unchanged:true}};
+    const restored=decode(input,"fixture");
+    if(valid.includes(a)) assert.deepEqual(restored.translationPosition,a);
+    else assert.ok(!Object.hasOwn(restored,"translationPosition"));
+    for(const key of ["id","shape","rot","text","source","quad","extension","x","y","w","h"])
+      assert.deepEqual(restored[key],input[key]);
+    assert.equal(input.translationPosition,a);
+    cases++;
+  }
+  return cases;
+}
+const legacyCount=checkArchivePlacement(decodeCode);
+assert.throws(()=>checkArchivePlacement(decodeCode.replace(
+  "const { translationPosition, ...rest } = region;",
+  "const { translationPosition, ...rest } = region; if (translationPosition != null && !validTranslationPosition(translationPosition)) fail();"
+)),/không hợp lệ/);
+console.log(`Region guides: ${legacyCount} archive placement states and the prior rejection mutant rejected.`);

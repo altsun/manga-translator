@@ -77,3 +77,15 @@ When focused on a translated guide, the arrow keys move by one image pixel,
 or ten with Shift; Keep remains selection-only. Chromium checks keyboard focus,
 the reset, and both anchors by region ID, before and after saving and reloading.
 This does not guarantee that unusually large text fits near the image edge.
+
+Keep changes from the keyboard shortcut or inspector immediately revoke the
+region's active result drag, releasing pointer capture without changing its last
+accepted anchor. A kept region also refuses a placement directly. The 48-case
+transition model rejects a stale-gesture mutant; Chromium verifies that toggling
+Keep off again cannot reactivate the old pointer gesture.
+
+Version-1 archives that happen to use the newly reserved translationPosition
+field for unrelated legacy data still open. The importer keeps finite anchors,
+otherwise ignores only the unsupported anchor and preserves the rest of the
+region. A 24-case model for rectangles and polygons rejects the prior archive
+rejection behavior; regression tests cover the full import path.
