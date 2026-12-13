@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 36 unit tests and the three existing
+the detection edge is excluded. The 37 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -158,3 +158,11 @@ abort. A source negative control demonstrates why an already-started page
 selection may persist during detached archive preparation but must not write
 after the editor has switched models. These checks do not run on a live
 browser, IndexedDB, or a real archive.
+
+Archive text, fill and outline colors are canonical opaque RGB hex values;
+invalid entries use style defaults and invalid palette entries are omitted.
+For restored older projects, color inputs receive values through DOM properties,
+and swatches use dataset/CSS properties, not interpolated HTML. The bounded
+checker covers 54 color/fallback combinations, checks those sink bindings and
+rejects two weakened wiring cases. Import fixtures preserve captions and valid
+palette colors without relying on a live browser or a script execution test.

@@ -1,4 +1,4 @@
-import { uid, loadImage, normalizeToolsPosition } from "./util.js";
+import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions } from "./regions.js";
 
@@ -240,8 +240,12 @@ function decodeArchiveRegion(region, pageLabel) {
 
 function archiveStyle(value, size, fail) {
   if (value != null && !archiveObject(value)) fail();
-  const style = { ...defaultStyle(size), ...value };
-  for (const key of ["family", "prefix", "suffix", "textTransform", "color", "fillColor"]) {
+  const defaults = defaultStyle(size);
+  const style = { ...defaults, ...value };
+  for (const key of ["color", "fillColor", "outlineColor"]) {
+    style[key] = normalizeHexColor(style[key], defaults[key]);
+  }
+  for (const key of ["family", "prefix", "suffix", "textTransform"]) {
     if (typeof style[key] !== "string") fail();
   }
   for (const key of ["size", "lineHeight", "feather", "eraseInset", "outlineWidth"]) {
@@ -272,9 +276,11 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
   state.glossary = archiveList(data.glossary);
   state.tm = archiveList(data.tm);
   state.styles = archiveList(data.styles);
-  state.palette = archiveList(data.palette);
-  if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject) ||
-      !state.palette.every((color) => typeof color === "string")) throw new Error("Dữ liệu project không hợp lệ.");
+  state.palette = [...new Set(archiveList(data.palette)
+    .map((color) => normalizeHexColor(color, null)).filter(Boolean))];
+  if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject)) {
+    throw new Error("Dữ liệu project không hợp lệ.");
+  }
   Object.assign(state.settings, data.settings || {});
   state.settings.toolsPos = normalizeToolsPosition(state.settings.toolsPos);
   const invalidStyle = () => { throw new Error("Kiểu chữ trong project không hợp lệ."); };

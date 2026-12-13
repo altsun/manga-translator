@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { importProject } from "../src/project.js";
 
-function archive(entries, region, settings, importedSizes) {
+function archive(entries, region, settings, importedSizes, decorations) {
   const data = {
     activeId: "second",
     settings,
+    ...decorations,
     pages: [
       { id: "first", imageFile: "first.png", cleanFile: "first.clean.png", regions: region ? [region] : [],
         ...importedSizes?.[0] },
@@ -124,4 +125,26 @@ test("image decode budget is shared by original and clean images", async () => {
   await decode(4);
   await assert.rejects(decode(1), { name: "TimeoutError" });
   assert.deepEqual(limits, [6, 4]);
+});
+
+test("archive color fields retain valid colors and default invalid display values", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const region = { id: "one", x: 0, y: 0, w: 30, h: 20, text: "caption",
+    style: { color: " #AbC ", fillColor: "not a color", outlineColor: "#123DEF" } };
+  const settings = { style: { color: 'a "quoted" label', prefix: "Keep this text" } };
+  const extra = { palette: ["#abc", "#AABBCC", "not a color", "#123456"],
+    styles: [{ id: "preset", name: "Example", style: { outlineColor: "unknown" } }] };
+  try {
+    globalThis.JSZip = { loadAsync: async () => archive(entries, region, settings, null, extra) };
+    const restored = await importProject({}, async () => ({ width: 30, height: 50 }));
+    assert.equal(restored.settings.style.color, "#111111");
+    assert.equal(restored.settings.style.prefix, "Keep this text");
+    assert.deepEqual(restored.palette, ["#aabbcc", "#123456"]);
+    assert.equal(restored.styles[0].style.outlineColor, "#ffffff");
+    const actual = restored.pages[0].regions[0];
+    assert.equal(actual.text, "caption");
+    assert.deepEqual([actual.style.color, actual.style.fillColor, actual.style.outlineColor],
+      ["#aabbcc", "#ffffff", "#123def"]);
+  } finally { globalThis.JSZip = prior; }
 });

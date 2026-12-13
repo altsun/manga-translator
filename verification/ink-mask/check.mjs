@@ -542,3 +542,33 @@ assert.throws(() => checkPageCompletion(selectPage.replace(
 assert.match(projectSource, /requestError \?\?= event.target\?\.error \?\? t.error;/);
 assert.match(projectSource, /t.onabort = \(\) => reject\(requestError \?\? t.error \?\? new Error/);
 console.log(`${budgetCases} decode-budget sequences and a lost-selection control passed.`);
+
+const { normalizeHexColor } = await import("../../src/util.js");
+const acceptedHex = new Map([
+  ["#0aF", "#00aaff"], ["#Ff0011", "#ff0011"], [" #abc ", "#aabbcc"],
+  ["#000", "#000000"], ["#123456", "#123456"],
+]);
+const colorInputs = [...acceptedHex.keys(), "red", "#1234", "#12345678", "#12", "not a color",
+  'a "quoted" label', "\n", "", null, undefined, 5, ["#abc"], { color: "#abc" }];
+let colorStates = 0;
+for (const value of colorInputs) for (const fallback of ["#111111", "#ffffff", null]) {
+  const expected = acceptedHex.get(value) ?? fallback;
+  assert.equal(normalizeHexColor(value, fallback), expected);
+  if (expected !== null) assert.match(expected, /^#[0-9a-f]{6}$/);
+  colorStates++;
+}
+function checkColorWiring(source) {
+  for (const id of ["gColor", "fldColor", "fldOutlineColor", "fldFillColor"]) {
+    assert.match(source, new RegExp('querySelector\\("#' + id + '"\\)\\.value = normalizeHexColor'));
+    const markup = source.match(new RegExp('<input type="color" id="' + id + '"[^>]*>'))?.[0];
+    assert.ok(markup);
+    assert.doesNotMatch(markup, /value="\$\{/);
+  }
+  assert.match(source, /swatch\.dataset\.color = color;/);
+  assert.match(source, /swatch\.style\.setProperty\("--sw", color\)/);
+}
+checkColorWiring(mainSource);
+assert.throws(() => checkColorWiring(mainSource.replace('<input type="color" id="gColor"/>',
+  '<input type="color" id="gColor" value="${g.color}"/>')));
+assert.throws(() => checkColorWiring(mainSource.replace("swatch.dataset.color = color", "swatch.dataset.color = rawColor")));
+console.log(`${colorStates} color admission states and two unsafe-wiring controls passed.`);

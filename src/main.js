@@ -10,6 +10,7 @@ import {
   nextFrame,
   TOOLS_POSITIONS,
   normalizeToolsPosition,
+  normalizeHexColor,
 } from "./util.js";
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
 import { recognize, ocrCanvas } from "./ocr.js";
@@ -569,9 +570,9 @@ function renderGlobalFields() {
       <button id="gFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
     </div>
     <div class="grid3">
-      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${g.size}"/></div>
+      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${escapeHtml(g.size)}"/></div>
       <div><label>Kiểu</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>Thường</option><option value="700" ${g.weight === "700" ? "selected" : ""}>Đậm</option></select></div>
-      <div><label>Màu</label><input type="color" id="gColor" value="${g.color}"/></div>
+      <div><label>Màu</label><input type="color" id="gColor"/></div>
     </div>
     <div class="row">
       <div><label>Dạng chữ</label><select id="gTransform">
@@ -600,6 +601,7 @@ function renderGlobalFields() {
       <div><label title="Thêm ký tự SAU bản dịch">Ký tự sau</label><input type="text" id="gSuffix" maxlength="12" value="${escapeHtml(g.suffix || "")}" placeholder="—"/></div>
     </div>`;
 
+  els.globalFields.querySelector("#gColor").value = normalizeHexColor(g.color);
   const on = (id, ev, fn) => els.globalFields.querySelector(id)?.addEventListener(ev, fn);
   on("#gFamily", "change", (e) => updateGlobalStyle("family", e.target.value));
   on("#gFontCustom", "change", (e) => {
@@ -773,7 +775,7 @@ function applySnapshot(snap) {
     void renderActive();
   }
   renderAll();
-  for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${p.id}"] img`));
+  for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(p.id)}"] img`));
   persist(state).catch(() => {});
 }
 function undo() {
@@ -826,14 +828,16 @@ async function renderPages() {
     const count = (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
     const hasClean = !!page.cleanBlob || !!(page.brushMask && (page.brushMask.strokes || []).length);
     div.innerHTML = `
-      <img ${page.thumb ? `src="${page.thumb}"` : ""} alt="">
+      <img alt="">
       <span class="num ${status}" title="${STATUS_LABEL[status]}">${i + 1}</span>
       <button class="del" title="Xoá trang">×</button>
       ${page.sourceUrl ? '<button class="copy" title="Sao chép URL nguồn">URL</button>' : ""}
       ${hasClean ? '<button class="restore" title="Phục hồi ảnh gốc (bỏ nền đã xoá chữ AI)">↺</button>' : ""}
       ${page.cleanBlob ? '<span class="badge ai" title="Đã xoá chữ bằng AI">AI</span>' : ""}
       ${count ? `<span class="badge" title="${count} vùng đã dịch">${count}</span>` : ""}`;
-    if (!page.thumb) queueThumb(page, div.querySelector("img"));
+    const thumbnail = div.querySelector("img");
+    if (page.thumb) thumbnail.src = page.thumb;
+    else queueThumb(page, thumbnail);
     div.addEventListener("click", (e) => {
       if (e.target.closest(".del")) {
         removePage(page.id);
@@ -903,7 +907,7 @@ function pageStatus(page) {
 
 function updatePageBadge(pageId) {
   const page = state.pages.find((p) => p.id === pageId);
-  const el = els.pagesList.querySelector(`.page-thumb[data-id="${pageId}"]`);
+  const el = els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(pageId)}"]`);
   if (!page || !el) return;
   const status = pageStatus(page);
   const num = el.querySelector(".num");
@@ -1488,7 +1492,7 @@ els.overlay.addEventListener("pointerdown", (e) => {
   const region = activePage().regions.find((r) => r.id === boxEl.dataset.id);
   if (!region) return;
   if (region.id !== selectedId) select(region.id);
-  const liveBox = els.overlay.querySelector(`.box[data-id="${region.id}"]`);
+  const liveBox = els.overlay.querySelector(`.box[data-id="${CSS.escape(region.id)}"]`);
   const dir = handle?.dataset.dir || "move";
   drag = {
     mode: dir === "rot" ? "rotate" : dir === "move" ? "move" : "resize",
@@ -1841,7 +1845,7 @@ function renderFields() {
     <div class="preset-row">
       <label style="margin:0">Kiểu chữ nhanh</label>
       <div class="preset-chips">
-        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${p.id}" title="${p.id === activePresetId ? "Đang dùng — bấm để bỏ về kiểu chung" : "Áp kiểu"} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${p.id}" title="Xoá kiểu">×</span></button>`).join("")}
+        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${escapeHtml(p.id)}" title="${p.id === activePresetId ? "Đang dùng — bấm để bỏ về kiểu chung" : "Áp kiểu"} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${escapeHtml(p.id)}" title="Xoá kiểu">×</span></button>`).join("")}
         <button type="button" class="preset-chip add" id="btnSavePreset" title="Lưu kiểu chữ đang dùng thành kiểu nhanh">＋ Lưu kiểu</button>
       </div>
     </div>
@@ -1885,7 +1889,7 @@ function renderFields() {
         <div class="color-row">
           <button type="button" class="swatch" style="--sw:#111111" data-target="fldColor" data-color="#111111" title="Đen"></button>
           <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldColor" data-color="#ffffff" title="Trắng"></button>
-          <input type="color" id="fldColor" value="${r.style.color}" ${dis} class="hidden-color"/>
+          <input type="color" id="fldColor" ${dis} class="hidden-color"/>
           <button type="button" class="palette-btn" data-target="fldColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
         </div>
       </div>
@@ -1940,10 +1944,10 @@ function renderFields() {
       <span class="color-row">
         <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldOutlineColor" data-color="#ffffff" title="Trắng"></button>
         <button type="button" class="swatch" style="--sw:#111111" data-target="fldOutlineColor" data-color="#111111" title="Đen"></button>
-        <input type="color" id="fldOutlineColor" value="${r.style.outlineColor}" class="hidden-color"/>
+        <input type="color" id="fldOutlineColor" class="hidden-color"/>
         <button type="button" class="palette-btn" data-target="fldOutlineColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
       </span>
-      <input type="number" id="fldOutlineWidth" min="0" max="10" value="${r.style.outlineWidth || 2}" style="max-width:64px"/>
+      <input type="number" id="fldOutlineWidth" min="0" max="10" value="${escapeHtml(r.style.outlineWidth || 2)}" style="max-width:64px"/>
     </div>
 
     <details class="adv-fields">
@@ -1977,17 +1981,17 @@ function renderFields() {
         <div class="color-row">
           <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldFillColor" data-color="#ffffff" title="Trắng"></button>
           <button type="button" class="swatch" style="--sw:#111111" data-target="fldFillColor" data-color="#111111" title="Đen"></button>
-          <input type="color" id="fldFillColor" value="${r.style.fillColor}" class="hidden-color"/>
+          <input type="color" id="fldFillColor" class="hidden-color"/>
           <button type="button" class="palette-btn" data-target="fldFillColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
         </div>
       </div>
       <div>
         <label title="Chỉ dùng cho 'Cả bong bóng': chừa lại bao nhiêu px để giữ viền/nét">Lề viền</label>
-        <input type="number" id="fldInset" min="0" max="60" value="${r.style.eraseInset ?? 0}"/>
+        <input type="number" id="fldInset" min="0" max="60" value="${escapeHtml(r.style.eraseInset ?? 0)}"/>
       </div>
       <div>
         <label>Mềm viền</label>
-        <input type="number" id="fldFeather" min="0" max="20" value="${r.style.feather ?? 0}"/>
+        <input type="number" id="fldFeather" min="0" max="20" value="${escapeHtml(r.style.feather ?? 0)}"/>
       </div>
     </div>
 
@@ -2009,6 +2013,9 @@ function renderFields() {
       <button id="btnDeleteRegion" class="danger" style="flex:1">Xoá vùng</button>
     </div>`;
 
+  els.fields.querySelector("#fldColor").value = normalizeHexColor(r.style.color);
+  els.fields.querySelector("#fldOutlineColor").value = normalizeHexColor(r.style.outlineColor, "#ffffff");
+  els.fields.querySelector("#fldFillColor").value = normalizeHexColor(r.style.fillColor, "#ffffff");
   syncOverflowWarning(r);
   const on = (id, ev, fn) => els.fields.querySelector(id)?.addEventListener(ev, fn);
 
@@ -3625,11 +3632,34 @@ function openPalette(targetId, btn) {
   if (!els.palettePop) return;
   paletteTarget = targetId;
   paletteAnchor = btn;
-  const colors = state.palette || [];
-  els.palettePop.innerHTML =
-    (colors.length ? "" : `<span class="p-empty">Chưa có màu — bấm ＋</span>`) +
-    colors.map((c) => `<span class="p-wrap"><button type="button" class="p-swatch" data-color="${c}" style="--sw:${c}" title="Áp màu ${c}"></button><button type="button" class="p-del" data-del="${c}" title="Xoá màu khỏi palette">×</button></span>`).join("") +
-    `<label class="p-add" title="Thêm màu">＋<input type="color" class="p-add-input" value="#ffffff"/></label>`;
+  const colors = [...new Set((state.palette || []).map((c) => normalizeHexColor(c, null)).filter(Boolean))];
+  els.palettePop.innerHTML = '<label class="p-add" title="Thêm màu">＋<input type="color" class="p-add-input" value="#ffffff"/></label>';
+  const entries = document.createDocumentFragment();
+  if (!colors.length) {
+    const empty = document.createElement("span");
+    empty.className = "p-empty";
+    empty.textContent = "Chưa có màu — bấm ＋";
+    entries.appendChild(empty);
+  }
+  for (const color of colors) {
+    const entry = document.createElement("span");
+    entry.className = "p-wrap";
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "p-swatch";
+    swatch.dataset.color = color;
+    swatch.style.setProperty("--sw", color);
+    swatch.title = `Áp màu ${color}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "p-del";
+    remove.dataset.del = color;
+    remove.title = "Xoá màu khỏi palette";
+    remove.textContent = "×";
+    entry.append(swatch, remove);
+    entries.appendChild(entry);
+  }
+  els.palettePop.prepend(entries);
   els.palettePop.classList.remove("hidden");
   const r = btn.getBoundingClientRect();
   const w = els.palettePop.offsetWidth, h = els.palettePop.offsetHeight;
@@ -3745,7 +3775,7 @@ function wire() {
       const del = e.target.closest(".p-del");
       if (del) {
         e.preventDefault();
-        state.palette = (state.palette || []).filter((c) => c !== del.dataset.del);
+        state.palette = (state.palette || []).filter((c) => normalizeHexColor(c, null) !== del.dataset.del);
         schedulePersist();
         if (paletteAnchor) openPalette(paletteTarget, paletteAnchor);
         return;
@@ -3758,9 +3788,9 @@ function wire() {
     els.palettePop.addEventListener("change", (e) => {
       const inp = e.target.closest(".p-add-input");
       if (!inp) return;
-      const color = inp.value;
+      const color = normalizeHexColor(inp.value);
       if (!state.palette) state.palette = [];
-      if (!state.palette.includes(color)) state.palette.push(color);
+      if (!state.palette.some((c) => normalizeHexColor(c, null) === color)) state.palette.push(color);
       schedulePersist();
       applyColorTo(paletteTarget, color);
       if (paletteAnchor) openPalette(paletteTarget, paletteAnchor);
