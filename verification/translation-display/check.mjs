@@ -167,3 +167,51 @@ const uncopied = { ...plain, custom: true, style: { ...plain.style, size: 86 } }
 assert.notEqual(computeLayout(uncopied, 24).size, computeLayout(plain, 24).size);
 assert.equal((source.match(/enableCustomTextStyle\(\w+, globalTextStyle\(\)\.size\)/g) || []).length, 3);
 console.log(`${promotions} custom-style transitions and one stale-cap mutant passed.`);
+
+// Finite oracle: with either compound half <= safeWidth and the whole word
+// > safeWidth, the only allowed break in the rendered compound is after its hyphen.
+const fixedMetrics = { ...defaultStyle(12), autoFit: false };
+const glyphs = ["a", "Đ"];
+function assertHyphenBoundary(wrap, left, dash, right, safeWidth) {
+  const compound = left + dash + right;
+  const out = wrap(compound, safeWidth).lines;
+  assert.deepEqual(out, [left + dash, right]);
+}
+const bound = (text, width) => fitText(fakeContext(), text, width + 4, 200, fixedMetrics);
+let hyphenStates = 0;
+for (const l of glyphs) for (const r of glyphs) for (const dash of ["-", "‐"]) {
+  for (let leftCount = 1; leftCount <= 6; leftCount++) for (let rightCount = 1; rightCount <= 6; rightCount++) {
+    const left = l.repeat(leftCount);
+    const right = r.repeat(rightCount);
+    for (let cells = 2; cells <= 13; cells++) {
+      const whole = left + dash + right;
+      if (whole.length <= cells) assert.deepEqual(bound(whole, cells * 6).lines, [whole]);
+      else if (left.length + 1 <= cells && right.length <= cells) {
+        assertHyphenBoundary(bound, left, dash, right, cells * 6);
+      } else {
+        const out = bound(whole, cells * 6).lines;
+        assert.equal(out.join(""), whole);
+        assert.ok(out.every((line) => line.length <= cells && !line.startsWith(dash)));
+      }
+      hyphenStates++;
+    }
+  }
+}
+assert.throws(() => assertHyphenBoundary((text, width) => {
+  const cells = width / 6;
+  const lines = [];
+  for (let i = 0; i < text.length; i += cells) lines.push(text.slice(i, i + cells));
+  return { lines };
+}, "cream", "-", "pie.", 48), { name: "AssertionError" });
+
+const drawnLines = [];
+globalThis.document = { createElement: () => ({ getContext: () => ({
+  ...fakeContext(), fillText(text) { drawnLines.push(text); },
+}) }) };
+const hyphenated = makeRegion({
+  box: { x: 0, y: 0, w: 52, h: 64 }, text: "Bánh cream-pie.", style: fixedMetrics,
+});
+assert.deepEqual(computeLayout(hyphenated, 12).lines, ["Bánh", "cream-", "pie."]);
+renderPage({ width: 100, height: 80 }, [hyphenated], { skipErase: true, preferredSize: 12 });
+assert.deepEqual(drawnLines, ["Bánh", "cream-", "pie."]);
+console.log(`${hyphenStates} hyphen layout cases, one arbitrary-split negative control, and preview/canvas parity passed.`);

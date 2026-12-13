@@ -84,3 +84,22 @@ test("enabling custom style does not override a fixed size or an existing custom
   assert.equal(fixed.style.size, 32);
   assert.equal(alreadyCustom.style.size, 18);
 });
+
+test("hyphenated compounds break after the hyphen instead of splitting the suffix", () => {
+  const style = { ...defaultStyle(12), autoFit: false };
+  for (const hyphen of ["-", "‐"]) {
+    const text = `Bánh cream${hyphen}pie.`;
+    assert.deepEqual(fitText(metrics(), text, 52, 64, style).lines, ["Bánh", `cream${hyphen}`, "pie."]);
+    assert.deepEqual(fitText(metrics(), text, 150, 64, style).lines, [text]);
+  }
+  assert.deepEqual(fitText(metrics(), "Bánh cream-pie.", 44, 64, defaultStyle(12)).lines,
+    ["Bánh", "cream-", "pie."]);
+});
+
+test("emergency wrapping keeps a trailing hyphen with its preceding letter when possible", () => {
+  const style = { ...defaultStyle(12), autoFit: false };
+  assert.deepEqual(fitText(metrics(), "abc-def", 22, 64, style).lines, ["ab", "c-", "def"]);
+  assert.deepEqual(fitText(metrics(), "a\u0301-b", 22, 64, style).lines, ["a\u0301-", "b"]);
+  assert.deepEqual(fitText(metrics(), "a-\nb", 100, 64, style).lines, ["a-", "b"]);
+  assert.deepEqual(fitText(metrics(), "-Này.", 100, 64, style).lines, ["-Này."]);
+});
