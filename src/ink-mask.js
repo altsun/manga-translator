@@ -1,0 +1,76 @@
+// Conservative dark-on-light lettering mask. Null means "do not erase",
+// not "fall back to the whole detection rectangle".
+const MAX_PIXELS = 262144;
+const MAX_RUNS = 16384;
+
+export function inkMaskRuns(rgba, width, height) {
+  const size = width * height;
+  if (!Number.isInteger(width) || !Number.isInteger(height) ||
+      width < 5 || height < 5 || size > MAX_PIXELS || rgba?.length !== size * 4) return null;
+  const dark = new Uint8Array(size);
+  let bright = 0;
+  let darker = 0;
+  for (let i = 0; i < size; i++) {
+    const k = i * 4;
+    if (rgba[k + 3] < 245) continue;
+    const lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
+    const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
+    if (lo >= 205 && hi - lo <= 28) bright++;
+    if (hi <= 175) {
+      dark[i] = 1;
+      darker++;
+    }
+  }
+  if (bright * 100 < size * 65 || darker === 0 || darker * 100 > size * 30) return null;
+
+  const selected = new Uint8Array(size);
+  const pending = new Int32Array(size);
+  for (let seed = 0; seed < size; seed++) {
+    if (dark[seed] !== 1) continue;
+    let n = 1;
+    pending[0] = seed;
+    dark[seed] = 2;
+    let minX = width, maxX = 0, minY = height, maxY = 0;
+    for (let at = 0; at < n; at++) {
+      const p = pending[at], x = p % width, y = Math.floor(p / width);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx++) {
+          const q = yy * width + xx;
+          if (dark[q] !== 1) continue;
+          dark[q] = 2;
+          pending[n++] = q;
+        }
+      }
+    }
+    // Border-connected art and components spanning most of the box are not ink candidates.
+    if (minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1 ||
+        (maxX - minX + 1) * 4 >= 3 * width || (maxY - minY + 1) * 4 >= 3 * height) {
+      for (let i = 0; i < n; i++) dark[pending[i]] = 3;
+      continue;
+    }
+    for (let i = 0; i < n; i++) selected[pending[i]] = 1;
+  }
+
+  const runs = [];
+  let count = 0;
+  for (let y = 1; y < height - 1; y++) {
+    let start = -1;
+    for (let x = 1; x < width; x++) {
+      const p = y * width + x;
+      // A one-pixel halo covers antialiasing without including rejected dark components.
+      const hasInk = x < width - 1 && dark[p] !== 3 &&
+        (selected[p] || selected[p - 1] || selected[p + 1] || selected[p - width] || selected[p + width]);
+      if (hasInk) {
+        if (start < 0) start = x;
+        if (++count * 100 > size * 35) return null;
+      } else if (start >= 0) {
+        runs.push([start, y, x - start]);
+        if (runs.length > MAX_RUNS) return null;
+        start = -1;
+      }
+    }
+  }
+  return runs.length ? runs : null;
+}

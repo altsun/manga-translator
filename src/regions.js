@@ -166,7 +166,9 @@ export function eraseShape(r) {
 // Vẽ đường bao của một descriptor lên ctx (dùng cho fill hoặc clip).
 export function pathShape(ctx, s) {
   ctx.beginPath();
-  if (s.kind === "poly") {
+  if (s.kind === "runs") {
+    for (const [x, y, w] of s.runs) ctx.rect(s.x + x, s.y + y, w, 1);
+  } else if (s.kind === "poly") {
     s.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
     ctx.closePath();
   } else if (s.rot) {

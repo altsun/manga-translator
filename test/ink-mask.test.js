@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { inkMaskRuns } from "../src/ink-mask.js";
+import { pathShape } from "../src/regions.js";
+import { inpaintImage } from "../src/inpaint.js";
+
+function fixture(w, h, bg = 255) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const pixel = (x, y, level, a = 255) => data.set([level, level, level, a], (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) pixel(x, y, bg);
+  return { data, pixel };
+}
+const selected = (runs, x, y) => runs?.some(([l, row, w]) => y === row && l <= x && x < l + w);
+
+test("sparse glyph and antialias halo leave most of an oversized box untouched", () => {
+  const { data, pixel } = fixture(20, 12);
+  pixel(9, 5, 0); pixel(10, 5, 0);
+  const runs = inkMaskRuns(data, 20, 12);
+  assert.ok(selected(runs, 9, 5));
+  assert.ok(selected(runs, 8, 5));
+  assert.equal(selected(runs, 17, 7), false);
+  assert.equal(runs.reduce((n, r) => n + r[2], 0), 8);
+});
+
+test("art connected to an edge, including diagonals, does not join the glyph mask", () => {
+  const { data, pixel } = fixture(20, 12);
+  for (let n = 0; n < 6; n++) pixel(n, n, 0);
+  pixel(12, 6, 0);
+  const runs = inkMaskRuns(data, 20, 12);
+  assert.ok(selected(runs, 12, 6));
+  for (let n = 0; n < 6; n++) assert.equal(selected(runs, n, n), false);
+});
+
+test("dark, empty and invalid inputs never request a rectangle fallback", () => {
+  assert.equal(inkMaskRuns(fixture(20, 12, 40).data, 20, 12), null);
+  assert.equal(inkMaskRuns(fixture(20, 12).data, 20, 12), null);
+  assert.equal(inkMaskRuns(new Uint8Array(4), 900, 900), null);
+  assert.equal(inkMaskRuns(new Uint8Array(4), 6.5, 9), null);
+});
+
+test("mask paths preserve pixel runs rather than joining across artwork", () => {
+  const rects = [];
+  pathShape({ beginPath() {}, rect: (...p) => rects.push(p) },
+    { kind: "runs", x: 100, y: 200, runs: [[1, 3, 2], [8, 3, 1]] });
+  assert.deepEqual(rects, [[101, 203, 2, 1], [108, 203, 1, 1]]);
+});
+
+test("all ambiguous or disabled regions avoids loading the model", async () => {
+  const image = { width: 20, height: 20 };
+  let reads = 0;
+  const orig = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    drawImage() {}, getImageData(x, y, w, h) { reads++; return { data: fixture(w, h, 40).data }; },
+  }) }) };
+  try {
+    const rect = { x: 0, y: 0, w: 12, h: 12, shape: "rect", cls: "text_bubble" };
+    const result = await inpaintImage(image, [
+      { ...rect, style: { eraseMode: "none" } },
+      { ...rect, style: { eraseMode: "text", keep: true } },
+      { ...rect, style: { eraseMode: "text" } },
+    ]);
+    assert.equal(reads, 1);
+    assert.equal(result.processed, 0);
+    assert.equal(result.skipped, 1);
+  } finally { globalThis.document = orig; }
+});

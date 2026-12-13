@@ -1,5 +1,6 @@
 import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
+import { inkMaskRuns } from "./ink-mask.js";
 
 const MODEL_URL =
   "https://huggingface.co/Liiesl/lama-manga-onnx-quant/resolve/main/lama-manga_int8.onnx";
@@ -147,14 +148,9 @@ export function blendInpaintRegion(ctx, tile, win, shape, preserveBorder) {
 
 /**
  * Xoá chữ bằng LaMa manga int8 (input 512 cố định), theo từng cửa sổ quanh mỗi vùng.
- * Trả về canvas ảnh đã làm sạch, giữ nguyên kích thước gốc.
+ * Returns the original-size canvas plus processed/skipped region counts.
  */
 export async function inpaintImage(image, regions, { onProgress, contextPad = CONTEXT_PAD } = {}) {
-  const ort = getOrt();
-  const sess = await ensureInpaintModel({ onProgress });
-  const inName = sess.inputNames[0];
-  const outName = sess.outputNames[0];
-
   const W = image.naturalWidth || image.width;
   const H = image.naturalHeight || image.height;
 
@@ -162,15 +158,40 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   const octx = output.getContext("2d");
   octx.drawImage(image, 0, 0);
 
+  let skipped = 0;
   const targets = [];
   for (const r of regions) {
-    if (r.style?.keep) continue;
+    if (r.style?.keep || r.style?.eraseMode === "none") continue;
     const shape = shapeFor(r);
     const bb = shapeBounds(shape);
     if (bb.w < 3 || bb.h < 3) continue;
-    const preserveBorder = r.cls === "text_bubble" && !!r.bubble && r.style?.eraseMode === "text";
-    targets.push({ shape, bb, preserveBorder });
+    const detectedText = r.cls === "text_bubble" || r.cls === "text_free";
+    const preserveBorder = detectedText && r.style?.eraseMode === "text";
+    if (preserveBorder && r.shape === "rect" && !r.rot) {
+      // Use the unpadded text box; the existing clip is not enough for an oversized box.
+      const cropBox = { x: Math.max(0, Math.floor(r.x)), y: Math.max(0, Math.floor(r.y)) };
+      cropBox.w = Math.min(W, Math.ceil(r.x + r.w)) - cropBox.x;
+      cropBox.h = Math.min(H, Math.ceil(r.y + r.h)) - cropBox.y;
+      if (cropBox.w < 5 || cropBox.h < 5 || cropBox.w * cropBox.h > 262144) {
+        skipped++;
+        continue;
+      }
+      const pixels = octx.getImageData(cropBox.x, cropBox.y, cropBox.w, cropBox.h).data;
+      const runs = inkMaskRuns(pixels, cropBox.w, cropBox.h);
+      if (!runs) {
+        skipped++;
+        continue;
+      }
+      targets.push({ shape: { kind: "runs", ...cropBox, runs }, bb: cropBox, preserveBorder: true });
+    } else {
+      targets.push({ shape, bb, preserveBorder });
+    }
   }
+  if (!targets.length) return { canvas: output, processed: 0, skipped };
+  const ort = getOrt();
+  const sess = await ensureInpaintModel({ onProgress });
+  const inName = sess.inputNames[0];
+  const outName = sess.outputNames[0];
 
   for (let i = 0; i < targets.length; i++) {
     const { shape, bb, preserveBorder } = targets[i];
@@ -224,7 +245,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     // Viền mềm rồi ghép vào ảnh
     const feath = newCanvas(win.w, win.h);
     const fctx = feath.getContext("2d");
-    fctx.filter = "blur(4px)";
+    if (shape.kind !== "runs") fctx.filter = "blur(4px)";
     fctx.fillStyle = "#fff";
     fctx.save();
     fctx.translate(-win.x, -win.y);
@@ -243,7 +264,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return output;
+  return { canvas: output, processed: targets.length, skipped };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.

@@ -2481,8 +2481,8 @@ async function autoProcessPage(page) {
   const needOcr = provider !== "gemini" && active.some((r) => !(r.source || "").trim());
   if (needOcr) await runOcr(page);
   await runTranslate(page);
-  if (page.regions.some((r) => !r.style.keep)) await runInpaint(page);
-  return true;
+  const cleanup = await runInpaint(page);
+  return cleanup?.skipped || cleanup?.failed ? cleanup : true;
 }
 
 let autoRunning = false;
@@ -2501,7 +2501,9 @@ async function runAuto() {
   els.btnAuto.disabled = true;
   try {
     const ok = await autoProcessPage(page);
-    setStatus(ok ? "Tự động xong trang này." : "Tự động: không phát hiện được vùng nào.", false, ok);
+    if (ok?.failed) setStatus("Tự động: chưa xoá được chữ; nền đang lưu không đổi.");
+    else if (ok?.skipped) setStatus(`Tự động: ${ok.skipped} vùng chưa xoá vì khó tách chữ; có thể dùng Cọ tẩy.`);
+    else setStatus(ok ? "Tự động xong trang này." : "Tự động: không phát hiện được vùng nào.", false, ok);
   } catch (err) {
     console.error(err);
     setStatus(`Tự động lỗi: ${err.message}`);
@@ -2574,6 +2576,8 @@ async function runQueue() {
   queueCancel = false;
   queueDone = 0;
   queueTotal = queue.length;
+  let skippedMasks = 0;
+  let failedCleanup = 0;
   els.btnAuto.disabled = true;
   els.btnAutoAll.disabled = true;
   try {
@@ -2585,18 +2589,20 @@ async function runQueue() {
       queueCurrent = page;
       updateQueueUI();
       try {
-        await autoProcessPage(page);
+        const result = await autoProcessPage(page);
+        skippedMasks += result?.skipped || 0;
+        if (result?.failed) failedCleanup++;
       } catch (err) {
+        failedCleanup++;
         console.error(err);
       }
       queueDone++;
       updateQueueUI();
     }
-    setStatus(
-      queueCancel ? "Đã dừng hàng đợi." : `Tự động cả bộ xong ${queueDone}/${queueTotal} trang.`,
-      false,
-      true,
-    );
+    const summary = queueCancel ? "Đã dừng hàng đợi." : `Tự động cả bộ xong ${queueDone}/${queueTotal} trang.`;
+    const skippedNote = skippedMasks ? ` Chưa xoá ${skippedMasks} vùng khó tách chữ.` : "";
+    const failNote = failedCleanup ? ` Không hoàn tất xử lý ${failedCleanup} trang.` : "";
+    setStatus(summary + skippedNote + failNote, false, !skippedNote && !failNote && !queueCancel);
   } finally {
     bgMode = false;
     queueRunning = false;
@@ -2842,7 +2848,7 @@ async function runInpaint(pageArg) {
   setBusy(true);
   try {
     setStatus("Đang tải model xoá chữ (LaMa ~60MB, chỉ lần đầu)…", true);
-    const canvas = await inpaintImage(img, page.regions, {
+    const { canvas, processed, skipped } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
         else if (phase === "cache") setStatus("Model đã có trong cache.", true);
@@ -2850,7 +2856,14 @@ async function runInpaint(pageArg) {
         else setStatus("Đang khởi tạo model xoá chữ…", true);
       },
     });
-    page.cleanBlob = await canvasToBlob(canvas, "image/png");
+    if (!processed) {
+      if (skipped) setStatus(`Giữ nguyên nền đang lưu: ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+      else setStatus("Không có vùng nào cần xoá chữ.");
+      return { skipped };
+    }
+    const cleaned = await canvasToBlob(canvas, "image/png");
+    if (!cleaned) throw new Error("Không tạo được ảnh nền sạch.");
+    page.cleanBlob = cleaned;
     dropCleanImage(page.id);
     schedulePersist();
     if (!bgMode) {
@@ -2858,10 +2871,13 @@ async function runInpaint(pageArg) {
       renderResult();
     }
     const epI = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
-    setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
+    if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+    else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
+    return { skipped };
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi xoá chữ: ${err.message}`);
+    return { failed: true };
   } finally {
     setBusy(false);
   }

@@ -16,6 +16,8 @@ function runStatus(body, key, outcome) {
     () => ({}), false, { pages: [{}] }, () => !key, { btnAuto },
     async () => {
       if (outcome === "error") throw new Error("synthetic");
+      if (outcome === "skipped") return { skipped: 2 };
+      if (outcome === "cleanup-error") return { failed: true };
       return outcome === "success";
     },
     (...args) => events.push(args), () => {}, false, { error() {} },
@@ -29,6 +31,13 @@ for (const key of [false, true]) {
     assert.equal(Boolean(last[2]), key && outcome === "success");
     assert.equal(disabled, false);
   }
+}
+for (const outcome of ["skipped", "cleanup-error"]) {
+  const { last, disabled } = await runStatus(code, true, outcome);
+  assert.equal(Boolean(last[1]), false);
+  assert.equal(Boolean(last[2]), false);
+  assert.equal(disabled, false);
+  assert.match(last[0], outcome === "skipped" ? /2 vùng chưa xoá/ : /chưa xoá được chữ/);
 }
 const bad = code.replace("vùng nào.\", false, ok)", "vùng nào.\", ok)");
 assert.notEqual(bad, code);
@@ -79,7 +88,7 @@ for (const preserve of [false, true]) {
     { kind: "rect", x: 3, y: 3, w: 7, h: 7 }, preserve);
   assert.deepEqual(draws, preserve ? ["save", "clip", "draw", "restore"] : ["draw"]);
 }
-console.log(`${states} layout cases, 6 terminal states, 1 historical spinner mutant, and clipping traces passed.`);
+console.log(`${states} layout cases, 8 terminal states, 1 historical spinner mutant, and clipping traces passed.`);
 
 const warningCode = source.slice(source.indexOf("function syncOverflowWarning("),
   source.indexOf("/* ---------------- Overlay interaction"));
