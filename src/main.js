@@ -28,6 +28,7 @@ import {
   regionBounds,
   rectCorners,
 } from "./regions.js";
+import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
@@ -686,6 +687,7 @@ function nudgeStart() {
 }
 
 let projectDirty = false;
+const projectOpen = createProjectOpenGate();
 
 /* ---------------- Undo / Redo ---------------- */
 let history = [];
@@ -723,6 +725,7 @@ function resetHistory() {
   updateUndoUI();
 }
 function commitHistory() {
+  if (projectOpen.defer("history")) return;
   if (hIndex < 0) return resetHistory();
   history = history.slice(0, hIndex + 1);
   history.push(cloneModel(state));
@@ -792,13 +795,16 @@ function updateUndoUI() {
 }
 
 async function schedulePersist() {
+  if (projectOpen.defer("save")) return;
   projectDirty = true;
   commitSoon();
   await persist(state).catch((e) => console.warn("persist failed", e));
 }
 
 const persistSoon = debounce(() => schedulePersist(), 600);
-const persistOnly = debounce(() => persist(state).catch(() => {}), 800);
+const persistOnly = debounce(() => {
+  if (!projectOpen.defer("metadata")) persist(state).catch(() => {});
+}, 800);
 
 /* ---------------- Page rendering ---------------- */
 
@@ -918,11 +924,13 @@ function updatePageBadge(pageId) {
 }
 
 async function setActivePage(id) {
-  if (state.activeId === id) return;
+  if (projectOpen.active || state.activeId === id || !state.pages.some((p) => p.id === id)) return;
+  const model = state;
   state.activeId = id;
   selectedId = null;
   closeDrawers();
   await renderActive();
+  if (projectOpen.active || state !== model || state.activeId !== id) return;
   renderPages();
   persistSoon();
 }
@@ -1532,6 +1540,7 @@ function removeVertex(r) {
 }
 
 window.addEventListener("pointermove", (e) => {
+  if (projectOpen.active) return;
   if (currentStroke) {
     extendStroke(e);
     e.preventDefault();
@@ -1614,6 +1623,7 @@ window.addEventListener("pointermove", (e) => {
 });
 
 window.addEventListener("pointerup", () => {
+  if (projectOpen.active) return;
   if (currentStroke) {
     endStroke();
     return;
@@ -1710,6 +1720,7 @@ function toggleKeep() {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (projectOpen.active) return;
   const tag = document.activeElement?.tagName;
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
   const mod = e.metaKey || e.ctrlKey;
@@ -3430,6 +3441,7 @@ async function copyPageUrl(id) {
 }
 
 function removePage(id) {
+  if (projectOpen.active || !state.pages.some((p) => p.id === id)) return;
   const page = state.pages.find((p) => p.id === id);
   if (page && page.regions.some((r) => r.text)) {
     if (!confirm("Trang này có bản dịch chưa xuất. Xoá?")) return;
@@ -3521,35 +3533,56 @@ async function exportProjectFile() {
 
 async function loadProjectFile(file) {
   await bootReady;
+  if (busy || drag || currentStroke || drawStart || !projectOpen.begin()) return;
+  const wasInert = document.body.inert;
+  document.body.inert = true;
   setBusy(true);
   setStatus("Đang mở project…", true);
+  let committed = false;
   try {
-    const next = await importProject(file);
-    for (const p of state.pages) {
+    const next = await prepareSavedProject(file, async (archive) => {
+      const candidate = await importProject(archive);
+      if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
+      if (!candidate.styles) candidate.styles = [];
+      if (!candidate.palette) candidate.palette = [];
+      return candidate;
+    }, persist);
+    committed = true;
+
+    // Publish the saved project and its new undo history together,
+    // before allowing UI work or any delayed save to observe it.
+    persistSoon.cancel();
+    persistOnly.cancel();
+    const previous = state;
+    state = next;
+    selectedId = null;
+    projectDirty = false;
+    resetHistory();
+    for (const p of previous.pages) {
       dropPageImage(p.id);
       dropCleanImage(p.id);
     }
-    state = next;
-    selectedId = null;
-    if (!state.settings.style) state.settings.style = defaultStyle(24);
-    if (!state.styles) state.styles = [];
-    if (!state.palette) state.palette = [];
     els.projectName.value = state.name || "";
     renderGlobalFields();
-    await renderActive({ throwOnError: true });
     renderPages();
     applyCompareUI();
     applyToolsPos();
-    if (state.display.compare) renderResult();
-    await persist(state);
-    projectDirty = false;
-    resetHistory();
+    await renderActive({ throwOnError: true });
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);
-    setStatus(`Lỗi mở project: ${e.message}`);
+    setStatus(committed
+      ? `Đã lưu project mới nhưng chưa hiển thị được: ${e.message}`
+      : `Lỗi mở project: ${e.message}`);
   } finally {
+    const pending = projectOpen.finish(committed);
+    document.body.inert = wasInert;
     setBusy(false);
+    if (pending.includes("save")) void schedulePersist();
+    else {
+      if (pending.includes("metadata")) persistOnly();
+      if (pending.includes("history")) commitSoon();
+    }
   }
 }
 
@@ -3975,7 +4008,7 @@ function wire() {
     e.preventDefault();
     dragDepth = 0;
     els.dropzone.classList.remove("active");
-    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+    if (!projectOpen.active && e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
   });
 
   window.addEventListener("beforeunload", () => {

@@ -341,11 +341,47 @@ try {
 } finally { globalThis.JSZip = previousZip; }
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
-function checkImportOrder(source) {
-  assert.match(source, /const next = await importProject\(file\);[\s\S]*?state = next;[\s\S]*?await renderActive\(\{ throwOnError: true \}\);[\s\S]*?await persist\(state\);[\s\S]*?resetHistory\(\)/);
+function checkImportOrder(source, helper) {
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive/);
+  assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
+  assert.match(helper, /const candidate = await prepare\(file\);\s*await save\(candidate\);\s*return candidate;/);
 }
-checkImportOrder(archiveOpen);
-assert.throws(() => checkImportOrder(archiveOpen.replace("await renderActive({ throwOnError: true })", "await renderActive()")));
+const openSource = readFileSync(new URL("../../src/project-open.js", import.meta.url), "utf8");
+checkImportOrder(archiveOpen, openSource);
+assert.throws(() => checkImportOrder(archiveOpen, openSource.replace("await save(candidate);", "save(candidate);")));
+assert.throws(() => checkImportOrder(archiveOpen.replace("document.body.inert = true;", ""), openSource));
 const snap = mainSource.slice(mainSource.indexOf("function applySnapshot("), mainSource.indexOf("function undo("));
 assert.match(snap, /state\.pages = snap\.pages[\s\S]*?imageDisplay\.rebind\(previousActive, activePage\(\), els\.pageImg\)[\s\S]*?void renderActive\(\);[\s\S]*?renderAll\(\)/);
-console.log(`${archiveStates} archive admission states; decode bypass and swallowed-render controls rejected.`);
+console.log(`${archiveStates} archive admission states; decode bypass and premature publication controls rejected.`);
+
+const { createProjectOpenGate } = await import("../../src/project-open.js");
+let openSchedules = 0;
+for (const trace of permutations(["start", "finish", "click", "delete", "save", "history"])) {
+  for (const succeeds of [false, true]) {
+    const gate = createProjectOpenGate();
+    let saved = "old", editor = "old", undoRoot = "old", phase = "idle";
+    const deferred = new Set();
+    for (const event of trace) {
+      if (event === "start") {
+        assert.equal(gate.begin(), true);
+        phase = "pending";
+      } else if (event === "finish" && phase === "pending") {
+        if (succeeds) {
+          saved = "new";
+          editor = undoRoot = "new";
+        }
+        assert.deepEqual(gate.finish(succeeds).sort(), succeeds ? [] : [...deferred].sort());
+        phase = "finished";
+      } else if (event === "click" || event === "delete") {
+        assert.equal(gate.active, phase === "pending");
+      } else if (event === "save" || event === "history") {
+        if (phase === "pending") deferred.add(event);
+        assert.equal(gate.defer(event), phase === "pending");
+      }
+      assert.equal(editor, saved);
+      assert.equal(undoRoot, editor);
+    }
+    openSchedules++;
+  }
+}
+console.log(`${openSchedules} editor transition schedules passed (success and rejection).`);

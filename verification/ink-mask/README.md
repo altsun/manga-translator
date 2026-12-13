@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 27 unit tests and the three existing
+the detection edge is excluded. The 29 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -100,12 +100,17 @@ render. The unit test rejects changed IDs, changed blobs, mismatched sources
 and an old ticket after a successful rebind.
 
 Before archive open can replace editor state, all declared original/clean
-images must exist and decode in the candidate, in sequence. A render error
-during open also rejects before persistence, history reset, or success.
-The bounded model runs the actual importer with archive and decoder doubles
-through 162 availability/decodability and active-page combinations. It
-checks the modeled commit stays unchanged on rejection. Source wiring checks
-that archive admission and strict render precede persistence, and retained
-negative controls show that skipping decoding admits unreadable bytes and
-that a non-strict render violates the ordering contract. This does not
-exercise browser image decoders or a real IndexedDB transaction.
+images must exist and decode and the detached project must save successfully.
+The new editor and its undo root are published synchronously after the
+IndexedDB transaction completes. The old UI is inert while opening. Delayed
+old-project history/save requests are resumed on failure and discarded on
+success. If the browser fails to render after the durable commit, the UI
+reports a display error for the saved project rather than a failed import.
+
+The model runs the actual importer with archive and decoder doubles through
+162 inputs. Another bounded model covers 1,440 timings of click, delete,
+save and undo-history timers around a successful or failed open, with
+source checks for the import/save/publication order and input lock.
+Negative controls remove decoding, awaiting the save, and the input lock.
+These checks do not exercise real browser input dispatch, browser image
+decoders, IndexedDB transactions or multiple tabs.
