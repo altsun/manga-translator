@@ -30,3 +30,7 @@ comparison on synthetic dialogue in a browser is a separate acceptance step.
   text input and debounced layout refresh without relying on a running browser.
   An updater that only shows warnings and never clears them is a negative
   control.
+
+Run `npm test` for the separate `node:test` unit lane: named examples for
+text sizing, word wrapping, geometry and exception cleanup. It requires no
+third-party packages and does not replace the bounded verifier above.

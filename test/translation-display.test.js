@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildRegions, defaultStyle, eraseShape, fitText } from "../src/regions.js";
+import { blendInpaintRegion } from "../src/inpaint.js";
+
+const metrics = () => ({
+  font: "",
+  measureText(text) {
+    return { width: [...text].length * Number(this.font.match(/(\d+)px/)[1]) / 2 };
+  },
+});
+
+test("auto-fit uses the preferred font cap in a roomy balloon", () => {
+  const out = fitText(metrics(), "Chào cậu", 250, 120, defaultStyle(24));
+  assert.equal(out.size, 24);
+  assert.deepEqual(out.lines, ["Chào cậu"]);
+});
+
+test("auto-fit shrinks a line to fit without dropping untranslated characters", () => {
+  const text = "Đây là một câu thoại dài";
+  const out = fitText(metrics(), text, 72, 37, defaultStyle(24));
+  assert.ok(out.size < 24);
+  assert.equal(out.overflow, undefined);
+  assert.equal(out.lines.join("").replace(/\s/g, ""), text.replace(/\s/g, ""));
+});
+
+test("manual font size and explicit line breaks are preserved", () => {
+  const out = fitText(metrics(), "Xin\nchào", 160, 100, { ...defaultStyle(21), autoFit: false });
+  assert.equal(out.size, 21);
+  assert.deepEqual(out.lines, ["Xin", "chào"]);
+});
+
+test("a long word breaks even after an already occupied line", () => {
+  const word = "abcdefgh";
+  const out = fitText(metrics(), `x ${word}`, 28, 200, { ...defaultStyle(12), autoFit: false });
+  assert.deepEqual(out.lines, ["x", "abcd", "efgh"]);
+});
+
+test("very narrow, short boxes report overflow instead of pretending to fit", () => {
+  const out = fitText(metrics(), "Một câu dài", 8, 8, defaultStyle(24));
+  assert.equal(out.overflow, true);
+  assert.equal(out.size, 7);
+});
+
+test("a detected balloon uses its text mask rather than erasing the whole balloon", () => {
+  const [r] = buildRegions([
+    { cls: "bubble", x: 10, y: 10, w: 100, h: 80, score: 0.9 },
+    { cls: "text_bubble", x: 40, y: 35, w: 28, h: 16, score: 0.8 },
+  ]);
+  assert.deepEqual(r.bubble, { x: 10, y: 10, w: 100, h: 80 });
+  assert.equal(r.style.eraseMode, "text");
+  assert.deepEqual(eraseShape(r), { kind: "rect", x: 35, y: 30, w: 38, h: 26, rot: 0 });
+  assert.equal(eraseShape({ ...r, style: { ...r.style, keep: true } }), null);
+});
+
+test("the protected inpaint blend restores canvas state even if a draw fails", () => {
+  const operations = [];
+  const ctx = {
+    save: () => operations.push("save"),
+    beginPath: () => operations.push("path"),
+    rect: () => operations.push("rect"),
+    clip: () => operations.push("clip"),
+    drawImage: () => { operations.push("draw"); throw new Error("synthetic failure"); },
+    restore: () => operations.push("restore"),
+  };
+  assert.throws(() => blendInpaintRegion(ctx, {}, { x: 0, y: 0 },
+    { kind: "rect", x: 2, y: 2, w: 20, h: 20 }, true), /synthetic failure/);
+  assert.deepEqual(operations, ["save", "path", "rect", "clip", "draw", "restore"]);
+});
