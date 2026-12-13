@@ -1,6 +1,6 @@
-import { uid, loadImage } from "./util.js";
+import { uid, loadImage, normalizeToolsPosition } from "./util.js";
 import { makeThumb } from "./render.js";
-import { defaultStyle } from "./regions.js";
+import { defaultStyle, rectangleDimensions } from "./regions.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -193,7 +193,6 @@ function decodeArchiveRegion(region, pageLabel) {
   if (!["rect", "quad"].includes(shape) || (region.rot != null && !Number.isFinite(region.rot))) fail();
   // A dragged polygon can collapse to a line or point. Keep its vertices
   // (and text) as exported; unlike rectangles, its path uses the vertices.
-  if (shape === "rect" && (region.w === 0 || region.h === 0)) fail();
   if (shape === "quad" && (!Array.isArray(region.quad) || region.quad.length < 3 ||
       !region.quad.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)))) fail();
   if (region.bubble != null && (!archiveObject(region.bubble) ||
@@ -202,7 +201,8 @@ function decodeArchiveRegion(region, pageLabel) {
     if (region[key] != null && typeof region[key] !== "string") fail();
   }
   const style = archiveStyle(region.style, region.h, fail);
-  return { ...region, id: region.id || uid("r"), shape, text: region.text ?? "",
+  const dimensions = shape === "rect" ? rectangleDimensions(region.w, region.h) : {};
+  return { ...region, ...dimensions, id: region.id || uid("r"), shape, text: region.text ?? "",
     source: region.source ?? "", rot: region.rot ?? 0, style };
 }
 
@@ -243,6 +243,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
   if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject) ||
       !state.palette.every((color) => typeof color === "string")) throw new Error("Dữ liệu project không hợp lệ.");
   Object.assign(state.settings, data.settings || {});
+  state.settings.toolsPos = normalizeToolsPosition(state.settings.toolsPos);
   const invalidStyle = () => { throw new Error("Kiểu chữ trong project không hợp lệ."); };
   state.settings.style = archiveStyle(state.settings.style, 24, invalidStyle);
   state.styles = state.styles.map((preset) => ({

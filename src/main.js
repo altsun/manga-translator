@@ -8,6 +8,8 @@ import {
   containsPoint,
   center,
   nextFrame,
+  TOOLS_POSITIONS,
+  normalizeToolsPosition,
 } from "./util.js";
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
 import { recognize, ocrCanvas } from "./ocr.js";
@@ -27,6 +29,7 @@ import {
   regionAngleDeg,
   regionBounds,
   rectCorners,
+  rectangleDimensions,
 } from "./regions.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
@@ -660,8 +663,8 @@ function applyEnginePref() {
 function applyToolsPos() {
   const bar = document.getElementById("centerBar");
   if (!bar) return;
-  ["center", "top", "bottom", "left", "right"].forEach((p) => bar.classList.remove("pos-" + p));
-  const pos = state.settings.toolsPos || "center";
+  TOOLS_POSITIONS.forEach((p) => bar.classList.remove("pos-" + p));
+  const pos = normalizeToolsPosition(state.settings.toolsPos);
   bar.classList.add("pos-" + pos);
   if (els.toolsPos) els.toolsPos.value = pos;
 }
@@ -2160,6 +2163,7 @@ function renderFields() {
     } else {
       r.shape = "rect";
       r.quad = null;
+      Object.assign(r, rectangleDimensions(r.w, r.h));
     }
     renderFields();
     refresh();

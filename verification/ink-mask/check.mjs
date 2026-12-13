@@ -443,15 +443,37 @@ try {
       const vertices = [[0, 0], [width, 0], [width, height], [0, height]];
       const quad = validVertices ? vertices : [[0, 0], [width, 0]];
       const candidate = { id: "r", x: 0, y: 0, w: width, h: height, shape, quad, text: "caption" };
-      const shouldImport = shape === "rect" ? width > 0 && height > 0 :
+      const shouldImport = shape === "rect" ? width >= 0 && height >= 0 :
         width >= 0 && height >= 0 && validVertices;
       const attempt = importProject(candidate, async () => {});
       if (shouldImport) {
         const [actual] = (await attempt).pages[0].regions;
+        const dimensions = shape === "rect" ? [width || 1, height || 1] : [width, height];
         assert.deepEqual([actual.w, actual.h, actual.quad, actual.text],
-          [width, height, quad, "caption"]);
+          [...dimensions, quad, "caption"]);
       } else await assert.rejects(attempt);
       degenerateStates++;
     }
 } finally { globalThis.JSZip = previousArchive; }
 console.log(`${degenerateStates} zero-size geometry admission states passed.`);
+
+const { normalizeToolsPosition } = await import("../../src/util.js");
+const { rectangleDimensions } = await import("../../src/regions.js");
+const supportedPositions = ["center", "top", "bottom", "left", "right"];
+const values = [...supportedPositions, "", "top bottom", " left", "right\n", "unknown",
+  null, undefined, 0, true, ["top"], { position: "left" }];
+const controlsMarkup = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+const select = controlsMarkup.match(/<select id="toolsPos">([\s\S]+?)<\/select>/)[1];
+assert.deepEqual([...select.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]), supportedPositions);
+for (const position of values) {
+  const normalized = normalizeToolsPosition(position);
+  assert.equal(normalized, supportedPositions.includes(position) ? position : "center");
+  assert.doesNotMatch("pos-" + normalized, /\s/);
+}
+assert.throws(() => assert.doesNotMatch("pos-" + ("top bottom" || "center"), /\s/));
+assert.match(mainSource, /const pos = normalizeToolsPosition\(state\.settings\.toolsPos\);/);
+const projectSource = readFileSync(new URL("../../src/project.js", import.meta.url), "utf8");
+assert.match(projectSource, /state\.settings\.toolsPos = normalizeToolsPosition\(state\.settings\.toolsPos\)/);
+assert.match(mainSource, /r\.shape = "rect";\s*r\.quad = null;\s*Object\.assign\(r, rectangleDimensions\(r\.w, r\.h\)\)/);
+assert.deepEqual(rectangleDimensions(0, 0), { w: 1, h: 1 });
+console.log(`${values.length} toolbar positions passed, including the invalid DOM token negative control.`);

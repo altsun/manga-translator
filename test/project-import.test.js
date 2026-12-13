@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { importProject } from "../src/project.js";
 
-function archive(entries, region) {
+function archive(entries, region, settings) {
   const data = {
     activeId: "second",
+    settings,
     pages: [
       { id: "first", imageFile: "first.png", cleanFile: "first.clean.png", regions: region ? [region] : [] },
       { id: "second", imageFile: "second.png" },
@@ -70,7 +71,27 @@ test("flattened editor quads survive import with vertices and text unchanged", a
         assert.deepEqual(restored[name], input[name]);
       }
     }
-    await assert.rejects(importProject({ ...base, ...shapes[0], shape: "rect" }, decode), /vùng chữ/i);
+    for (const { quad, ...dimensions } of shapes) {
+      const rect = { ...base, ...dimensions, shape: "rect", quad: null };
+      const restored = (await importProject(rect, decode)).pages[0].regions[0];
+      assert.equal(restored.w, dimensions.w || 1);
+      assert.equal(restored.h, dimensions.h || 1);
+      assert.equal(restored.text, base.text);
+      assert.equal(restored.source, base.source);
+    }
     await assert.rejects(importProject({ ...base, ...shapes[0], h: -1 }, decode), /vùng chữ/i);
+  } finally { globalThis.JSZip = prior; }
+});
+
+test("malformed toolbar preferences do not prevent safe project activation", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  try {
+    globalThis.JSZip = { loadAsync: async (settings) => archive(entries, null, settings) };
+    for (const [toolsPos, expected] of [["left", "left"], ["left right", "center"], [[], "center"]]) {
+      const restored = await importProject({ toolsPos }, async () => {});
+      assert.equal(restored.settings.toolsPos, expected);
+      assert.equal(restored.pages.length, 2);
+    }
   } finally { globalThis.JSZip = prior; }
 });
