@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { inkMaskRuns, projectInkRuns } from "../src/ink-mask.js";
+import { pathShape } from "../src/regions.js";
+import { inpaintImage } from "../src/inpaint.js";
+
+function fixture(w, h, bg = 255) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const pixel = (x, y, level, a = 255) => data.set([level, level, level, a], (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) pixel(x, y, bg);
+  return { data, pixel };
+}
+const selected = (runs, x, y) => runs?.some(([l, row, w]) => y === row && l <= x && x < l + w);
+
+test("sparse glyph and antialias halo leave most of an oversized box untouched", () => {
+  const { data, pixel } = fixture(20, 12);
+  pixel(9, 5, 0); pixel(10, 5, 0);
+  const runs = inkMaskRuns(data, 20, 12);
+  assert.ok(selected(runs, 9, 5));
+  assert.ok(selected(runs, 8, 5));
+  assert.equal(selected(runs, 17, 7), false);
+  assert.equal(runs.reduce((n, r) => n + r[2], 0), 8);
+});
+
+test("art connected to an edge, including diagonals, does not join the glyph mask", () => {
+  const { data, pixel } = fixture(20, 12);
+  for (let n = 0; n < 6; n++) pixel(n, n, 0);
+  pixel(12, 6, 0);
+  const runs = inkMaskRuns(data, 20, 12);
+  assert.ok(selected(runs, 12, 6));
+  for (let n = 0; n < 6; n++) assert.equal(selected(runs, n, n), false);
+});
+
+test("dark, empty and invalid inputs never request a rectangle fallback", () => {
+  assert.equal(inkMaskRuns(fixture(20, 12, 40).data, 20, 12), null);
+  assert.equal(inkMaskRuns(fixture(20, 12).data, 20, 12), null);
+  assert.equal(inkMaskRuns(new Uint8Array(4), 900, 900), null);
+  assert.equal(inkMaskRuns(new Uint8Array(4), 6.5, 9), null);
+});
+
+test("mask paths preserve pixel runs rather than joining across artwork", () => {
+  const rects = [];
+  pathShape({ beginPath() {}, rect: (...p) => rects.push(p) },
+    { kind: "runs", x: 100, y: 200, runs: [[1, 3, 2], [8, 3, 1]] });
+  assert.deepEqual(rects, [[101, 203, 2, 1], [108, 203, 1, 1]]);
+});
+
+test("all ambiguous or disabled regions avoids loading the model", async () => {
+  const image = { width: 20, height: 20 };
+  let reads = 0;
+  const orig = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    drawImage() {}, getImageData(x, y, w, h) { reads++; return { data: fixture(w, h, 40).data }; },
+  }) }) };
+  try {
+    const rect = { x: 0, y: 0, w: 12, h: 12, shape: "rect", cls: "text_bubble" };
+    const result = await inpaintImage(image, [
+      { ...rect, style: { eraseMode: "none" } },
+      { ...rect, style: { eraseMode: "text", keep: true } },
+      { ...rect, style: { eraseMode: "text" } },
+    ]);
+    assert.equal(reads, 1);
+    assert.equal(result.processed, 0);
+    assert.equal(result.skipped, 1);
+  } finally { globalThis.document = orig; }
+});
+
+for (const transpose of [false, true]) {
+  test(`tight ${transpose ? "horizontal line" : "vertical column"} retains large outlined glyphs`, () => {
+    const { data, pixel } = fixture(transpose ? 90 : 30, transpose ? 30 : 90);
+    const put = (x, y) => transpose ? pixel(y, x, 0) : pixel(x, y, 0);
+    for (const top of [3, 33, 63]) {
+      for (let i = 0; i < 24; i++) {
+        put(3 + i, top); put(3 + i, top + 23);
+        put(3, top + i); put(26, top + i);
+      }
+    }
+    const runs = inkMaskRuns(data, transpose ? 90 : 30, transpose ? 30 : 90);
+    assert.ok(runs);
+    for (const top of [3, 33, 63]) {
+      assert.ok(transpose ? selected(runs, top + 8, 3) : selected(runs, 3, top + 8));
+    }
+  });
+}
+
+test("a long interior rule and a nearly full crop outline are still rejected", () => {
+  const line = fixture(30, 90);
+  for (let x = 3; x <= 26; x++) line.pixel(x, 45, 0);
+  assert.equal(inkMaskRuns(line.data, 30, 90), null);
+  const outline = fixture(30, 30);
+  for (let i = 3; i <= 26; i++) {
+    outline.pixel(i, 3, 0); outline.pixel(i, 26, 0);
+    outline.pixel(3, i, 0); outline.pixel(26, i, 0);
+  }
+  assert.equal(inkMaskRuns(outline.data, 30, 30), null);
+});
+
+test("one-pixel ink survives a 2096-to-512 crop resize without filling the box", () => {
+  const mask = projectInkRuns([[0, 0, 1]], 2096, 48, 48, 512);
+  const selectedCells = Array.from(mask.keys()).filter(i => mask[i]);
+  assert.deepEqual(selectedCells, [11 * 512 + 11]);
+});
+
+test("the projection clips out-of-window runs and handles partial edge overlap", () => {
+  assert.equal(projectInkRuns([], 8, 0, 0, 4), null);
+  assert.equal(projectInkRuns([[0, 0, 1]], 8, -1, 0, 4), null);
+  const mask = projectInkRuns([[0, 0, 2]], 8, -1, 7, 4);
+  assert.deepEqual(Array.from(mask.keys()).filter(i => mask[i]), [12]);
+});
+
+test("an empty geometric mask counts as skipped without initializing LaMa", async () => {
+  const orig = globalThis.document;
+  const blank = new Uint8ClampedArray(512 * 512 * 4);
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    drawImage() {}, fillRect() {}, save() {}, translate() {}, beginPath() {},
+    rect() {}, fill() {}, restore() {}, getImageData: () => ({ data: blank }),
+  }) }) };
+  try {
+    const result = await inpaintImage({ width: 20, height: 20 }, [
+      { x: 4, y: 4, w: 12, h: 12, shape: "rect", cls: "manual" },
+    ]);
+    assert.equal(result.processed, 0);
+    assert.equal(result.skipped, 1);
+  } finally { globalThis.document = orig; }
+});

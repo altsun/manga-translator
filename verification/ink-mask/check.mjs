@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { inkMaskRuns, projectInkRuns } from "../../src/ink-mask.js";
+import { pathShape } from "../../src/regions.js";
+
+const w = 16, h = 12;
+const possibilities = [5, 6, 7, 8, 9, 10].flatMap(x => [[x, 4], [x, 5]]);
+const border = Array.from({ length: h }, (_, y) => [0, y]);
+const key = (x, y) => `${x},${y}`;
+function rgb(points, background = 255) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([background, background, background, 255], 4 * i);
+  for (const [x, y] of points) data.set([0, 0, 0, 255], 4 * (w * y + x));
+  return data;
+}
+
+function pixels(runs) {
+  const coords = new Set();
+  for (const [x, y, n] of runs || []) {
+    assert.ok(Number.isInteger(n) && n > 0 && x > 0 && x + n < w && y > 0 && y < h - 1);
+    for (let i = 0; i < n; i++) {
+      assert.equal(coords.has(key(x + i, y)), false);
+      coords.add(key(x + i, y));
+    }
+  }
+  return coords;
+}
+
+let states = 0;
+for (let state = 0; state < 2 ** possibilities.length; state++) {
+  const ink = possibilities.filter((_, i) => state & (1 << i));
+  const expected = new Set(ink.flatMap(([x, y]) =>
+    [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].map(([xx, yy]) => key(xx, yy))));
+  const runs = inkMaskRuns(rgb([...border, ...ink]), w, h);
+  assert.equal(runs === null, expected.size === 0);
+  assert.deepEqual(pixels(runs), expected);
+  states++;
+}
+const fullRectMutant = Array.from({ length: h - 2 }, (_, y) => [1, y + 1, w - 2]);
+assert.notDeepEqual(pixels(fullRectMutant), pixels(inkMaskRuns(rgb([...border, [8, 4]]), w, h)));
+assert.equal(inkMaskRuns(rgb([[8, 4]], 70), w, h), null);
+
+const actual = [];
+pathShape({ beginPath() {}, rect: (...bounds) => actual.push(bounds) },
+  { kind: "runs", x: 30, y: 100, runs: [[3, 5, 2], [9, 5, 1]] });
+assert.deepEqual(actual, [[33, 105, 2, 1], [39, 105, 1, 1]]);
+
+const source = readFileSync(new URL("../../src/inpaint.js", import.meta.url), "utf8");
+const routine = source.slice(source.indexOf("export async function inpaintImage("), source.indexOf("// Inpaint theo mask raster"));
+assert.match(routine, /if \(!runs\) \{\s*skipped\+\+;\s*continue;\s*\}/);
+assert.match(routine, /squareMask\(shape, win, S, ox, oy\)/);
+assert.match(routine, /blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\)/);
+const assertSameClip = (text) =>
+  assert.match(text, /blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\)/);
+assert.throws(() => assertSameClip(routine.replace("win, shape, preserveBorder", "win, rectangularShape, false")));
+console.log(`${states} ink configurations, two rectangle-regression controls, and mask routing passed.`);
+
+function orientedPixels(transpose, paint, longSide = 90) {
+  const width = transpose ? longSide : 30;
+  const height = transpose ? 30 : longSide;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  paint((x, y) => {
+    const i = 4 * (transpose ? x * width + y : y * width + x);
+    data.fill(0, i, i + 3);
+  });
+  return { data, width, height };
+}
+const oldFilter = (componentW, componentH, width, height) =>
+  componentW * 4 >= 3 * width || componentH * 4 >= 3 * height;
+let shortAxisCases = 0;
+for (const transpose of [false, true]) for (const size of [23, 24, 25, 26]) {
+  for (const offset of [2, 3, 4]) {
+    const fixture = orientedPixels(transpose, put => {
+      for (let i = 0; i < size; i++) {
+        put(offset + i, 8); put(offset + i, 8 + size - 1);
+        put(offset, 8 + i); put(offset + size - 1, 8 + i);
+      }
+    });
+    const { data, width, height } = fixture;
+    const touches = offset + size === 30;
+    const runs = inkMaskRuns(data, width, height);
+    assert.equal(runs === null, touches);
+    if (!touches) assert.equal(oldFilter(size, size, width, height), true);
+    shortAxisCases++;
+  }
+  const line = orientedPixels(transpose, put => {
+    for (let i = 0; i < size; i++) put(2 + i, 35);
+  });
+  assert.equal(inkMaskRuns(line.data, line.width, line.height), null);
+  shortAxisCases++;
+}
+console.log(`${shortAxisCases} short-axis glyph and rule cases; old single-axis filter rejected valid glyphs.`);
+
+// Exact integer oracle: for each source pixel and model cell, compare
+// rational interval endpoints by cross multiplication (no floor/ceil).
+function overlap(pixel, cell, sourceSize, modelSize) {
+  return pixel * modelSize < (cell + 1) * sourceSize &&
+    cell * sourceSize < (pixel + 1) * modelSize;
+}
+function occupied(runs, s, m, dx, dy) {
+  const expected = new Uint8Array(m * m);
+  for (const [x, y, width] of runs) for (let p = x; p < x + width; p++) {
+    for (let row = 0; row < m; row++) for (let col = 0; col < m; col++) {
+      if (overlap(p + dx, col, s, m) && overlap(y + dy, row, s, m)) {
+        expected[row * m + col] = 1;
+      }
+    }
+  }
+  return expected.includes(1) ? expected : null;
+}
+let projections = 0;
+for (let s = 1; s <= 8; s++) for (let m = 1; m <= 8; m++) {
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      for (let width = 1; width <= s - x; width++) {
+        const runs = [[x, y, width], [0, s - 1, 1]].slice(0, 1 + (x + y) % 2);
+        assert.deepEqual(projectInkRuns(runs, s, dx, dy, m), occupied(runs, s, m, dx, dy));
+        projections++;
+      }
+    }
+  }
+}
+
+const row = 48;
+const centerSampler = (s, m, pixel) => Array.from({ length: m }, (_, dest) =>
+  Math.floor((dest + 0.5) * s / m)).includes(pixel);
+assert.throws(() => assert.equal(centerSampler(2096, 512, row), true));
+assert.deepEqual(projectInkRuns([[0, 0, 1]], 2096, row, row, 512),
+  occupied([[0, 0, 1]], 2096, 512, row, row));
+assert.throws(() => assert.deepEqual(new Uint8Array(4).fill(1), occupied([[0, 0, 1]], 8, 2, 0, 0)));
+const assertEmptyGuard = (code) => {
+  assert.match(code, /if \(!mask\) \{\s*skipped\+\+;\s*continue;\s*\}\s*sess \?\?=/);
+  assert.match(code, /await sess\.run[\s\S]+blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\);\s*processed\+\+/);
+};
+assertEmptyGuard(routine);
+assert.throws(() => assertEmptyGuard(routine.replace("if (!mask)", "if (false)")));
+assert.throws(() => assertEmptyGuard(routine.replace("processed++;", "")));
+console.log(`${projections} exact-overlap projections and four negative controls passed.`);
