@@ -310,6 +310,20 @@ function wrapPreservingBreaks(ctx, text, maxWidth) {
   return lines.length ? lines : [""];
 }
 
+// Keep shared sizing behavior consistent when rendering, editing and saving presets.
+export function effectiveTextSize(region, preferredSize) {
+  if (!region.custom && region.style?.autoFit && Number.isFinite(preferredSize) && preferredSize > 0) {
+    return preferredSize;
+  }
+  return region.style?.size;
+}
+
+export function enableCustomTextStyle(region, preferredSize) {
+  if (region.custom) return;
+  region.style.size = effectiveTextSize(region, preferredSize);
+  region.custom = true;
+}
+
 export function fitText(ctx, text, boxW, boxH, style) {
   const safeW = Math.max(8, boxW - 4);
   const raw = applyTransform(text || "", style.textTransform);

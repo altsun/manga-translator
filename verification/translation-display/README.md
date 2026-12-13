@@ -34,3 +34,9 @@ comparison on synthetic dialogue in a browser is a separate acceptance step.
 Run `npm test` for the separate `node:test` unit lane: named examples for
 text sizing, word wrapping, geometry and exception cleanup. It requires no
 third-party packages and does not replace the bounded verifier above.
+
+- Shared-to-custom transition: 48 combinations of prior sizing mode, region
+  size and shared cap preserve the computed layout during a color-only edit.
+  The old flag-only transition is rejected. Inspector, opt-in and preset
+  application use the same promotion path; an explicit preset size can still
+  intentionally change the cap.

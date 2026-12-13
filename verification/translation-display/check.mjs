@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fitText, defaultStyle, makeRegion } from "../../src/regions.js";
+import { fitText, defaultStyle, enableCustomTextStyle, makeRegion } from "../../src/regions.js";
 import { computeLayout, renderPage } from "../../src/render.js";
 import { blendInpaintRegion } from "../../src/inpaint.js";
 
@@ -137,3 +137,24 @@ for (const [start, end] of [['on("#fldText"', 'on("#fldSource"'], ['const refres
 }
 assert.match(source, /<textarea id="fldText" aria-describedby="fldOverflow"/);
 console.log(`${warningStates} overflow-notice transitions, wiring checks, and one stale-notice mutant passed.`);
+
+let promotions = 0;
+for (const local of [7, 18, 86]) for (const shared of [12, 24, 36, undefined]) {
+  for (const autoFit of [false, true]) for (const custom of [false, true]) {
+    const r = makeRegion({ box: { x: 0, y: 0, w: 200, h: 100 }, text: "Hi", style: { ...defaultStyle(local), size: local, autoFit } });
+    r.custom = custom;
+    const expected = !custom && autoFit && shared !== undefined ? shared : local;
+    const before = computeLayout(r, shared);
+    enableCustomTextStyle(r, shared);
+    r.style.color = "#884422";
+    const after = computeLayout(r, shared);
+    assert.equal(r.style.size, expected);
+    assert.deepEqual(after, before);
+    assert.equal(r.custom, true);
+    promotions++;
+  }
+}
+const uncopied = { ...plain, custom: true, style: { ...plain.style, size: 86 } };
+assert.notEqual(computeLayout(uncopied, 24).size, computeLayout(plain, 24).size);
+assert.equal((source.match(/enableCustomTextStyle\(\w+, globalTextStyle\(\)\.size\)/g) || []).length, 3);
+console.log(`${promotions} custom-style transitions and one stale-cap mutant passed.`);

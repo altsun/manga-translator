@@ -1,4 +1,4 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds } from "./regions.js";
+import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize } from "./regions.js";
 
 let measureCtx = null;
 function getMeasureCtx() {
@@ -16,7 +16,8 @@ export function computeLayout(region, preferredSize) {
   const { w, h } = regionSize(region);
   const s = region.style || {};
   const text = `${s.prefix || ""}${region.text || ""}${s.suffix || ""}`;
-  const style = !region.custom && s.autoFit && Number.isFinite(preferredSize) ? { ...s, size: preferredSize } : s;
+  const size = effectiveTextSize(region, preferredSize);
+  const style = size === s.size ? s : { ...s, size };
   return fitText(ctx, text, w, h, style);
 }
 

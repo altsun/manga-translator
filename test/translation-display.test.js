@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRegions, defaultStyle, eraseShape, fitText } from "../src/regions.js";
+import { buildRegions, defaultStyle, enableCustomTextStyle, eraseShape, fitText } from "../src/regions.js";
 import { blendInpaintRegion } from "../src/inpaint.js";
 
 const metrics = () => ({
@@ -66,4 +66,21 @@ test("the protected inpaint blend restores canvas state even if a draw fails", (
   assert.throws(() => blendInpaintRegion(ctx, {}, { x: 0, y: 0 },
     { kind: "rect", x: 2, y: 2, w: 20, h: 20 }, true), /synthetic failure/);
   assert.deepEqual(operations, ["save", "path", "rect", "clip", "draw", "restore"]);
+});
+
+test("changing only color keeps a detected balloon's effective font cap", () => {
+  const region = { custom: false, style: defaultStyle(86) };
+  enableCustomTextStyle(region, 24);
+  region.style.color = "#884422";
+  assert.equal(region.custom, true);
+  assert.equal(region.style.size, 24);
+});
+
+test("enabling custom style does not override a fixed size or an existing custom cap", () => {
+  const fixed = { custom: false, style: { ...defaultStyle(32), autoFit: false } };
+  const alreadyCustom = { custom: true, style: defaultStyle(18) };
+  enableCustomTextStyle(fixed, 24);
+  enableCustomTextStyle(alreadyCustom, 24);
+  assert.equal(fixed.style.size, 32);
+  assert.equal(alreadyCustom.style.size, 18);
 });

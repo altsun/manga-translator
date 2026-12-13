@@ -21,6 +21,8 @@ import {
   eraseShape,
   fontFamilyName,
   defaultStyle,
+  effectiveTextSize,
+  enableCustomTextStyle,
   regionSize,
   regionCenter,
   regionAngleDeg,
@@ -492,7 +494,7 @@ function matchingPreset(r) {
   return (state.styles || []).find((p) => PRESET_KEYS.every((k) => (r.style[k] ?? "") === (p.style[k] ?? ""))) || null;
 }
 function applyPresetToRegion(r, preset) {
-  r.custom = true;
+  enableCustomTextStyle(r, globalTextStyle().size);
   for (const k of PRESET_KEYS) if (preset.style[k] !== undefined) r.style[k] = preset.style[k];
   renderFields();
   refresh();
@@ -504,7 +506,7 @@ function savePresetFromCurrent(r) {
   if (!name) return;
   if (!state.styles) state.styles = [];
       if (!state.palette) state.palette = [];
-  state.styles.push({ id: presetId(), name, style: pickPresetStyle(r.style) });
+  state.styles.push({ id: presetId(), name, style: pickPresetStyle({ ...r.style, size: effectiveTextSize(r, globalTextStyle().size) }) });
   renderFields();
   schedulePersist();
   setStatus(`Đã lưu kiểu “${name}”.`, false, true);
@@ -1829,7 +1831,7 @@ function renderFields() {
 
   function ensureCustom(reg) {
     if (reg.custom) return;
-    reg.custom = true;
+    enableCustomTextStyle(reg, globalTextStyle().size);
     const cb = els.fields.querySelector("#fldCustom");
     if (cb) cb.checked = true;
   }
@@ -1879,7 +1881,7 @@ function renderFields() {
     <div class="grid3">
       <div>
         <label>Cỡ chữ tối đa khi tự co</label>
-        <input type="number" id="fldSize" min="7" max="160" value="${r.style.size}" ${dis}/>
+        <input type="number" id="fldSize" min="7" max="160" value="${effectiveTextSize(r, globalTextStyle().size)}" ${dis}/>
       </div>
       <div>
         <label>Kiểu</label>
@@ -2069,7 +2071,7 @@ function renderFields() {
   });
   on("#fldCustom", "change", (e) => {
     if (e.target.checked) {
-      r.custom = true;
+      enableCustomTextStyle(r, globalTextStyle().size);
     } else {
       for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
       r.custom = false;
