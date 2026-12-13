@@ -188,9 +188,12 @@ function archiveObject(value) {
 function decodeArchiveRegion(region, pageLabel) {
   const fail = () => { throw new Error(`Vùng chữ của trang ${pageLabel} không hợp lệ.`); };
   if (!archiveObject(region) || ![region.x, region.y, region.w, region.h].every(Number.isFinite) ||
-      region.w <= 0 || region.h <= 0) fail();
+      region.w < 0 || region.h < 0) fail();
   const shape = region.shape ?? "rect";
   if (!["rect", "quad"].includes(shape) || (region.rot != null && !Number.isFinite(region.rot))) fail();
+  // A dragged polygon can collapse to a line or point. Keep its vertices
+  // (and text) as exported; unlike rectangles, its path uses the vertices.
+  if (shape === "rect" && (region.w === 0 || region.h === 0)) fail();
   if (shape === "quad" && (!Array.isArray(region.quad) || region.quad.length < 3 ||
       !region.quad.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)))) fail();
   if (region.bubble != null && (!archiveObject(region.bubble) ||

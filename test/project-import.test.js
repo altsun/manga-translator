@@ -50,3 +50,27 @@ test("legacy missing style is normalized, malformed render metadata is rejected"
       async () => {}), /vùng chữ/i);
   } finally { globalThis.JSZip = prior; }
 });
+
+test("flattened editor quads survive import with vertices and text unchanged", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const decode = async () => {};
+  const base = { id: "r", shape: "quad", x: 4, y: 8, text: "Keep this caption", source: "source" };
+  const shapes = [
+    { w: 20, h: 0, quad: [[4, 8], [24, 8], [24, 8], [4, 8]] },
+    { w: 0, h: 16, quad: [[4, 8], [4, 8], [4, 24], [4, 24]] },
+    { w: 0, h: 0, quad: [[4, 8], [4, 8], [4, 8], [4, 8]] },
+  ];
+  try {
+    globalThis.JSZip = { loadAsync: async (region) => archive(entries, region) };
+    for (const shape of shapes) {
+      const input = { ...base, ...shape };
+      const restored = (await importProject(input, decode)).pages[0].regions[0];
+      for (const name of ["w", "h", "quad", "text", "source"]) {
+        assert.deepEqual(restored[name], input[name]);
+      }
+    }
+    await assert.rejects(importProject({ ...base, ...shapes[0], shape: "rect" }, decode), /vùng chữ/i);
+    await assert.rejects(importProject({ ...base, ...shapes[0], h: -1 }, decode), /vùng chữ/i);
+  } finally { globalThis.JSZip = prior; }
+});

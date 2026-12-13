@@ -429,3 +429,29 @@ try {
         }
 } finally { globalThis.JSZip = savedZip; }
 console.log(`${metadataStates} render metadata admission states passed.`);
+
+let degenerateStates = 0;
+const previousArchive = globalThis.JSZip;
+try {
+  globalThis.JSZip = { loadAsync: async (region) => ({
+    file: (name) => name === "project.json" ? { async: async () => JSON.stringify({
+      pages: [{ id: "p", imageFile: "page.png", regions: [region] }],
+    }) } : { async: async () => new Blob(["valid"]) },
+  }) };
+  for (const shape of ["rect", "quad"]) for (const width of [-1, 0, 8])
+    for (const height of [-1, 0, 12]) for (const validVertices of [true, false]) {
+      const vertices = [[0, 0], [width, 0], [width, height], [0, height]];
+      const quad = validVertices ? vertices : [[0, 0], [width, 0]];
+      const candidate = { id: "r", x: 0, y: 0, w: width, h: height, shape, quad, text: "caption" };
+      const shouldImport = shape === "rect" ? width > 0 && height > 0 :
+        width >= 0 && height >= 0 && validVertices;
+      const attempt = importProject(candidate, async () => {});
+      if (shouldImport) {
+        const [actual] = (await attempt).pages[0].regions;
+        assert.deepEqual([actual.w, actual.h, actual.quad, actual.text],
+          [width, height, quad, "caption"]);
+      } else await assert.rejects(attempt);
+      degenerateStates++;
+    }
+} finally { globalThis.JSZip = previousArchive; }
+console.log(`${degenerateStates} zero-size geometry admission states passed.`);

@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 31 unit tests and the three existing
+the detection edge is excluded. The 32 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -119,3 +119,10 @@ The suite also passes with Promise.withResolvers deliberately unavailable;
 this is not an actual Node 20 execution.
 These checks do not exercise real browser input dispatch, browser image
 decoders, IndexedDB transactions or multiple tabs.
+
+A separate 36-case geometry matrix preserves finite vertices and original
+text for legacy quads that collapse to a line or point. Negative dimensions,
+malformed quad vertices and zero-size rectangles still reject. This checks
+the importer rather than native pointer events. The project-open regression
+also waits for the save callback to enter and holds it across an event-loop
+turn; removing the await from the production helper makes that test fail.

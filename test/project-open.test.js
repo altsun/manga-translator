@@ -30,19 +30,27 @@ test("failed archive preparation or save never publishes the candidate", async (
 test("old autosaves may run during preparation; only new timers survive publication", async () => {
   const gate = createProjectOpenGate();
   gate.begin();
-  let completeSave;
+  let completeSave, signalSaveStarted;
   const pending = new Promise((resolve) => { completeSave = resolve; });
+  const saveStarted = new Promise((resolve) => { signalSaveStarted = resolve; });
   let editor = "old";
   const result = prepareSavedProject("new", async (file) => {
     assert.equal(gate.defer("save"), false);
     return file;
-  }, () => pending, () => {
+  }, () => {
+    signalSaveStarted();
+    return pending;
+  }, () => {
     gate.seal();
     assert.equal(gate.defer("history"), true);
   }).then((next) => { gate.publish(); editor = next; });
-  await Promise.resolve();
-  assert.equal(editor, "old");
-  completeSave();
+  await saveStarted;
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(editor, "old");
+  } finally {
+    completeSave();
+  }
   await result;
   assert.equal(editor, "new");
   assert.equal(gate.defer("metadata"), true);
