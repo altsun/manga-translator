@@ -51,9 +51,11 @@ The static server (`scripts/serve.mjs`) sets **COOP/COEP** headers to enable mul
 - Some sites using advanced Cloudflare, signed/expiring URLs, or complex JS galleries may not be extractable.
 - Respect copyright: personal / study use only.
 
-## Deploy (e.g. Firebase Hosting)
+## Deploy this fork
 
-For this fork, follow the [manual Firebase Hosting setup](./docs/fork-hosting.md).
+See the [Cloudflare Pages setup](./docs/fork-hosting.md) for the manual release process.
+
+## Hosting headers
 
 Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 
