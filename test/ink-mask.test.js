@@ -123,3 +123,33 @@ test("an empty geometric mask counts as skipped without initializing LaMa", asyn
     assert.equal(result.skipped, 1);
   } finally { globalThis.document = orig; }
 });
+
+test("LaMa includes the connected gray fringe but not paper or nearby artwork", () => {
+  const { data, pixel } = fixture(20, 16);
+  pixel(8, 7, 40);
+  pixel(9, 7, 190);
+  pixel(10, 7, 218);
+  pixel(11, 7, 218); // More than two steps from selected ink.
+  pixel(8, 8, 190);
+  pixel(8, 9, 218); // Next to a rejected border-connected line.
+  for (let y = 10; y < 16; y++) pixel(9, y, 5);
+  pixel(5, 7, 218); // Separate background detail.
+  const preview = inkMaskRuns(data, 20, 16);
+  const lama = inkMaskRuns(data, 20, 16, { inpaintFringe: true });
+  assert.equal(selected(preview, 10, 7), false);
+  assert.equal(selected(lama, 10, 7), true);
+  for (const [x, y] of [[11, 7], [8, 9], [9, 10], [5, 7], [10, 8]]) {
+    assert.equal(selected(lama, x, y), false);
+  }
+  // The fringe cannot bootstrap a mask with no admitted dark foreground.
+  pixel(8, 7, 190);
+  assert.equal(inkMaskRuns(data, 20, 16, { inpaintFringe: true }), null);
+});
+
+test("LaMa retains the narrow mask if a light gray field would exceed the area budget", () => {
+  const { data, pixel } = fixture(20, 20, 215);
+  for (const y of [3, 6, 9, 12, 15]) for (const x of [3, 6, 9, 12, 15]) pixel(x, y, 40);
+  const core = inkMaskRuns(data, 20, 20);
+  assert.equal(core.reduce((sum, run) => sum + run[2], 0), 125);
+  assert.deepEqual(inkMaskRuns(data, 20, 20, { inpaintFringe: true }), core);
+});

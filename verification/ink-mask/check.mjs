@@ -572,3 +572,41 @@ assert.throws(() => checkColorWiring(mainSource.replace('<input type="color" id=
   '<input type="color" id="gColor" value="${g.color}"/>')));
 assert.throws(() => checkColorWiring(mainSource.replace("swatch.dataset.color = color", "swatch.dataset.color = rawColor")));
 console.log(`${colorStates} color admission states and two unsafe-wiring controls passed.`);
+
+// Independent, finite neighborhood oracle. Added pixels need an eligible
+// path of at most two edges, starting from admitted ink, not from the halo.
+const fringeCore = [8, 6];
+const fringePoints = [[9, 6], [10, 6], [11, 6], [8, 5], [9, 5], [7, 6]];
+const shades = [[255, 255, 255, 255], [210, 210, 210, 255],
+  [184, 209, 223, 255], [210, 210, 210, 224]];
+const cardinal = ([x, y], [u, v]) => Math.abs(x - u) + Math.abs(y - v) === 1;
+let fringeStates = 0;
+for (const withOutline of [false, true]) {
+  const outline = withOutline ? Array.from({ length: 5 }, (_, y) => [10, y]) : [];
+  for (let mask = 0; mask < shades.length ** fringePoints.length; mask++) {
+    const data = rgb([fringeCore, ...outline]);
+    const safeGray = fringePoints.filter(([x, y], i) => {
+      const category = (mask >> (2 * i)) & 3;
+      data.set(shades[category], 4 * (w * y + x));
+      return category === 1 && !outline.some(([u, v]) => Math.max(Math.abs(x - u), Math.abs(y - v)) <= 1);
+    });
+    const baseline = pixels(inkMaskRuns(data, w, h));
+    const expected = new Set(baseline);
+    for (const p of safeGray) {
+      if (cardinal(p, fringeCore) || safeGray.some(q => cardinal(q, fringeCore) && cardinal(p, q))) {
+        expected.add(key(...p));
+      }
+    }
+    assert.deepEqual(pixels(inkMaskRuns(data, w, h, { inpaintFringe: true })), expected);
+    fringeStates++;
+  }
+}
+const fringeWitness = rgb([fringeCore]);
+for (const p of [[9, 6], [10, 6], [11, 6]]) fringeWitness.set(shades[1], 4 * (w * p[1] + p[0]));
+const fringeActual = pixels(inkMaskRuns(fringeWitness, w, h, { inpaintFringe: true }));
+assert.throws(() => assert.deepEqual(pixels(inkMaskRuns(fringeWitness, w, h)), fringeActual));
+const unboundedFringe = new Set(fringeActual).add(key(11, 6));
+assert.throws(() => assert.deepEqual(unboundedFringe, fringeActual));
+assert.match(routine, /inkMaskRuns\(pixels, cropBox\.w, cropBox\.h, \{ inpaintFringe: true \}\)/);
+assert.match(routine, /projectInkRuns\(shape\.runs,/);
+console.log(`${fringeStates} fringe cases plus old-halo and unbounded-growth negative controls passed.`);

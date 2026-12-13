@@ -177,7 +177,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         continue;
       }
       const pixels = octx.getImageData(cropBox.x, cropBox.y, cropBox.w, cropBox.h).data;
-      const runs = inkMaskRuns(pixels, cropBox.w, cropBox.h);
+      const runs = inkMaskRuns(pixels, cropBox.w, cropBox.h, { inpaintFringe: true });
       if (!runs) {
         skipped++;
         continue;
