@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectedInkFill, detectedInkSvgPath, usesDetectedInk } from "../src/detected-fill.js";
+import { detectedInkFill, usesDetectedInk } from "../src/detected-fill.js";
 
 const region = { cls: "text_bubble", shape: "rect", x: 10, y: 12, w: 16, h: 12,
   text: "Translated", style: { eraseMode: "text", fill: true } };
@@ -27,7 +27,6 @@ test("translated letter has a one-pixel halo, not an erased frame", () => {
     return page();
   });
   assert.deepEqual(result.runs, [[8, 4, 1], [7, 5, 3], [8, 6, 1]]);
-  assert.equal(detectedInkSvgPath(result), "M18 16h1v1h-1zM17 17h3v1h-3zM18 18h1v1h-1z");
 });
 
 test("ambiguous or unreadable pixels never fall back to a broad shape", () => {

@@ -23,7 +23,3 @@ export function detectedInkFill(r, width, height, readPixels) {
   }
   return null;
 }
-
-export function detectedInkSvgPath({ x, y, runs }) {
-  return runs.map(([dx, dy, w]) => `M${x + dx} ${y + dy}h${w}v1h-${w}z`).join("");
-}

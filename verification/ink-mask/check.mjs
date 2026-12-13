@@ -165,10 +165,72 @@ const mainSource = readFileSync(new URL("../../src/main.js", import.meta.url), "
 function checkFillWiring(render, main) {
   assert.match(render, /usesDetectedInk\(r\)\s*\? detectedInkFill\([\s\S]+?: eraseShape\(r\)/);
   assert.match(render, /s\.kind === "runs" \? 0 : r\.style\.feather/);
-  assert.match(main, /r\.shape === "quad" \|\| usesDetectedInk\(r\)\) continue/);
-  assert.match(main, /showResultOnOrig && !usesDetectedInk\(r\) && r\.style\.fill/);
+  assert.match(render, /export function paintOverlayFills[\s\S]+?drawMasks\(ctx, regions,/);
+  assert.match(render, /if \(!skipErase\) drawMasks\(ctx, regions,/);
+  assert.match(main, /paintOverlayFills\(canvas, img, page\.regions\)/);
+  assert.doesNotMatch(main, /eraseShape\(r\)/);
 }
 checkFillWiring(renderSource, mainSource);
 assert.throws(() => checkFillWiring(renderSource.replace("? detectedInkFill", "? eraseShape"), mainSource));
-assert.throws(() => checkFillWiring(renderSource, mainSource.replace('r.shape === "quad" || usesDetectedInk(r)', 'r.shape === "quad"')));
+assert.throws(() => checkFillWiring(renderSource, mainSource.replace("canvas, img, page.regions", "canvas, img, []")));
 console.log(`${fillStates} fallback policy states and two broad-fill wiring mutations passed.`);
+
+const { paintOverlayFills, renderPage } = await import("../../src/render.js");
+const { defaultStyle } = await import("../../src/regions.js");
+const sourcePage = { width: w, height: h };
+const sourceInk = rgb([[8, 4]]);
+const style = { ...defaultStyle(), autoFit: false, outline: false, feather: 0 };
+const layers = [
+  { cls: "text_bubble", shape: "rect", x: 0, y: 0, w, h, text: "ink",
+    style: { ...style, fillColor: "#fff" } },
+  { cls: "manual", shape: "rect", x: 7, y: 3, w: 3, h: 3,
+    style: { ...style, fillColor: "#f00" } },
+  { cls: "manual", shape: "quad", x: 6, y: 3, w: 5, h: 4,
+    quad: [[6, 3], [11, 3], [11, 7], [6, 7]], style: { ...style, fillColor: "#00f" } },
+];
+function permutations(xs) {
+  return xs.length === 0 ? [[]] : xs.flatMap((x, i) =>
+    permutations(xs.filter((_, j) => i !== j)).map(rest => [x, ...rest]));
+}
+function fakeCanvas() {
+  const canvas = { width: w, height: h, colorAtOverlap: null };
+  const ctx = {
+    canvas,
+    save() {}, restore() {}, drawImage() {}, translate() {}, rotate() {},
+    fillText() {}, measureText(text) { return { width: text.length }; },
+    getImageData() { return { data: sourceInk }; },
+    clearRect() { canvas.colorAtOverlap = null; },
+    beginPath() { this.covers = false; }, moveTo() {}, lineTo() {}, closePath() { this.covers = true; },
+    rect(x, y, width, height) { this.covers ||= coversPoint(x, y, width, height); },
+    fill() { if (this.covers) canvas.colorAtOverlap = this.fillStyle; },
+    fillRect(x, y, width, height) {
+      if (coversPoint(x, y, width, height)) canvas.colorAtOverlap = this.fillStyle;
+    },
+  };
+  canvas.getContext = () => ctx;
+  return canvas;
+}
+function coversPoint(x, y, width, height) {
+  return x <= 8 && y <= 4 && x + width > 8 && y + height > 4;
+}
+const originalDocument = globalThis.document;
+globalThis.document = { createElement: fakeCanvas };
+try {
+  const orders = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(mask =>
+    permutations(layers.filter((_, i) => mask & (1 << i))));
+  let detectedLastFailures = 0;
+  for (const order of orders) {
+    const overlay = fakeCanvas();
+    paintOverlayFills(overlay, sourcePage, order);
+    const compare = renderPage(sourcePage, order);
+    const correct = order.at(-1)?.style.fillColor ?? null;
+    assert.equal(overlay.colorAtOverlap, correct);
+    assert.equal(compare.colorAtOverlap, correct);
+    const oldOrder = [...order.filter(r => !usesDetectedInk(r)), ...order.filter(usesDetectedInk)];
+    if ((oldOrder.at(-1)?.style.fillColor ?? null) !== correct) detectedLastFailures++;
+  }
+  assert.equal(detectedLastFailures, 6);
+  console.log(`${orders.length} overlapping layer orders passed; the old detected-on-top ordering failed ${detectedLastFailures}.`);
+} finally {
+  globalThis.document = originalDocument;
+}

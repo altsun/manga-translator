@@ -4,7 +4,7 @@
 <output id="result">pending</output>
 <script type="module">
 import { defaultStyle } from "../../src/regions.js";
-import { renderPage, exportPageBlob } from "../../src/render.js";
+import { paintOverlayFills, renderPage, exportPageBlob } from "../../src/render.js";
 
 const result = document.querySelector("#result");
 const src = document.createElement("canvas");
@@ -36,6 +36,16 @@ try {
   const bytes = (c) => c.getContext("2d").getImageData(0, 0, 32, 24).data;
   const png = bytes(exported);
   assert(bytes(translated).every((p, i) => p === png[i]), "PNG differs from preview");
+  const manual = { ...region, cls: "manual", text: "", x: 11, y: 8, w: 4, h: 4,
+    style: { ...region.style, fillColor: "#118833", feather: 0 } };
+  const overlay = document.createElement("canvas");
+  overlay.width = src.width;
+  overlay.height = src.height;
+  for (const [order, expected] of [[[region, manual], 17], [[manual, region], 255]]) {
+    paintOverlayFills(overlay, src, order);
+    assert(red(overlay, 12, 9) === expected, "overlay did not respect fill order");
+    assert(red(renderPage(src, order), 12, 9) === expected, "compare did not respect fill order");
+  }
   result.textContent = "PASS";
 } catch (err) { result.textContent = "FAIL: " + err.message; }
 </script>

@@ -18,7 +18,6 @@ import {
   buildRegions,
   makeRegion,
   FONT_FAMILIES,
-  eraseShape,
   fontFamilyName,
   defaultStyle,
   effectiveTextSize,
@@ -29,8 +28,7 @@ import {
   regionBounds,
   rectCorners,
 } from "./regions.js";
-import { detectedInkFill, detectedInkSvgPath, usesDetectedInk } from "./detected-fill.js";
-import { renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
   createState,
@@ -1099,33 +1097,24 @@ function regionClass(r) {
 
 const SVGNS = "http://www.w3.org/2000/svg";
 
-function rectFillDiv(r) {
-  if (usesDetectedInk(r)) return null;
-  const sh = eraseShape(r);
-  if (!sh || sh.kind !== "rect") return null;
-  const el = document.createElement("div");
-  el.className = "box filled";
-  el.dataset.fill = r.id;
-  el.style.background = r.style.fillColor;
-  el.style.border = "none";
-  el.style.cursor = "default";
-  return el;
-}
-function positionFill(el, r, s) {
-  const sh = eraseShape(r);
-  if (!sh) {
-    el.style.display = "none";
-    return;
-  }
-  if (sh.kind === "poly" || sh.rot) {
-    el.style.display = "none";
-    return;
-  }
-  el.style.display = "";
-  el.style.left = `${sh.x * s}px`;
-  el.style.top = `${sh.y * s}px`;
-  el.style.width = `${sh.w * s}px`;
-  el.style.height = `${sh.h * s}px`;
+let fillOverlayFrame = null;
+
+function scheduleOverlayFills() {
+  if (fillOverlayFrame !== null) return;
+  fillOverlayFrame = requestAnimationFrame(async () => {
+    fillOverlayFrame = null;
+    const page = activePage();
+    const canvas = els.overlay.querySelector("canvas[data-region-fills]");
+    if (!page || !canvas || state.display.compare) return;
+    try {
+      const { img } = await getPageImage(page);
+      if (canvas.isConnected && activePage() === page && !state.display.compare) {
+        paintOverlayFills(canvas, img, page.regions);
+      }
+    } catch {
+      // Keep the original visible if the image is no longer available.
+    }
+  });
 }
 
 function makePreview(r, w, h, c, ang, s) {
@@ -1174,33 +1163,13 @@ function renderOverlay() {
   const frag = document.createDocumentFragment();
   const showResultOnOrig = !state.display.compare;
 
-  // 1) vùng tô nền cho hình chữ nhật (kể cả xoay) — dùng DOM để kéo mượt
   if (showResultOnOrig) {
-    for (const r of page.regions) {
-      if (r.shape === "quad" || usesDetectedInk(r)) continue;
-      const sh = eraseShape(r);
-      if (!sh || sh.kind !== "rect") continue;
-      const fill = document.createElement("div");
-      fill.className = "box filled";
-      fill.dataset.fill = r.id;
-      fill.style.background = r.style.fillColor;
-      fill.style.border = "none";
-      fill.style.cursor = "default";
-      if (sh.rot) {
-        fill.style.left = `${(sh.cx - sh.w / 2) * s}px`;
-        fill.style.top = `${(sh.cy - sh.h / 2) * s}px`;
-        fill.style.width = `${sh.w * s}px`;
-        fill.style.height = `${sh.h * s}px`;
-        fill.style.transform = `rotate(${sh.rot}deg)`;
-        fill.style.transformOrigin = "center";
-      } else {
-        fill.style.left = `${sh.x * s}px`;
-        fill.style.top = `${sh.y * s}px`;
-        fill.style.width = `${sh.w * s}px`;
-        fill.style.height = `${sh.h * s}px`;
-      }
-      frag.appendChild(fill);
-    }
+    const canvas = document.createElement("canvas");
+    canvas.dataset.regionFills = "";
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.cssText = `position:absolute;inset:0;pointer-events:none;width:${W * s}px;height:${H * s}px`;
+    frag.appendChild(canvas);
   }
 
   // 2) layer SVG cho hình tứ giác (fill + viền + tay cầm)
@@ -1213,43 +1182,9 @@ function renderOverlay() {
   svg.style.top = "0";
   svg.style.pointerEvents = "none";
 
-  if (showResultOnOrig &&
-      page.regions.some((r) => usesDetectedInk(r) && r.text?.trim())) {
-    const layer = document.createElementNS(SVGNS, "g");
-    svg.appendChild(layer);
-    getPageImage(page).then(({ img }) => {
-      if (!layer.isConnected || activePage() !== page || state.display.compare) return;
-      let pixels = null;
-      const read = (x, y, w, h) => {
-        if (!pixels) {
-          const scratch = document.createElement("canvas");
-          scratch.width = W;
-          scratch.height = H;
-          pixels = scratch.getContext("2d");
-          pixels.drawImage(img, 0, 0);
-        }
-        return pixels.getImageData(x, y, w, h).data;
-      };
-      for (const r of page.regions) {
-        const shape = detectedInkFill(r, W, H, read);
-        if (!shape) continue;
-        const path = document.createElementNS(SVGNS, "path");
-        path.setAttribute("d", detectedInkSvgPath(shape));
-        path.setAttribute("fill", r.style.fillColor || "#fff");
-        layer.appendChild(path);
-      }
-    }).catch(() => { /* Keep the source image when pixels are unavailable. */ });
-  }
-
   for (const r of page.regions) {
     if (r.shape !== "quad" || !r.quad) continue;
     const selected = r.id === selectedId;
-    if (showResultOnOrig && !usesDetectedInk(r) && r.style.fill && r.style.eraseMode !== "none" && !r.style.keep) {
-      const f = document.createElementNS(SVGNS, "polygon");
-      f.setAttribute("points", r.quad.map((p) => `${p[0]},${p[1]}`).join(" "));
-      f.setAttribute("fill", r.style.fillColor || "#fff");
-      svg.appendChild(f);
-    }
     const poly = document.createElementNS(SVGNS, "polygon");
     poly.setAttribute(
       "class",
@@ -1334,6 +1269,7 @@ function renderOverlay() {
 
   els.overlay.innerHTML = "";
   els.overlay.appendChild(frag);
+  if (showResultOnOrig) scheduleOverlayFills();
 }
 
 function fitPreview(r) {
@@ -1539,7 +1475,6 @@ els.overlay.addEventListener("pointerdown", (e) => {
     start: toImageCoords(e),
     orig: { x: region.x, y: region.y, w: region.w, h: region.h, rot: region.rot || 0 },
     boxEl: liveBox,
-    fillEl: els.overlay.querySelector(`[data-fill="${region.id}"]`),
     moved: false,
   };
   e.preventDefault();
@@ -1663,7 +1598,7 @@ window.addEventListener("pointermove", (e) => {
     r.y = Math.round(ncy - nh / 2);
   }
   positionBox(drag.boxEl, r, s);
-  if (drag.fillEl) positionFill(drag.fillEl, r, s);
+  scheduleOverlayFills();
   e.preventDefault();
 });
 

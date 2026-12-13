@@ -48,8 +48,8 @@ or the output quality of the real ONNX model. The manual brush path is unchanged
 Detected text-mode regions do not paint at all until they have nonblank
 translated text. Once translated, a supported rectangular region may paint
 only its selected native-resolution runs, without blur or rectangle fallback.
-Compare/PNG/ZIP render from the canvas policy; single-pane editing draws the
-same runs as SVG on the original. Existing LaMa clean rasters and explicit
+Compare/PNG/ZIP render from the canvas policy; single-pane editing paints the same runs on a transparent canvas
+above the original, using the same ordered painter. Existing LaMa clean rasters and explicit
 manual/bubble fills are unchanged. An ambiguous dark, rotated or unreadable
 region keeps the source pixels; translated text can overlap the original in
 that case, so use the manual eraser for those regions.
@@ -65,3 +65,13 @@ from the local server (`npm run serve`) and expect PASS. This fixture compares
 actual preview pixels and decoded PNG pixels for synthetic art. The local
 Chromium launcher had no browser binary, so the browser fixture, single-pane
 visual appearance and the real manga/model are not verified by these runs.
+
+### Layer priority
+
+The same fill painter runs for the single-pane overlay and compare/export.
+The bounded order check executes both entry points against a synthetic
+recording canvas at an overlap. It explores all 16 ordered subsets of a
+detected ink region, a manual rectangle and a quadrilateral. The last
+covering region must win. The old order (detected fills always on top)
+fails six cases. This check does not model compositor antialiasing, pointer
+timing, or real browser pixels.

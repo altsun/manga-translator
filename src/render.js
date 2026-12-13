@@ -23,11 +23,10 @@ export function computeLayout(region, preferredSize) {
   return fitText(ctx, text, w, h, style);
 }
 
-function drawMasks(ctx, regions) {
+function drawMasks(ctx, regions, readPixels) {
   // Inspect the original pixels before painting any region, including overlapping fills.
   const shapes = regions.map((r) => usesDetectedInk(r)
-    ? detectedInkFill(r, ctx.canvas.width, ctx.canvas.height,
-        (x, y, w, h) => ctx.getImageData(x, y, w, h).data)
+    ? detectedInkFill(r, ctx.canvas.width, ctx.canvas.height, readPixels)
     : eraseShape(r));
   for (const [i, r] of regions.entries()) {
     const s = shapes[i];
@@ -49,6 +48,21 @@ function drawMasks(ctx, regions) {
     }
     if (feather > 0) ctx.filter = "none";
   }
+}
+
+
+export function paintOverlayFills(canvas, image, regions) {
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  let sample;
+  drawMasks(ctx, regions, (x, y, w, h) => {
+    sample ??= document.createElement("canvas");
+    sample.width = w;
+    sample.height = h;
+    const reader = sample.getContext("2d");
+    reader.drawImage(image, x, y, w, h, 0, 0, w, h);
+    return reader.getImageData(0, 0, w, h).data;
+  });
 }
 
 function drawRegionText(ctx, region, layout) {
@@ -125,7 +139,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
     }
   }
 
-  if (!skipErase) drawMasks(ctx, regions);
+  if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
   const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
   for (const { r, layout } of layouts) drawRegionText(ctx, r, layout);
   return canvas;
