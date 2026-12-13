@@ -42,3 +42,185 @@ accounting. A synthetic canvas test exercises the empty-mask path through
 receive a whole coarse cell for a single thin stroke; that does not widen the
 native-resolution composite clip. This does not establish browser rendering
 or the output quality of the real ONNX model. The manual brush path is unchanged.
+
+## Non-AI preview and export
+
+Detected text-mode regions do not paint at all until they have nonblank
+translated text. Once translated, a supported rectangular region may paint
+only its selected native-resolution runs, without blur or rectangle fallback.
+Compare/PNG/ZIP render to canvas; single-pane editing renders the same
+ordered fill descriptors as SVG above the original. No full-page overlay
+canvas is allocated. Only bounded per-region samples use a canvas, so a
+sample failure can omit detected ink without hiding manual/bubble fills.
+Existing LaMa clean rasters are unchanged. An ambiguous dark, rotated or unreadable
+region keeps the source pixels; translated text can overlap the original in
+that case, so use the manual eraser for those regions.
+
+The Node checker above passed 432 classification/style/content/background
+states and two routing mutations. An independent pixel set defines the
+expected one-pixel halo on the synthetic light page, and the frame touching
+the detection edge is excluded. The 37 unit tests and the three existing
+verifiers passed, and the actual static staging command succeeded.
+
+For browser-level checks, open `verification/ink-mask/fallback-browser.html`
+from the local server (`npm run serve`) and expect PASS. This fixture compares
+actual preview pixels and decoded PNG pixels for synthetic art. The local
+Chromium launcher had no browser binary, so the browser fixture, single-pane
+visual appearance and the real manga/model are not verified by these runs.
+
+### Layer priority
+
+The same descriptor list drives the single-pane SVG and compare/export.
+The bounded order check executes both entry points against a synthetic
+SVG sink and recording canvas at an overlap. It explores all 16 ordered subsets of a
+detected ink region, a manual rectangle and a quadrilateral. The last
+covering region must win. The old order (detected fills always on top)
+fails six cases. This check does not model compositor antialiasing, pointer
+timing, or real browser pixels.
+
+
+### Image request identity
+
+A render ticket changes on each request, even when reloading the same page.
+A stale load cannot commit; the SVG sampler is enabled only when the
+committed image belongs to the active page/blob and the completed DOM image
+reports the same source. The bounded checker explores all 720 orderings of
+three request/completion pairs, with 25,920 observations over image identity
+and load state. The overlap model also simulates loss of the crop canvas:
+only the detected fill is omitted, and the explicit rectangle and
+quadrilateral remain ordered. These checks do not simulate browser resource
+limits, image decoding, painting or event dispatch.
+
+### Undo/Redo and archive admission
+
+History may replace the active page object without changing its blob. The
+gate rebinds only if the visible image still matches the prior ticket and
+the replacement has the same page ID and blob; otherwise it requests a fresh
+render. The unit test rejects changed IDs, changed blobs, mismatched sources
+and an old ticket after a successful rebind.
+
+Before archive open can replace editor state, all declared original/clean
+images must exist and decode and the detached project must save successfully.
+The new editor and its undo root are published synchronously after the
+IndexedDB transaction completes. The old UI is inert while opening, but its
+autosaves still run during detached preparation. Before the replacement
+write, the old workspace is checkpointed and timers pause. Publication
+discards only old deferrals; saves requested after publication are replayed. If the browser fails to render after the durable commit, the UI
+reports a display error for the saved project rather than a failed import.
+
+The model runs the actual importer with archive and decoder doubles through
+162 inputs. Another bounded model covers 10,080 timings of editor and timer events around
+successful or failed handoff, with an explicit old/new-save negative control.
+A 72-case metadata matrix rejects malformed geometry, text and style while
+defaulting valid legacy styles before save. Source checks enforce checkpoint,
+save and publication order and input lock. Negative controls remove decoding,
+awaiting the save, the input lock, and retention of post-publication saves.
+The suite also passes with Promise.withResolvers deliberately unavailable;
+this is not an actual Node 20 execution.
+These checks do not exercise real browser input dispatch, browser image
+decoders, IndexedDB transactions or multiple tabs.
+
+A separate 36-case geometry matrix preserves finite vertices and original
+text for legacy quads that collapse to a line or point. Negative dimensions,
+malformed quad vertices still reject. Legacy zero-size rectangles are repaired
+to a one-pixel minimum on the collapsed axis, without moving their origin or
+altering text. The same repair runs when turning off quad mode. This checks
+the importer and conversion wiring rather than native pointer events. The project-open regression
+also waits for the save callback to enter and holds it across an event-loop
+turn; removing the await from the production helper makes that test fail.
+
+The toolbar model checks 16 stored values against the five actual options
+in the HTML. Legacy or malformed values fall back to center before save and
+again at class application (including old IndexedDB data). The raw whitespace
+token is a negative control. The unit fixture opens archives with invalid
+toolbar values and verifies their pages remain available. No real browser
+DOM activation or IndexedDB write was exercised.
+
+
+Page dimensions come from each original image decoder, never from the archive
+metadata or the clean raster. Sixty bounded combinations exercise the real
+importer with a decoder double. The activation wiring rejects the negative
+control that does not await page-list rendering before success. Browser
+decoding and DOM/IndexedDB interactions still require real-browser acceptance.
+The old-workspace checkpoint is intentionally fail-closed on quota errors;
+the save-boundary test rejects a replacement if that checkpoint fails, and the
+UI now directs the user to export and reduce the current project before retrying.
+
+Archive validation remains sequential and now reports progress, limits each
+image decode to 20 seconds and all original/clean decoding to three minutes.
+The budget is mindful of older archives: it does not impose a page-count limit
+or silently drop undecodable clean layers. The browser timer can be delayed
+by a blocked event loop, and these are not ZIP expansion or memory limits.
+A 216-case timing matrix checks per-image/aggregate boundaries and no further
+decode after exhaustion. The IndexedDB double reproduces a quota request event
+before the transaction error is populated and verifies rejection only after
+abort. A source negative control demonstrates why an already-started page
+selection may persist during detached archive preparation but must not write
+after the editor has switched models. These checks do not run on a live
+browser, IndexedDB, or a real archive.
+
+Archive text, fill and outline colors are canonical opaque RGB hex values;
+invalid entries use style defaults and invalid palette entries are omitted.
+For restored older projects, color inputs receive values through DOM properties,
+and swatches use dataset/CSS properties, not interpolated HTML. The bounded
+checker covers 54 color/fallback combinations, checks those sink bindings and
+rejects two weakened wiring cases. Import fixtures preserve captions and valid
+palette colors without relying on a live browser or a script execution test.
+
+### Archive Open completion in Compare mode
+
+Run `node --test test/project-open-display.test.js` (also included in `npm test`).
+The finite model executes the production Open, page activation, and comparison
+functions with scripted browser/storage boundaries. It enumerates 80 cases:
+10 outcomes × comparison enabled/disabled × clean/original layer × competing
+background refresh present/absent. Success in Compare mode requires the initial
+draw to complete while Open still holds the editor inert. A post-commit display
+failure reports a saved project that could not be displayed, without reverting
+storage; a pre-commit failure keeps the prior workspace. Stale image work cannot
+paint. A negative control that removes the compare await is rejected.
+
+Result: all 80 cases and the negative control passed. The model does not certify
+native canvas allocation, browser-only silent drawing failures, GPU behavior,
+IndexedDB quota, or resource limits.
+
+### Shared workspace revisions and disposable page controls
+
+Run `node --test test/project-persist.test.js test/project-open-display.test.js`
+(included in `npm test`). The two-tab storage fixture runs the production
+restore and write handlers against a serialized, rollback-capable transaction
+model. Its 24 schedules vary the other tab's write before, between, or after
+the Open checkpoint/replacement, candidate quota failure, competitor reload,
+and unversioned vs. versioned initial storage. A stale writer cannot change
+either pages or metadata; an abort preserves the last committed matching pair.
+A negative control disables the revision check and is rejected. Separate
+controls cover same-tab queued writes and request-level quota errors.
+
+The 80-case display model also checks which project's page buttons remain on
+unlock, even when rendering fails and old and new pages share the same ID.
+The wiring verifier rejects skipping the awaited rebuild. On commit, old
+controls are cleared before attempting to rebuild or display the new project.
+All cases and controls passed.
+
+Limits: synthetic scheduling, not real multi-tab IndexedDB or canvas acceptance.
+Both tabs must run the revision-aware editor for this guarantee. Existing
+unversioned data is read without a migration and gains a revision on first
+save. The model does not cover old code that still writes without revisions,
+external origin-data deletion, crash durability, or hand-merging unsaved edits.
+
+### Project image, controls, and pending TM ownership
+
+Run `node --test test/project-image-ownership.test.js test/project-open-display.test.js test/project-persist.test.js`.
+The model executes real cache, thumbnail queue, TM and Open functions with deterministic
+browser boundaries. It checks 12 queue schedules (three completion orders
+permuted, with identical or different replacement blobs), 8 original/clean cache
+interleavings, six timer/checkpoint/publication orders, and the 80 Open display
+cases above. Old queue entries may neither populate replacement caches nor autosave;
+old region/inspector controls must be removed before the replacement can unlock;
+a pending translation-memory update must be settled into the outgoing model before
+its checkpoint and must never reach a replacement. Revision writes are tested
+without a secure-context-only random UUID API. Removing queue and completion
+guards, inspector invalidation, or checkpoint settlement fails the corresponding
+check. All model cases and controls passed.
+
+Limits: simulated image/DOM/IndexedDB boundaries, no real-browser acceptance, no
+random-collision proof, and no validation of pixels or image decoder internals.

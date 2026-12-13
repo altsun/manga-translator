@@ -8,6 +8,9 @@ import {
   containsPoint,
   center,
   nextFrame,
+  TOOLS_POSITIONS,
+  normalizeToolsPosition,
+  normalizeHexColor,
 } from "./util.js";
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
 import { recognize, ocrCanvas } from "./ocr.js";
@@ -18,7 +21,6 @@ import {
   buildRegions,
   makeRegion,
   FONT_FAMILIES,
-  eraseShape,
   fontFamilyName,
   defaultStyle,
   effectiveTextSize,
@@ -28,8 +30,11 @@ import {
   regionAngleDeg,
   regionBounds,
   rectCorners,
+  rectangleDimensions,
 } from "./regions.js";
-import { renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
+import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
+import { createImageDisplayGate } from "./image-display.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
   createState,
@@ -181,37 +186,42 @@ let busy = false;
 let bootDone;
 const bootReady = new Promise((r) => (bootDone = r));
 
+function cachedImage(cache, pageId, blob) {
+  const entry = cache.get(pageId);
+  if (entry && entry.blob === blob) return entry.promise;
+  if (entry) dropCachedImage(cache, pageId);
+  const url = URL.createObjectURL(blob);
+  const pending = { blob, url };
+  pending.promise = loadImage(url).then((img) => ({ img, url }), (err) => {
+    if (cache.get(pageId) === pending) dropCachedImage(cache, pageId);
+    throw err;
+  });
+  cache.set(pageId, pending);
+  return pending.promise;
+}
+
+function dropCachedImage(cache, pageId) {
+  const entry = cache.get(pageId);
+  if (!entry) return;
+  cache.delete(pageId);
+  const release = () => URL.revokeObjectURL(entry.url);
+  void entry.promise.then(release, release);
+}
+
 const imageCache = new Map();
 function getPageImage(page) {
-  if (imageCache.has(page.id)) return imageCache.get(page.id);
-  const url = URL.createObjectURL(page.imageBlob);
-  const promise = loadImage(url).then((img) => ({ img, url }));
-  imageCache.set(page.id, promise);
-  return promise;
+  return cachedImage(imageCache, page.id, page.imageBlob);
 }
 function dropPageImage(pageId) {
-  const entry = imageCache.get(pageId);
-  if (entry) {
-    entry.then(({ url }) => URL.revokeObjectURL(url)).catch(() => {});
-    imageCache.delete(pageId);
-  }
+  dropCachedImage(imageCache, pageId);
 }
 
 const cleanCache = new Map();
 function getCleanImage(page) {
-  if (!page.cleanBlob) return null;
-  if (cleanCache.has(page.id)) return cleanCache.get(page.id);
-  const url = URL.createObjectURL(page.cleanBlob);
-  const promise = loadImage(url).then((img) => ({ img, url }));
-  cleanCache.set(page.id, promise);
-  return promise;
+  return page.cleanBlob ? cachedImage(cleanCache, page.id, page.cleanBlob) : null;
 }
 function dropCleanImage(pageId) {
-  const entry = cleanCache.get(pageId);
-  if (entry) {
-    entry.then(({ url }) => URL.revokeObjectURL(url)).catch(() => {});
-    cleanCache.delete(pageId);
-  }
+  dropCachedImage(cleanCache, pageId);
 }
 async function workingImage(page) {
   if (page.cleanBlob) {
@@ -565,9 +575,9 @@ function renderGlobalFields() {
       <button id="gFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
     </div>
     <div class="grid3">
-      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${g.size}"/></div>
+      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${escapeHtml(g.size)}"/></div>
       <div><label>Kiểu</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>Thường</option><option value="700" ${g.weight === "700" ? "selected" : ""}>Đậm</option></select></div>
-      <div><label>Màu</label><input type="color" id="gColor" value="${g.color}"/></div>
+      <div><label>Màu</label><input type="color" id="gColor"/></div>
     </div>
     <div class="row">
       <div><label>Dạng chữ</label><select id="gTransform">
@@ -596,6 +606,7 @@ function renderGlobalFields() {
       <div><label title="Thêm ký tự SAU bản dịch">Ký tự sau</label><input type="text" id="gSuffix" maxlength="12" value="${escapeHtml(g.suffix || "")}" placeholder="—"/></div>
     </div>`;
 
+  els.globalFields.querySelector("#gColor").value = normalizeHexColor(g.color);
   const on = (id, ev, fn) => els.globalFields.querySelector(id)?.addEventListener(ev, fn);
   on("#gFamily", "change", (e) => updateGlobalStyle("family", e.target.value));
   on("#gFontCustom", "change", (e) => {
@@ -659,8 +670,8 @@ function applyEnginePref() {
 function applyToolsPos() {
   const bar = document.getElementById("centerBar");
   if (!bar) return;
-  ["center", "top", "bottom", "left", "right"].forEach((p) => bar.classList.remove("pos-" + p));
-  const pos = state.settings.toolsPos || "center";
+  TOOLS_POSITIONS.forEach((p) => bar.classList.remove("pos-" + p));
+  const pos = normalizeToolsPosition(state.settings.toolsPos);
   bar.classList.add("pos-" + pos);
   if (els.toolsPos) els.toolsPos.value = pos;
 }
@@ -686,6 +697,7 @@ function nudgeStart() {
 }
 
 let projectDirty = false;
+const projectOpen = createProjectOpenGate();
 
 /* ---------------- Undo / Redo ---------------- */
 let history = [];
@@ -723,6 +735,7 @@ function resetHistory() {
   updateUndoUI();
 }
 function commitHistory() {
+  if (projectOpen.defer("history")) return;
   if (hIndex < 0) return resetHistory();
   history = history.slice(0, hIndex + 1);
   history.push(cloneModel(state));
@@ -743,12 +756,12 @@ function renderAll() {
   if (state.display.compare) renderResult();
 }
 function applySnapshot(snap) {
-  const ids = new Set(snap.pages.map((p) => p.id));
+  const previousActive = activePage();
+  const nextPages = new Map(snap.pages.map((p) => [p.id, p]));
   for (const p of state.pages) {
-    if (!ids.has(p.id)) {
-      dropPageImage(p.id);
-      dropCleanImage(p.id);
-    }
+    const next = nextPages.get(p.id);
+    if (!next || next.imageBlob !== p.imageBlob) dropPageImage(p.id);
+    if (!next || next.cleanBlob !== p.cleanBlob) dropCleanImage(p.id);
   }
   const oldThumbs = new Map(state.pages.map((p) => [p.id, p.thumb]));
   state.name = snap.name;
@@ -763,9 +776,12 @@ function applySnapshot(snap) {
   if (!state.pages.some((p) => p.id === selectedId)) selectedId = null;
   initTransUI();
   initGeminiLimitsUI();
+  if (!imageDisplay.rebind(previousActive, activePage(), els.pageImg)) {
+    void renderActive();
+  }
   renderAll();
-  for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${p.id}"] img`));
-  persist(state).catch(() => {});
+  for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(p.id)}"] img`));
+  persist(state).catch(reportAutosaveError);
 }
 function undo() {
   if (hIndex > 0) {
@@ -788,14 +804,22 @@ function updateUndoUI() {
   if (r) r.disabled = hIndex >= history.length - 1;
 }
 
+function reportAutosaveError(err) {
+  if (err?.name === "ProjectRevisionConflict") setStatus(err.message);
+  else console.warn("persist failed", err);
+}
+
 async function schedulePersist() {
+  if (projectOpen.defer("save")) return;
   projectDirty = true;
   commitSoon();
-  await persist(state).catch((e) => console.warn("persist failed", e));
+  await persist(state).catch(reportAutosaveError);
 }
 
 const persistSoon = debounce(() => schedulePersist(), 600);
-const persistOnly = debounce(() => persist(state).catch(() => {}), 800);
+const persistOnly = debounce(() => {
+  if (!projectOpen.defer("metadata")) persist(state).catch(reportAutosaveError);
+}, 800);
 
 /* ---------------- Page rendering ---------------- */
 
@@ -814,14 +838,16 @@ async function renderPages() {
     const count = (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
     const hasClean = !!page.cleanBlob || !!(page.brushMask && (page.brushMask.strokes || []).length);
     div.innerHTML = `
-      <img ${page.thumb ? `src="${page.thumb}"` : ""} alt="">
+      <img alt="">
       <span class="num ${status}" title="${STATUS_LABEL[status]}">${i + 1}</span>
       <button class="del" title="Xoá trang">×</button>
       ${page.sourceUrl ? '<button class="copy" title="Sao chép URL nguồn">URL</button>' : ""}
       ${hasClean ? '<button class="restore" title="Phục hồi ảnh gốc (bỏ nền đã xoá chữ AI)">↺</button>' : ""}
       ${page.cleanBlob ? '<span class="badge ai" title="Đã xoá chữ bằng AI">AI</span>' : ""}
       ${count ? `<span class="badge" title="${count} vùng đã dịch">${count}</span>` : ""}`;
-    if (!page.thumb) queueThumb(page, div.querySelector("img"));
+    const thumbnail = div.querySelector("img");
+    if (page.thumb) thumbnail.src = page.thumb;
+    else queueThumb(page, thumbnail);
     div.addEventListener("click", (e) => {
       if (e.target.closest(".del")) {
         removePage(page.id);
@@ -851,13 +877,15 @@ let thumbQueue = [];
 let thumbRunning = 0;
 function queueThumb(page, imgEl) {
   if (!imgEl || page.thumb) return;
-  thumbQueue.push({ page, imgEl });
+  thumbQueue.push({ model: state, page, blob: page.imageBlob, imgEl });
   pumpThumbs();
 }
 function pumpThumbs() {
   const MAX = 3;
   while (thumbRunning < MAX && thumbQueue.length) {
-    const { page, imgEl } = thumbQueue.shift();
+    const { model, page, blob, imgEl } = thumbQueue.shift();
+    const stillCurrent = () => state === model && state.pages.includes(page) && page.imageBlob === blob;
+    if (!stillCurrent()) continue;
     if (page.thumb) {
       if (imgEl.isConnected) imgEl.src = page.thumb;
       continue;
@@ -865,6 +893,7 @@ function pumpThumbs() {
     thumbRunning++;
     getPageImage(page)
       .then(({ img }) => {
+        if (!stillCurrent()) return;
         if (!page.thumb) page.thumb = makeThumb(img);
         if (imgEl.isConnected) imgEl.src = page.thumb;
         persistOnly();
@@ -891,7 +920,7 @@ function pageStatus(page) {
 
 function updatePageBadge(pageId) {
   const page = state.pages.find((p) => p.id === pageId);
-  const el = els.pagesList.querySelector(`.page-thumb[data-id="${pageId}"]`);
+  const el = els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(pageId)}"]`);
   if (!page || !el) return;
   const status = pageStatus(page);
   const num = el.querySelector(".num");
@@ -915,21 +944,27 @@ function updatePageBadge(pageId) {
 }
 
 async function setActivePage(id) {
-  if (state.activeId === id) return;
+  if (projectOpen.active || state.activeId === id || !state.pages.some((p) => p.id === id)) return;
+  const model = state;
   state.activeId = id;
   selectedId = null;
   closeDrawers();
   await renderActive();
+  if (state !== model || state.activeId !== id) return;
   renderPages();
   persistSoon();
 }
 
-async function renderActive() {
+const imageDisplay = createImageDisplayGate();
+els.pageImg.addEventListener("load", scheduleOverlayFills);
+
+async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
+  const ticket = imageDisplay.begin(page);
+  els.overlay.replaceChildren();
+  els.pageImg.removeAttribute("src");
   if (!page) {
     els.panes.classList.add("empty");
-    els.pageImg.removeAttribute("src");
-    els.overlay.innerHTML = "";
     els.emptyHint.classList.remove("hidden");
     els.pageInfo.textContent = "";
     renderRegionsList();
@@ -939,18 +974,32 @@ async function renderActive() {
   els.panes.classList.remove("empty");
   els.emptyHint.classList.add("hidden");
   setStatus("Đang tải trang…", true);
-  const { img } = await getPageImage(page);
+  let img;
+  try {
+    ({ img } = await getPageImage(page));
+  } catch (err) {
+    if (throwOnError) throw err;
+    if (imageDisplay.isCurrent(ticket, activePage())) setStatus(`Lỗi tải trang: ${err.message}`);
+    return;
+  }
+  if (!imageDisplay.commit(ticket, activePage(), img)) {
+    if (throwOnError) throw new Error("Trang đang mở đã thay đổi.");
+    return;
+  }
   els.pageImg.src = img.src;
   page.width = img.naturalWidth;
   page.height = img.naturalHeight;
   if (!page.thumb) page.thumb = makeThumb(img);
   applyScale();
   els.pageInfo.textContent = `${img.naturalWidth}×${img.naturalHeight}px · ${page.regions.length} vùng`;
-  setStatus("Sẵn sàng");
+  if (!throwOnError) setStatus("Sẵn sàng");
   renderOverlay();
   renderRegionsList();
   renderFields();
-  if (state.display.compare) renderResult();
+  if (state.display.compare) {
+    if (throwOnError) await renderResult({ throwOnError: true });
+    else renderResult();
+  }
 }
 
 function fitScale() {
@@ -1057,7 +1106,7 @@ function zoomToRegion(r) {
 /* ---------------- Result (khung đối chiếu) ---------------- */
 let resultRaf = null;
 function scheduleResult() {
-  if (!state.display.compare) return;
+  if (!state.display.compare || projectOpen.awaitingDisplay) return;
   if (resultRaf) cancelAnimationFrame(resultRaf);
   resultRaf = requestAnimationFrame(() => {
     resultRaf = null;
@@ -1072,22 +1121,37 @@ function updateResultEmpty() {
   els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && !hasText));
 }
 
-async function renderResult() {
+async function renderResult({ throwOnError = false } = {}) {
+  if (!state.display.compare || (!throwOnError && projectOpen.awaitingDisplay)) return;
   const page = activePage();
   if (!page) return;
+  const imageBlob = page.imageBlob;
+  const cleanBlob = page.cleanBlob;
+  const isCurrent = () => state.display.compare && activePage() === page &&
+    page.imageBlob === imageBlob && page.cleanBlob === cleanBlob;
   updateResultEmpty();
-  const img = await workingImage(page);
-  const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-  const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-  els.resultCanvas.width = canvas.width;
-  els.resultCanvas.height = canvas.height;
-  const ctx = els.resultCanvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(canvas, 0, 0);
-  els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
-  els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
-  els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
-  els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
+  try {
+    const img = await workingImage(page);
+    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
+    if (!isCurrent()) {
+      if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
+      return;
+    }
+    const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
+    els.resultCanvas.width = canvas.width;
+    els.resultCanvas.height = canvas.height;
+    const ctx = els.resultCanvas.getContext("2d");
+    if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(canvas, 0, 0);
+    els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
+    els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
+    els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
+    els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
+  } catch (err) {
+    if (throwOnError) throw err;
+    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
+  }
 }
 
 /* ---------------- Overlay ---------------- */
@@ -1098,32 +1162,19 @@ function regionClass(r) {
 
 const SVGNS = "http://www.w3.org/2000/svg";
 
-function rectFillDiv(r) {
-  const sh = eraseShape(r);
-  if (!sh || sh.kind !== "rect") return null;
-  const el = document.createElement("div");
-  el.className = "box filled";
-  el.dataset.fill = r.id;
-  el.style.background = r.style.fillColor;
-  el.style.border = "none";
-  el.style.cursor = "default";
-  return el;
-}
-function positionFill(el, r, s) {
-  const sh = eraseShape(r);
-  if (!sh) {
-    el.style.display = "none";
-    return;
-  }
-  if (sh.kind === "poly" || sh.rot) {
-    el.style.display = "none";
-    return;
-  }
-  el.style.display = "";
-  el.style.left = `${sh.x * s}px`;
-  el.style.top = `${sh.y * s}px`;
-  el.style.width = `${sh.w * s}px`;
-  el.style.height = `${sh.h * s}px`;
+let fillOverlayFrame = null;
+
+function scheduleOverlayFills() {
+  if (fillOverlayFrame !== null) return;
+  fillOverlayFrame = requestAnimationFrame(() => {
+    fillOverlayFrame = null;
+    const page = activePage();
+    const layer = els.overlay.querySelector("g[data-region-fills]");
+    if (!page || !layer || state.display.compare) return;
+    const img = imageDisplay.imageFor(page, els.pageImg);
+    if (img) paintOverlayFills(layer, img, page.regions);
+    else layer.replaceChildren();
+  });
 }
 
 function makePreview(r, w, h, c, ang, s) {
@@ -1172,35 +1223,6 @@ function renderOverlay() {
   const frag = document.createDocumentFragment();
   const showResultOnOrig = !state.display.compare;
 
-  // 1) vùng tô nền cho hình chữ nhật (kể cả xoay) — dùng DOM để kéo mượt
-  if (showResultOnOrig) {
-    for (const r of page.regions) {
-      if (r.shape === "quad") continue;
-      const sh = eraseShape(r);
-      if (!sh || sh.kind !== "rect") continue;
-      const fill = document.createElement("div");
-      fill.className = "box filled";
-      fill.dataset.fill = r.id;
-      fill.style.background = r.style.fillColor;
-      fill.style.border = "none";
-      fill.style.cursor = "default";
-      if (sh.rot) {
-        fill.style.left = `${(sh.cx - sh.w / 2) * s}px`;
-        fill.style.top = `${(sh.cy - sh.h / 2) * s}px`;
-        fill.style.width = `${sh.w * s}px`;
-        fill.style.height = `${sh.h * s}px`;
-        fill.style.transform = `rotate(${sh.rot}deg)`;
-        fill.style.transformOrigin = "center";
-      } else {
-        fill.style.left = `${sh.x * s}px`;
-        fill.style.top = `${sh.y * s}px`;
-        fill.style.width = `${sh.w * s}px`;
-        fill.style.height = `${sh.h * s}px`;
-      }
-      frag.appendChild(fill);
-    }
-  }
-
   // 2) layer SVG cho hình tứ giác (fill + viền + tay cầm)
   const svg = document.createElementNS(SVGNS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -1211,15 +1233,15 @@ function renderOverlay() {
   svg.style.top = "0";
   svg.style.pointerEvents = "none";
 
+  if (showResultOnOrig) {
+    const layer = document.createElementNS(SVGNS, "g");
+    layer.setAttribute("data-region-fills", "");
+    svg.appendChild(layer);
+  }
+
   for (const r of page.regions) {
     if (r.shape !== "quad" || !r.quad) continue;
     const selected = r.id === selectedId;
-    if (showResultOnOrig && r.style.fill && r.style.eraseMode !== "none" && !r.style.keep) {
-      const f = document.createElementNS(SVGNS, "polygon");
-      f.setAttribute("points", r.quad.map((p) => `${p[0]},${p[1]}`).join(" "));
-      f.setAttribute("fill", r.style.fillColor || "#fff");
-      svg.appendChild(f);
-    }
     const poly = document.createElementNS(SVGNS, "polygon");
     poly.setAttribute(
       "class",
@@ -1304,6 +1326,7 @@ function renderOverlay() {
 
   els.overlay.innerHTML = "";
   els.overlay.appendChild(frag);
+  if (showResultOnOrig) scheduleOverlayFills();
 }
 
 function fitPreview(r) {
@@ -1500,7 +1523,7 @@ els.overlay.addEventListener("pointerdown", (e) => {
   const region = activePage().regions.find((r) => r.id === boxEl.dataset.id);
   if (!region) return;
   if (region.id !== selectedId) select(region.id);
-  const liveBox = els.overlay.querySelector(`.box[data-id="${region.id}"]`);
+  const liveBox = els.overlay.querySelector(`.box[data-id="${CSS.escape(region.id)}"]`);
   const dir = handle?.dataset.dir || "move";
   drag = {
     mode: dir === "rot" ? "rotate" : dir === "move" ? "move" : "resize",
@@ -1509,7 +1532,6 @@ els.overlay.addEventListener("pointerdown", (e) => {
     start: toImageCoords(e),
     orig: { x: region.x, y: region.y, w: region.w, h: region.h, rot: region.rot || 0 },
     boxEl: liveBox,
-    fillEl: els.overlay.querySelector(`[data-fill="${region.id}"]`),
     moved: false,
   };
   e.preventDefault();
@@ -1556,6 +1578,7 @@ function removeVertex(r) {
 }
 
 window.addEventListener("pointermove", (e) => {
+  if (projectOpen.active) return;
   if (currentStroke) {
     extendStroke(e);
     e.preventDefault();
@@ -1633,11 +1656,12 @@ window.addEventListener("pointermove", (e) => {
     r.y = Math.round(ncy - nh / 2);
   }
   positionBox(drag.boxEl, r, s);
-  if (drag.fillEl) positionFill(drag.fillEl, r, s);
+  scheduleOverlayFills();
   e.preventDefault();
 });
 
 window.addEventListener("pointerup", () => {
+  if (projectOpen.active) return;
   if (currentStroke) {
     endStroke();
     return;
@@ -1734,6 +1758,7 @@ function toggleKeep() {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (projectOpen.active) return;
   const tag = document.activeElement?.tagName;
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
   const mod = e.metaKey || e.ctrlKey;
@@ -1851,7 +1876,7 @@ function renderFields() {
     <div class="preset-row">
       <label style="margin:0">Kiểu chữ nhanh</label>
       <div class="preset-chips">
-        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${p.id}" title="${p.id === activePresetId ? "Đang dùng — bấm để bỏ về kiểu chung" : "Áp kiểu"} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${p.id}" title="Xoá kiểu">×</span></button>`).join("")}
+        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${escapeHtml(p.id)}" title="${p.id === activePresetId ? "Đang dùng — bấm để bỏ về kiểu chung" : "Áp kiểu"} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${escapeHtml(p.id)}" title="Xoá kiểu">×</span></button>`).join("")}
         <button type="button" class="preset-chip add" id="btnSavePreset" title="Lưu kiểu chữ đang dùng thành kiểu nhanh">＋ Lưu kiểu</button>
       </div>
     </div>
@@ -1895,7 +1920,7 @@ function renderFields() {
         <div class="color-row">
           <button type="button" class="swatch" style="--sw:#111111" data-target="fldColor" data-color="#111111" title="Đen"></button>
           <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldColor" data-color="#ffffff" title="Trắng"></button>
-          <input type="color" id="fldColor" value="${r.style.color}" ${dis} class="hidden-color"/>
+          <input type="color" id="fldColor" ${dis} class="hidden-color"/>
           <button type="button" class="palette-btn" data-target="fldColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
         </div>
       </div>
@@ -1950,10 +1975,10 @@ function renderFields() {
       <span class="color-row">
         <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldOutlineColor" data-color="#ffffff" title="Trắng"></button>
         <button type="button" class="swatch" style="--sw:#111111" data-target="fldOutlineColor" data-color="#111111" title="Đen"></button>
-        <input type="color" id="fldOutlineColor" value="${r.style.outlineColor}" class="hidden-color"/>
+        <input type="color" id="fldOutlineColor" class="hidden-color"/>
         <button type="button" class="palette-btn" data-target="fldOutlineColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
       </span>
-      <input type="number" id="fldOutlineWidth" min="0" max="10" value="${r.style.outlineWidth || 2}" style="max-width:64px"/>
+      <input type="number" id="fldOutlineWidth" min="0" max="10" value="${escapeHtml(r.style.outlineWidth || 2)}" style="max-width:64px"/>
     </div>
 
     <details class="adv-fields">
@@ -1987,17 +2012,17 @@ function renderFields() {
         <div class="color-row">
           <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldFillColor" data-color="#ffffff" title="Trắng"></button>
           <button type="button" class="swatch" style="--sw:#111111" data-target="fldFillColor" data-color="#111111" title="Đen"></button>
-          <input type="color" id="fldFillColor" value="${r.style.fillColor}" class="hidden-color"/>
+          <input type="color" id="fldFillColor" class="hidden-color"/>
           <button type="button" class="palette-btn" data-target="fldFillColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
         </div>
       </div>
       <div>
         <label title="Chỉ dùng cho 'Cả bong bóng': chừa lại bao nhiêu px để giữ viền/nét">Lề viền</label>
-        <input type="number" id="fldInset" min="0" max="60" value="${r.style.eraseInset ?? 0}"/>
+        <input type="number" id="fldInset" min="0" max="60" value="${escapeHtml(r.style.eraseInset ?? 0)}"/>
       </div>
       <div>
         <label>Mềm viền</label>
-        <input type="number" id="fldFeather" min="0" max="20" value="${r.style.feather ?? 0}"/>
+        <input type="number" id="fldFeather" min="0" max="20" value="${escapeHtml(r.style.feather ?? 0)}"/>
       </div>
     </div>
 
@@ -2019,6 +2044,9 @@ function renderFields() {
       <button id="btnDeleteRegion" class="danger" style="flex:1">Xoá vùng</button>
     </div>`;
 
+  els.fields.querySelector("#fldColor").value = normalizeHexColor(r.style.color);
+  els.fields.querySelector("#fldOutlineColor").value = normalizeHexColor(r.style.outlineColor, "#ffffff");
+  els.fields.querySelector("#fldFillColor").value = normalizeHexColor(r.style.fillColor, "#ffffff");
   syncOverflowWarning(r);
   const on = (id, ev, fn) => els.fields.querySelector(id)?.addEventListener(ev, fn);
 
@@ -2173,6 +2201,7 @@ function renderFields() {
     } else {
       r.shape = "rect";
       r.quad = null;
+      Object.assign(r, rectangleDimensions(r.w, r.h));
     }
     renderFields();
     refresh();
@@ -2425,18 +2454,22 @@ function tmRemember(src, dst) {
 }
 // Cập nhật TM khi người dùng sửa tay (gộp sau khi ngừng gõ để tránh lưu câu dở).
 let tmPending = null;
-const flushTm = debounce(() => {
-  if (!tmPending) return;
+function settlePendingTm(model) {
+  if (model !== state || tmPending?.model !== model) return false;
   const { src, dst } = tmPending;
   tmPending = null;
+  flushTm.cancel();
   tmRemember(src, dst);
-  schedulePersist();
+  return true;
+}
+const flushTm = debounce(() => {
+  if (settlePendingTm(state)) schedulePersist();
 }, 900);
 function tmRememberSoon(src, dst) {
   src = (src || "").trim();
   dst = (dst || "").trim();
   if (!src || !dst) return;
-  tmPending = { src, dst };
+  tmPending = { model: state, src, dst };
   flushTm();
 }
 // Điền sẵn từ TM cho vùng có nguyên văn nhưng chưa dịch; trả về số vùng đã điền.
@@ -3454,6 +3487,7 @@ async function copyPageUrl(id) {
 }
 
 function removePage(id) {
+  if (projectOpen.active || !state.pages.some((p) => p.id === id)) return;
   const page = state.pages.find((p) => p.id === id);
   if (page && page.regions.some((r) => r.text)) {
     if (!confirm("Trang này có bản dịch chưa xuất. Xoá?")) return;
@@ -3487,6 +3521,7 @@ function newProject() {
       : "Tạo project mới? (Project hiện tại đã xuất, vẫn có thể Mở lại sau.)";
     if (!confirm(msg)) return;
   }
+  settlePendingTm(state);
   const hasMemory = (state.glossary || []).length || (state.tm || []).length || (state.styles || []).length;
   const keepMemory = hasMemory
     ? confirm(
@@ -3545,35 +3580,81 @@ async function exportProjectFile() {
 
 async function loadProjectFile(file) {
   await bootReady;
+  if (busy || drag || currentStroke || drawStart || !projectOpen.begin()) return;
+  const wasInert = document.body.inert;
+  document.body.inert = true;
   setBusy(true);
   setStatus("Đang mở project…", true);
+  let committed = false;
   try {
-    const next = await importProject(file);
-    for (const p of state.pages) {
+    const next = await prepareSavedProject(file, async (archive) => {
+      const candidate = await importProject(archive, undefined, {
+        onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
+      });
+      if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
+      if (!candidate.styles) candidate.styles = [];
+      if (!candidate.palette) candidate.palette = [];
+      return candidate;
+    }, persist, async () => {
+      projectOpen.seal();
+      settlePendingTm(state);
+      // The previous workspace remains recoverable until replacement commits.
+      try {
+        await persist(state);
+      } catch (err) {
+        if (err?.name === "QuotaExceededError") {
+          throw new Error("Không đủ chỗ lưu project hiện tại. Hãy Xuất project để sao lưu, giảm dung lượng rồi thử mở lại.", { cause: err });
+        }
+        throw err;
+      }
+    });
+    committed = true;
+
+    // Publish the saved project and its new undo history together,
+    // before allowing UI work or any delayed save to observe it.
+    persistSoon.cancel();
+    persistOnly.cancel();
+    const previous = state;
+    projectOpen.publish();
+    state = next;
+    els.pagesList.replaceChildren();
+    els.regionList.replaceChildren();
+    els.fields.replaceChildren();
+    els.overlay.replaceChildren();
+    els.pageImg.removeAttribute("src");
+    els.pageInfo.textContent = "";
+    selectedId = null;
+    projectDirty = false;
+    resetHistory();
+    for (const p of previous.pages) {
       dropPageImage(p.id);
       dropCleanImage(p.id);
     }
-    state = next;
-    selectedId = null;
-    if (!state.settings.style) state.settings.style = defaultStyle(24);
-    if (!state.styles) state.styles = [];
-    if (!state.palette) state.palette = [];
     els.projectName.value = state.name || "";
     renderGlobalFields();
-    await renderActive();
-    renderPages();
     applyCompareUI();
     applyToolsPos();
-    if (state.display.compare) renderResult();
-    await persist(state);
-    projectDirty = false;
-    resetHistory();
+    if (resultRaf !== null) cancelAnimationFrame(resultRaf);
+    resultRaf = null;
+    els.resultCanvas.width = 0;
+    await renderPages();
+    await renderActive({ throwOnError: true });
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);
-    setStatus(`Lỗi mở project: ${e.message}`);
+    const detail = e?.message || "Không thể đọc hoặc lưu project.";
+    setStatus(committed
+      ? `Đã lưu project mới nhưng chưa hiển thị được: ${detail}`
+      : `Lỗi mở project: ${detail}`);
   } finally {
+    const pending = projectOpen.finish();
+    document.body.inert = wasInert;
     setBusy(false);
+    if (pending.includes("save")) void schedulePersist();
+    else {
+      if (pending.includes("metadata")) persistOnly();
+      if (pending.includes("history")) commitSoon();
+    }
   }
 }
 
@@ -3597,11 +3678,34 @@ function openPalette(targetId, btn) {
   if (!els.palettePop) return;
   paletteTarget = targetId;
   paletteAnchor = btn;
-  const colors = state.palette || [];
-  els.palettePop.innerHTML =
-    (colors.length ? "" : `<span class="p-empty">Chưa có màu — bấm ＋</span>`) +
-    colors.map((c) => `<span class="p-wrap"><button type="button" class="p-swatch" data-color="${c}" style="--sw:${c}" title="Áp màu ${c}"></button><button type="button" class="p-del" data-del="${c}" title="Xoá màu khỏi palette">×</button></span>`).join("") +
-    `<label class="p-add" title="Thêm màu">＋<input type="color" class="p-add-input" value="#ffffff"/></label>`;
+  const colors = [...new Set((state.palette || []).map((c) => normalizeHexColor(c, null)).filter(Boolean))];
+  els.palettePop.innerHTML = '<label class="p-add" title="Thêm màu">＋<input type="color" class="p-add-input" value="#ffffff"/></label>';
+  const entries = document.createDocumentFragment();
+  if (!colors.length) {
+    const empty = document.createElement("span");
+    empty.className = "p-empty";
+    empty.textContent = "Chưa có màu — bấm ＋";
+    entries.appendChild(empty);
+  }
+  for (const color of colors) {
+    const entry = document.createElement("span");
+    entry.className = "p-wrap";
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "p-swatch";
+    swatch.dataset.color = color;
+    swatch.style.setProperty("--sw", color);
+    swatch.title = `Áp màu ${color}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "p-del";
+    remove.dataset.del = color;
+    remove.title = "Xoá màu khỏi palette";
+    remove.textContent = "×";
+    entry.append(swatch, remove);
+    entries.appendChild(entry);
+  }
+  els.palettePop.prepend(entries);
   els.palettePop.classList.remove("hidden");
   const r = btn.getBoundingClientRect();
   const w = els.palettePop.offsetWidth, h = els.palettePop.offsetHeight;
@@ -3717,7 +3821,7 @@ function wire() {
       const del = e.target.closest(".p-del");
       if (del) {
         e.preventDefault();
-        state.palette = (state.palette || []).filter((c) => c !== del.dataset.del);
+        state.palette = (state.palette || []).filter((c) => normalizeHexColor(c, null) !== del.dataset.del);
         schedulePersist();
         if (paletteAnchor) openPalette(paletteTarget, paletteAnchor);
         return;
@@ -3730,9 +3834,9 @@ function wire() {
     els.palettePop.addEventListener("change", (e) => {
       const inp = e.target.closest(".p-add-input");
       if (!inp) return;
-      const color = inp.value;
+      const color = normalizeHexColor(inp.value);
       if (!state.palette) state.palette = [];
-      if (!state.palette.includes(color)) state.palette.push(color);
+      if (!state.palette.some((c) => normalizeHexColor(c, null) === color)) state.palette.push(color);
       schedulePersist();
       applyColorTo(paletteTarget, color);
       if (paletteAnchor) openPalette(paletteTarget, paletteAnchor);
@@ -3999,7 +4103,7 @@ function wire() {
     e.preventDefault();
     dragDepth = 0;
     els.dropzone.classList.remove("active");
-    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+    if (!projectOpen.active && e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
   });
 
   window.addEventListener("beforeunload", () => {

@@ -120,3 +120,19 @@ export function debounce(fn, ms) {
 export function escapeHtml(str = "") {
   return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+
+
+export const TOOLS_POSITIONS = Object.freeze(["center", "top", "bottom", "left", "right"]);
+
+export function normalizeToolsPosition(position) {
+  return TOOLS_POSITIONS.includes(position) ? position : "center";
+}
+
+// Color pickers and exported palettes use opaque RGB hex.
+export function normalizeHexColor(value, fallback = "#111111") {
+  if (typeof value !== "string") return fallback;
+  const color = value.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(color)) return color;
+  if (/^#[0-9a-f]{3}$/.test(color)) return "#" + [...color.slice(1)].map((c) => c + c).join("");
+  return fallback;
+}

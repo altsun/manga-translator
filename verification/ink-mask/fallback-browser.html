@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Detected fill offline canvas check</title>
+<output id="result">pending</output>
+<script type="module">
+import { defaultStyle } from "../../src/regions.js";
+import { paintOverlayFills, renderPage, exportPageBlob } from "../../src/render.js";
+
+const result = document.querySelector("#result");
+const src = document.createElement("canvas");
+src.width = 32;
+src.height = 24;
+const ctx = src.getContext("2d");
+ctx.fillStyle = "#fff";
+ctx.fillRect(0, 0, 32, 24);
+ctx.fillStyle = "#000";
+ctx.fillRect(4, 7, 4, 1); // frame connected to the detection edge
+ctx.fillRect(12, 9, 1, 1); // isolated stroke
+const region = { cls: "text_bubble", shape: "rect", x: 4, y: 4, w: 16, h: 12, text: "",
+  style: { ...defaultStyle(12), color: "transparent", outline: false, eraseMode: "text", feather: 4 } };
+const red = (c, x, y) => c.getContext("2d").getImageData(x, y, 1, 1).data[0];
+const assert = (ok, reason) => { if (!ok) throw Error(reason); };
+try {
+  const untranslated = renderPage(src, [region]);
+  assert(red(untranslated, 12, 9) === 0, "untranslated original stroke lost");
+  assert(red(untranslated, 6, 7) === 0, "untranslated original frame lost");
+  region.text = "Translated";
+  const translated = renderPage(src, [region]);
+  assert(red(translated, 12, 9) === 255, "translated stroke was not removed");
+  assert(red(translated, 6, 7) === 0, "frame outside mask was removed");
+  const bitmap = await createImageBitmap(await exportPageBlob(src, [region]));
+  const exported = document.createElement("canvas");
+  exported.width = 32;
+  exported.height = 24;
+  exported.getContext("2d").drawImage(bitmap, 0, 0);
+  const bytes = (c) => c.getContext("2d").getImageData(0, 0, 32, 24).data;
+  const png = bytes(exported);
+  assert(bytes(translated).every((p, i) => p === png[i]), "PNG differs from preview");
+  const manual = { ...region, cls: "manual", text: "", x: 11, y: 8, w: 4, h: 4,
+    style: { ...region.style, fillColor: "#118833", feather: 0 } };
+  const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  overlay.setAttribute("width", src.width);
+  overlay.setAttribute("height", src.height);
+  for (const [order, expected] of [[[region, manual], 17], [[manual, region], 255]]) {
+    paintOverlayFills(overlay, src, order);
+    const blob = new Blob([new XMLSerializer().serializeToString(overlay)], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const visual = new Image();
+      visual.src = url;
+      await visual.decode();
+      const raster = document.createElement("canvas");
+      raster.width = src.width;
+      raster.height = src.height;
+      raster.getContext("2d").drawImage(visual, 0, 0);
+      assert(red(raster, 12, 9) === expected, "overlay did not respect fill order");
+      assert(red(renderPage(src, order), 12, 9) === expected, "compare did not respect fill order");
+    } finally { URL.revokeObjectURL(url); }
+  }
+  result.textContent = "PASS";
+} catch (err) { result.textContent = "FAIL: " + err.message; }
+</script>

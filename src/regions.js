@@ -46,6 +46,11 @@ export function defaultStyle(size) {
   };
 }
 
+// A flattened polygon may have been converted to a rectangle by the editor.
+export function rectangleDimensions(w, h) {
+  return { w: w === 0 ? 1 : w, h: h === 0 ? 1 : h };
+}
+
 export function makeRegion({ cls = "manual", box, bubble = null, source = "", text = "", style } = {}) {
   return {
     id: uid("r"),
