@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.js";
+
+const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
+const openSource = extract("async function loadProjectFile(", "/* ---------------- UI wiring");
+const displaySource = extract("async function renderActive(", "function fitScale(") +
+  extract("async function renderResult(", "/* ---------------- Overlay");
+
+export async function checkDisplay({ compare, failure, clean, separateBackground, alteredSource = displaySource }) {
+  const statuses = [], painted = [], saves = [];
+  const old = { id: "a" }, page = { id: "a", regions: [], imageBlob: {} };
+  if (clean) page.cleanBlob = {};
+  const candidate = { name: "new", pages: [page], settings: { style: {} } };
+  let canvasStarted;
+  const pending = new Promise((resolve) => { canvasStarted = resolve; });
+  let continueCanvas;
+  const release = new Promise((resolve) => { continueCanvas = resolve; });
+  const noop = () => {};
+  const classList = { add: noop, remove: noop };
+  const gate = createProjectOpenGate();
+  const img = { src: "fixture", naturalWidth: 2, naturalHeight: 3 };
+  const ctx = {
+    state: { name: "old", pages: [old], display: { compare, scale: 1 } },
+    projectOpen: gate, prepareSavedProject, bootReady: Promise.resolve(), busy: false, drag: null,
+    currentStroke: null, drawStart: null, resultRaf: 19,
+    cancelAnimationFrame: (id) => assert.equal(id, 19),
+    document: { body: { inert: false } }, setBusy: noop, setStatus: (status) => statuses.push(status),
+    console: { error: noop }, importProject: async () => {
+      if (failure === "prepare") throw Error("prepare");
+      return candidate;
+    },
+    persist: async (model) => {
+      if (failure === "save" && model === candidate) throw Error("save");
+      saves.push(model.name);
+    },
+    selectedId: null, projectDirty: true, persistSoon: { cancel: noop }, persistOnly: { cancel: noop },
+    resetHistory() { candidate.display = { compare, scale: 1 }; },
+    dropPageImage: noop, dropCleanImage: noop, renderGlobalFields: noop, applyCompareUI: noop,
+    applyToolsPos: noop, renderPages: async () => { if (failure === "pages") throw Error("pages"); },
+    activePage: () => ctx.state.pages[0], applyScale: noop, renderOverlay: noop, renderRegionsList: noop,
+    renderFields: noop, makeThumb: noop, imageDisplay: { begin: noop, commit: () => true },
+    getPageImage: async () => {
+      if (failure === "original") throw Error("original");
+      return { img };
+    },
+    workingImage: async () => { canvasStarted(); await release; if (failure === "working") throw Error("working"); return img; },
+    updateResultEmpty: noop, globalTextStyle: () => ({ size: 24 }),
+    renderPage: (_img, _regions, options) => {
+      if (failure === "canvas") throw Error("canvas");
+      assert.equal(options.skipErase, clean);
+      return { width: 2, height: 3 };
+    },
+    els: { projectName: {}, overlay: { replaceChildren: noop }, pageImg: { removeAttribute: noop },
+      panes: { classList }, emptyHint: { classList }, pageInfo: {}, resultStage: { style: {} },
+      resultCanvas: { width: 9, style: {}, getContext: () => failure === "context" ? null :
+        { clearRect: noop, drawImage: () => { if (failure === "draw") throw Error("draw"); painted.push("new"); } } } },
+  };
+  runInNewContext(openSource + alteredSource, ctx);
+  const completion = ctx.loadProjectFile({});
+  const expectsCompare = compare && !["prepare", "save", "original"].includes(failure);
+  if (expectsCompare) {
+    await pending;
+    try {
+      // Let an open that forgot to await comparison reach its success status.
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(ctx.document.body.inert, true);
+      assert.ok(!statuses.some((s) => s.startsWith("Đã mở ")));
+      if (separateBackground) await ctx.renderResult();
+      if (failure === "stale") page.imageBlob = {};
+    } finally { continueCanvas(); await completion; }
+  } else {
+    continueCanvas();
+    await completion;
+  }
+  const committed = !["prepare", "save"].includes(failure);
+  const success = failure === "none" || (!compare && ["working", "canvas", "context", "draw", "stale"].includes(failure));
+  assert.equal(ctx.state.name, committed ? "new" : "old");
+  assert.deepEqual(saves, failure === "prepare" ? [] : failure === "save" ? ["old"] : ["old", "new"]);
+  assert.match(statuses.at(-1), success ? /^Đã mở / : committed ? /^Đã lưu project mới nhưng chưa hiển thị được:/ : /^Lỗi mở project:/);
+  assert.equal(painted.length, expectsCompare && ["none", "pages"].includes(failure) ? 1 : 0);
+  assert.equal(ctx.document.body.inert, false);
+  assert.equal(gate.active, false);
+}
+
+test("an archive waits for the initial compare canvas, or reports a committed display failure", async () => {
+  for (const failure of ["none", "prepare", "save", "original", "working", "canvas", "context", "draw", "pages", "stale"]) {
+    for (const compare of [false, true]) for (const clean of [false, true]) {
+      for (const separateBackground of [false, true]) {
+        await checkDisplay({ compare, clean, failure, separateBackground });
+      }
+    }
+  }
+});
+
+test("negative control detects archive success before comparison paints", async () => {
+  const mutated = displaySource.replace("await renderResult({ throwOnError: true })", "renderResult({ throwOnError: true })");
+  await assert.rejects(checkDisplay({ compare: true, clean: false, failure: "none",
+    separateBackground: false, alteredSource: mutated }), { name: "AssertionError" });
+});

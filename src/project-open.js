@@ -5,6 +5,7 @@ export function createProjectOpenGate() {
   const deferred = new Set();
   return {
     get active() { return phase !== "idle"; },
+    get awaitingDisplay() { return phase === "published"; },
     begin() {
       if (phase !== "idle") return false;
       phase = "preparing";

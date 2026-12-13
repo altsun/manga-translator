@@ -979,11 +979,14 @@ async function renderActive({ throwOnError = false } = {}) {
   if (!page.thumb) page.thumb = makeThumb(img);
   applyScale();
   els.pageInfo.textContent = `${img.naturalWidth}×${img.naturalHeight}px · ${page.regions.length} vùng`;
-  setStatus("Sẵn sàng");
+  if (!throwOnError) setStatus("Sẵn sàng");
   renderOverlay();
   renderRegionsList();
   renderFields();
-  if (state.display.compare) renderResult();
+  if (state.display.compare) {
+    if (throwOnError) await renderResult({ throwOnError: true });
+    else renderResult();
+  }
 }
 
 function fitScale() {
@@ -1090,7 +1093,7 @@ function zoomToRegion(r) {
 /* ---------------- Result (khung đối chiếu) ---------------- */
 let resultRaf = null;
 function scheduleResult() {
-  if (!state.display.compare) return;
+  if (!state.display.compare || projectOpen.awaitingDisplay) return;
   if (resultRaf) cancelAnimationFrame(resultRaf);
   resultRaf = requestAnimationFrame(() => {
     resultRaf = null;
@@ -1105,22 +1108,37 @@ function updateResultEmpty() {
   els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && !hasText));
 }
 
-async function renderResult() {
+async function renderResult({ throwOnError = false } = {}) {
+  if (!state.display.compare || (!throwOnError && projectOpen.awaitingDisplay)) return;
   const page = activePage();
   if (!page) return;
+  const imageBlob = page.imageBlob;
+  const cleanBlob = page.cleanBlob;
+  const isCurrent = () => state.display.compare && activePage() === page &&
+    page.imageBlob === imageBlob && page.cleanBlob === cleanBlob;
   updateResultEmpty();
-  const img = await workingImage(page);
-  const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-  const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-  els.resultCanvas.width = canvas.width;
-  els.resultCanvas.height = canvas.height;
-  const ctx = els.resultCanvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(canvas, 0, 0);
-  els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
-  els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
-  els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
-  els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
+  try {
+    const img = await workingImage(page);
+    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
+    if (!isCurrent()) {
+      if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
+      return;
+    }
+    const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
+    els.resultCanvas.width = canvas.width;
+    els.resultCanvas.height = canvas.height;
+    const ctx = els.resultCanvas.getContext("2d");
+    if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(canvas, 0, 0);
+    els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
+    els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
+    els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
+    els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
+  } catch (err) {
+    if (throwOnError) throw err;
+    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
+  }
 }
 
 /* ---------------- Overlay ---------------- */
@@ -3591,6 +3609,9 @@ async function loadProjectFile(file) {
     renderGlobalFields();
     applyCompareUI();
     applyToolsPos();
+    if (resultRaf !== null) cancelAnimationFrame(resultRaf);
+    resultRaf = null;
+    els.resultCanvas.width = 0;
     await renderActive({ throwOnError: true });
     await renderPages();
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);

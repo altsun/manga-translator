@@ -166,3 +166,19 @@ and swatches use dataset/CSS properties, not interpolated HTML. The bounded
 checker covers 54 color/fallback combinations, checks those sink bindings and
 rejects two weakened wiring cases. Import fixtures preserve captions and valid
 palette colors without relying on a live browser or a script execution test.
+
+### Archive Open completion in Compare mode
+
+Run `node --test test/project-open-display.test.js` (also included in `npm test`).
+The finite model executes the production Open, page activation, and comparison
+functions with scripted browser/storage boundaries. It enumerates 80 cases:
+10 outcomes × comparison enabled/disabled × clean/original layer × competing
+background refresh present/absent. Success in Compare mode requires the initial
+draw to complete while Open still holds the editor inert. A post-commit display
+failure reports a saved project that could not be displayed, without reverting
+storage; a pre-commit failure keeps the prior workspace. Stale image work cannot
+paint. A negative control that removes the compare await is rejected.
+
+Result: all 80 cases and the negative control passed. The model does not certify
+native canvas allocation, browser-only silent drawing failures, GPU behavior,
+IndexedDB quota, or resource limits.
