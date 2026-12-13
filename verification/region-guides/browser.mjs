@@ -106,6 +106,23 @@ try {
   const qLeft = () => get("#overlay polygon");
   qRight().dispatchEvent(new win.KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
   check(qRight().getAttribute("aria-pressed") === "true" && qLeft().classList.contains("selected"), "quad keyboard selection");
+  const xBeforeKey = qRight().getAttribute("points");
+  qRight().dispatchEvent(new win.KeyboardEvent("keydown", {key:"ArrowRight", shiftKey:true, bubbles:true}));
+  check(qRight().getAttribute("points") !== xBeforeKey && qRight() === frame.contentDocument.activeElement,
+    "keyboard move restores focus");
+  const reset = get("#btnResetTranslationPosition");
+  check(reset, "inspector reset reachable from source selection");
+  reset.click();
+  check(qRight().getAttribute("points") === qLeft().getAttribute("points"), "inspector resets translation to source");
+  const measureAnchors = () => {
+    const scale = Number(get("#resultRegions svg").getAttribute("width")) / 320;
+    const rectAnchor = {x:(parseFloat(right().style.left)+parseFloat(right().style.width)/2)/scale,
+      y:(parseFloat(right().style.top)+parseFloat(right().style.height)/2)/scale};
+    const vertices = qRight().getAttribute("points").split(" ").map(s=>s.split(",").map(Number));
+    const quadAnchor = {x:vertices.reduce((sum,p)=>sum+p[0],0)/vertices.length,
+      y:vertices.reduce((sum,p)=>sum+p[1],0)/vertices.length};
+    return [rectAnchor,quadAnchor];
+  };
   const qBefore = qRight().getAttribute("points");
   const qSource = qLeft().getAttribute("points");
   const qr = qRight().getBoundingClientRect();
@@ -113,6 +130,7 @@ try {
   pointer(win, "pointermove", qr.left + 25, qr.top + 17);
   check(qBefore !== qRight().getAttribute("points") && qSource === qLeft().getAttribute("points"), "independent quad placement");
   pointer(win, "pointerup", qr.left + 25, qr.top + 17);
+  const expectedAnchors = measureAnchors();
   get("#compareToggle").click();
   const preview = () => get("#overlay [data-preview-for='" + left().dataset.id + "']");
   let solo = left();
@@ -130,19 +148,21 @@ try {
   get("#showBoxes").click();
   check(!get("#overlay .box") && !get("#resultRegions .box"), "single-pane guides off");
   check([...frame.contentDocument.querySelectorAll("#overlay .preview")].some(n => n.textContent === "…"), "actual punctuation retained");
-  const saved = await (async () => {
-    let project;
-    await until(() => {
-      void restore().then(p => { project = p; });
-      return !!project?.pages[0].regions[0].translationPosition;
-    });
-    return project.pages[0].regions[0].translationPosition;
-  })();
-  check(Number.isFinite(saved.x), "translated center is saved");
+  const findAnchors = (project) => [a.id,b.id].map(id =>
+    project?.pages[0]?.regions.find(r => r.id === id)?.translationPosition);
+  const samePosition = (p,a) => p && Math.abs(p.x-a.x)<0.02 && Math.abs(p.y-a.y)<0.02;
+  let saved;
+  await until(() => {
+    void restore().then(p => { saved = findAnchors(p); });
+    return saved?.every((p,i) => samePosition(p,expectedAnchors[i]));
+  });
   frame.contentWindow.location.reload();
   await until(loaded);
   check(get("#showRegionLabels").checked && get("#overlay .tag"), "persist opt-in");
-  check(right().style.left !== left().style.left, "independent placement survives reload");
+  check(measureAnchors().every((p,i) => samePosition(p,saved[i])),
+    "saved and reloaded rectangle and polygon anchors match");
+  check(right().style.left !== left().style.left, "independent rectangle survives reload");
+  check(qRight().getAttribute("points") !== qLeft().getAttribute("points"), "independent polygon survives reload");
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + error.message;

@@ -966,6 +966,7 @@ els.pageImg.addEventListener("load", scheduleOverlayFills);
 async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
   const ticket = imageDisplay.begin(page);
+  if (!resultRasterMatches(page)) clearResultRaster();
   els.overlay.replaceChildren();
   els.resultRegions.replaceChildren();
   els.pageImg.removeAttribute("src");
@@ -1116,6 +1117,24 @@ function zoomToRegion(r) {
 
 /* ---------------- Result (khung đối chiếu) ---------------- */
 let resultRaf = null;
+let resultRaster = null;
+
+function resultRasterMatches(page) {
+  return !!page && resultRaster?.page === page &&
+    resultRaster.imageBlob === page.imageBlob && resultRaster.cleanBlob === page.cleanBlob;
+}
+
+function clearResultRaster() {
+  resultRaster = null;
+  els.resultRegions.replaceChildren();
+  els.resultCanvas.width = 0;
+}
+
+function publishResultRaster(page, imageBlob, cleanBlob) {
+  resultRaster = { page, imageBlob, cleanBlob };
+  renderResultRegions(page, state.display.scale);
+}
+
 function scheduleResult() {
   if (!state.display.compare || projectOpen.awaitingDisplay) return;
   if (resultRaf) cancelAnimationFrame(resultRaf);
@@ -1136,6 +1155,7 @@ async function renderResult({ throwOnError = false } = {}) {
   if (!state.display.compare || (!throwOnError && projectOpen.awaitingDisplay)) return;
   const page = activePage();
   if (!page) return;
+  if (!resultRasterMatches(page)) clearResultRaster();
   const imageBlob = page.imageBlob;
   const cleanBlob = page.cleanBlob;
   const isCurrent = () => state.display.compare && activePage() === page &&
@@ -1155,11 +1175,13 @@ async function renderResult({ throwOnError = false } = {}) {
     if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(canvas, 0, 0);
+    publishResultRaster(page, imageBlob, cleanBlob);
     els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
     els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
     els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
     els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
   } catch (err) {
+    if (isCurrent()) clearResultRaster();
     if (throwOnError) throw err;
     if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
   }
@@ -1268,10 +1290,12 @@ function regionBox(r, s, selected = false) {
 }
 
 function renderResultRegions(page, scale) {
-  if (!page || !state.display.compare || !state.display.showBoxes) {
+  if (!resultRasterMatches(page) || !state.display.compare || !state.display.showBoxes) {
     els.resultRegions.replaceChildren();
     return;
   }
+  const focused = document.activeElement;
+  const focusId = focused && els.resultRegions.contains(focused) ? focused.dataset.id : null;
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
   for (const r of page.regions) {
@@ -1291,6 +1315,7 @@ function renderResultRegions(page, scale) {
     else nodes.push(guide);
   }
   els.resultRegions.replaceChildren(...nodes);
+  if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
 }
 
 function translatedPreview(r, scale) {
@@ -1538,8 +1563,9 @@ async function applyBrush() {
 
 function resultRegionForEvent(e) {
   const guide = e.target.closest("[data-id]");
-  if (!guide || !state.display.compare || !state.display.showBoxes) return null;
-  return activePage()?.regions.find(r => r.id === guide.dataset.id);
+  const page = activePage();
+  if (!guide || !state.display.compare || !state.display.showBoxes || !resultRasterMatches(page)) return null;
+  return page.regions.find(r => r.id === guide.dataset.id);
 }
 
 els.resultRegions.addEventListener("pointerdown", (e) => {
@@ -1557,14 +1583,32 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
   e.preventDefault();
 });
 
+const RESULT_ARROWS = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+function placeTranslation(region, page, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
+  const next = {x:clamp(x,0.5,page.width-0.5), y:clamp(y,0.5,page.height-0.5)};
+  const prior = translationCenter(region);
+  if (prior.x === next.x && prior.y === next.y) return false;
+  region.translationPosition = next;
+  return true;
+}
+
 els.resultRegions.addEventListener("keydown", (e) => {
-  if (projectOpen.active || busy || (e.key !== "Enter" && e.key !== " ")) return;
+  if (projectOpen.active || busy || drag || e.altKey || e.ctrlKey || e.metaKey) return;
+  const arrow = Object.hasOwn(RESULT_ARROWS, e.key) ? RESULT_ARROWS[e.key] : null;
+  if (!arrow && e.key !== "Enter" && e.key !== " ") return;
   const r = resultRegionForEvent(e);
   if (!r) return;
-  if (r.id !== selectedId) {
-    select(r.id);
-    els.resultRegions.querySelector(`[data-id="${CSS.escape(r.id)}"]`)?.focus();
+  if (r.id !== selectedId) select(r.id);
+  if (arrow && !r.style.keep) {
+    const p = translationCenter(r), step = e.shiftKey ? 10 : 1;
+    if (placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
+      renderOverlay();
+      renderFields();
+      persistSoon();
+    }
   }
+  els.resultRegions.querySelector(`[data-id="${CSS.escape(r.id)}"]`)?.focus({preventScroll:true});
   e.preventDefault();
 });
 
@@ -1683,12 +1727,12 @@ window.addEventListener("pointermove", (e) => {
   if (!drag) return;
   if (drag.mode === "translationMove") {
     const page = activePage();
-    if (e.pointerId !== drag.pointerId || !page?.regions.includes(drag.region)) return;
+    if (e.pointerId !== drag.pointerId || !resultRasterMatches(page) || !page.regions.includes(drag.region)) return;
     const p = toImageCoords(e, els.resultStage);
     const dx = Math.round(p.x - drag.start.x);
     const dy = Math.round(p.y - drag.start.y);
     if (!drag.moved && !dx && !dy) return;
-    drag.region.translationPosition = { x: drag.orig.x + dx, y: drag.orig.y + dy };
+    if (!placeTranslation(drag.region, page, drag.orig.x + dx, drag.orig.y + dy)) return;
     drag.moved = true;
     renderResultRegions(page, state.display.scale);
     scheduleResult();
@@ -1777,6 +1821,7 @@ function finishTranslationDrag(e) {
   drag = null;
   if (d.moved) {
     renderOverlay();
+    renderFields();
     schedulePersist();
   }
   return true;
@@ -2109,6 +2154,7 @@ function renderFields() {
       <input type="number" id="fldOutlineWidth" min="0" max="10" value="${escapeHtml(r.style.outlineWidth || 2)}" style="max-width:64px"/>
     </div>
 
+    ${r.translationPosition ? '<div class="region-actions"><button type="button" id="btnResetTranslationPosition">Đưa chữ dịch về vùng gốc</button></div>' : ""}
     <details class="adv-fields">
       <summary>Nâng cao</summary>
     <div class="row">
@@ -2315,6 +2361,12 @@ function renderFields() {
     r.style.keep = e.target.checked;
     renderOverlay();
     renderRegionsList();
+    schedulePersist();
+  });
+  on("#btnResetTranslationPosition", "click", () => {
+    delete r.translationPosition;
+    renderOverlay();
+    renderFields();
     schedulePersist();
   });
   on("#fldRot", "input", (e) => {
@@ -3766,7 +3818,7 @@ async function loadProjectFile(file) {
     applyToolsPos();
     if (resultRaf !== null) cancelAnimationFrame(resultRaf);
     resultRaf = null;
-    els.resultCanvas.width = 0;
+    clearResultRaster();
     await renderPages();
     await renderActive({ throwOnError: true });
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);

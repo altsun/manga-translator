@@ -63,3 +63,17 @@ The 324 gesture states now reject a missing preview refresh. A further 16
 refresh states verify the compare, text, keep and existing-node gates, with one
 negative control. The Chromium fixture checks the preview changes size before
 pointerup while its independent center remains fixed.
+
+Comparison editing is allowed only after a raster for the identical page object,
+source blob, and clean blob has been published. The 64-state gate model includes
+reused region IDs, missing pages, and replaced source/clean images; a mutant
+allowing a stale raster is rejected. The project-open fixture verifies that no
+result guides appear before the awaited canvas and that failures clear them.
+
+The 144 placement cases check that an inserted translated center stays within
+the image and does not move the source. The source inspector offers “Đưa chữ
+dịch về vùng gốc” even if a saved placement is no longer reachable on the image.
+When focused on a translated guide, the arrow keys move by one image pixel,
+or ten with Shift; Keep remains selection-only. Chromium checks keyboard focus,
+the reset, and both anchors by region ID, before and after saving and reloading.
+This does not guarantee that unusually large text fits near the image edge.
