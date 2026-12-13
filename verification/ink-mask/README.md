@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 34 unit tests and the three existing
+the detection edge is excluded. The 36 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -145,3 +145,16 @@ decoding and DOM/IndexedDB interactions still require real-browser acceptance.
 The old-workspace checkpoint is intentionally fail-closed on quota errors;
 the save-boundary test rejects a replacement if that checkpoint fails, and the
 UI now directs the user to export and reduce the current project before retrying.
+
+Archive validation remains sequential and now reports progress, limits each
+image decode to 20 seconds and all original/clean decoding to three minutes.
+The budget is mindful of older archives: it does not impose a page-count limit
+or silently drop undecodable clean layers. The browser timer can be delayed
+by a blocked event loop, and these are not ZIP expansion or memory limits.
+A 216-case timing matrix checks per-image/aggregate boundaries and no further
+decode after exhaustion. The IndexedDB double reproduces a quota request event
+before the transaction error is populated and verifies rejection only after
+abort. A source negative control demonstrates why an already-started page
+selection may persist during detached archive preparation but must not write
+after the editor has switched models. These checks do not run on a live
+browser, IndexedDB, or a real archive.

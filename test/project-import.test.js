@@ -111,3 +111,17 @@ test("archive dimensions are taken from each decoded original, not its metadata 
     await assert.rejects(importProject({}, async () => ({ width: 0, height: 10 })), /không đọc được/);
   } finally { globalThis.JSZip = prior; }
 });
+
+test("image decode budget is shared by original and clean images", async () => {
+  const { archiveDecodeBudget } = await import("../src/project.js");
+  let time = 0;
+  const limits = [];
+  const decode = archiveDecodeBudget(async (cost, limit) => {
+    limits.push(limit);
+    time += cost;
+  }, { total: 10, perImage: 6, now: () => time });
+  await decode(6);
+  await decode(4);
+  await assert.rejects(decode(1), { name: "TimeoutError" });
+  assert.deepEqual(limits, [6, 4]);
+});

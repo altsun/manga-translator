@@ -933,7 +933,7 @@ async function setActivePage(id) {
   selectedId = null;
   closeDrawers();
   await renderActive();
-  if (projectOpen.active || state !== model || state.activeId !== id) return;
+  if (state !== model || state.activeId !== id) return;
   renderPages();
   persistSoon();
 }
@@ -3545,7 +3545,9 @@ async function loadProjectFile(file) {
   let committed = false;
   try {
     const next = await prepareSavedProject(file, async (archive) => {
-      const candidate = await importProject(archive);
+      const candidate = await importProject(archive, undefined, {
+        onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
+      });
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
       if (!candidate.styles) candidate.styles = [];
       if (!candidate.palette) candidate.palette = [];
@@ -3587,9 +3589,10 @@ async function loadProjectFile(file) {
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);
+    const detail = e?.message || "Không thể đọc hoặc lưu project.";
     setStatus(committed
-      ? `Đã lưu project mới nhưng chưa hiển thị được: ${e.message}`
-      : `Lỗi mở project: ${e.message}`);
+      ? `Đã lưu project mới nhưng chưa hiển thị được: ${detail}`
+      : `Lỗi mở project: ${detail}`);
   } finally {
     const pending = projectOpen.finish();
     document.body.inert = wasInert;

@@ -343,7 +343,7 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive\(\{ throwOnError: true \}\);\s*await renderPages\(\);\s*setStatus\(/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive, undefined, \{[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive\(\{ throwOnError: true \}\);\s*await renderPages\(\);\s*setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }
@@ -503,3 +503,42 @@ try {
   }
 } finally { globalThis.JSZip = oldZip; }
 console.log(`${dimensionsCases} decoded-dimension states passed; success requires the awaited page list.`);
+
+const { archiveDecodeBudget } = await import("../../src/project.js");
+let budgetCases = 0;
+for (const first of [0, 1, 2, 3, 4, 5]) for (const second of [0, 1, 2, 3, 4, 5]) {
+  for (const third of [0, 1, 2, 3, 4, 5]) {
+    let time = 0;
+    let counts = 0;
+    let consumed = 0;
+    const decode = archiveDecodeBudget(async (duration, allowance) => {
+      counts++;
+      assert.equal(allowance, Math.min(4, 7 - consumed));
+      time += duration;
+    }, { total: 7, perImage: 4, now: () => time });
+    for (const cost of [first, second, third]) {
+      if (consumed >= 7) {
+        const prior = counts;
+        await assert.rejects(decode(cost), { name: "TimeoutError" });
+        assert.equal(counts, prior);
+        break;
+      } else if (cost > Math.min(4, 7 - consumed)) {
+        await assert.rejects(decode(cost), { name: "TimeoutError" });
+        break;
+      } else await decode(cost);
+      consumed += cost;
+    }
+    budgetCases++;
+  }
+}
+const selectPage = mainSource.slice(mainSource.indexOf("async function setActivePage("),
+  mainSource.indexOf("const imageDisplay ="));
+function checkPageCompletion(source) {
+  assert.match(source, /await renderActive\(\);\s*if \(state !== model \|\| state.activeId !== id\) return;\s*renderPages\(\);\s*persistSoon\(\);/);
+}
+checkPageCompletion(selectPage);
+assert.throws(() => checkPageCompletion(selectPage.replace(
+  "if (state !== model", "if (projectOpen.active || state !== model")));
+assert.match(projectSource, /requestError \?\?= event.target\?\.error \?\? t.error;/);
+assert.match(projectSource, /t.onabort = \(\) => reject\(requestError \?\? t.error \?\? new Error/);
+console.log(`${budgetCases} decode-budget sequences and a lost-selection control passed.`);

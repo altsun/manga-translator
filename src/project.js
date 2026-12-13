@@ -75,9 +75,13 @@ export async function persist(state) {
       }
       meta.put({ name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [] }, "state");
     };
+    let requestError;
     t.oncomplete = () => resolve();
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    t.onerror = (event) => {
+      // The request error bubbles before IDBTransaction.error is populated.
+      requestError ??= event.target?.error ?? t.error;
+    };
+    t.onabort = () => reject(requestError ?? t.error ?? new Error("Không lưu được project."));
   });
 }
 
@@ -172,13 +176,39 @@ export async function exportProject(state) {
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
-async function decodeArchiveImage(blob) {
+const ARCHIVE_DECODE_LIMIT_MS = 180_000;
+const IMAGE_DECODE_LIMIT_MS = 20_000;
+const archiveDecodeTimeout = () => new DOMException("Đọc ảnh quá thời gian. Thử mở một project nhỏ hơn.", "TimeoutError");
+
+export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
+    perImage = IMAGE_DECODE_LIMIT_MS, now = () => performance.now() } = {}) {
+  let spent = 0;
+  return async (blob) => {
+    const budget = Math.min(perImage, total - spent);
+    if (budget <= 0) throw archiveDecodeTimeout();
+    const start = now();
+    const size = await decode(blob, budget);
+    const elapsed = now() - start;
+    spent += elapsed;
+    if (elapsed > budget) throw archiveDecodeTimeout();
+    return size;
+  };
+}
+
+async function decodeArchiveImage(blob, timeoutMs) {
+  const image = new Image();
   const url = URL.createObjectURL(blob);
+  let timeout;
   try {
-    const image = await loadImage(url);
-    await image.decode();
+    image.src = url;
+    await Promise.race([
+      image.decode(),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(archiveDecodeTimeout()), timeoutMs); }),
+    ]);
     return { width: image.naturalWidth, height: image.naturalHeight };
   } finally {
+    clearTimeout(timeout);
+    image.removeAttribute("src");
     URL.revokeObjectURL(url);
   }
 }
@@ -228,7 +258,8 @@ function archiveList(value) {
 
 // Validate into a detached candidate before the caller changes the editor
 // or writes anything to IndexedDB. Decode sequentially for large archives.
-export async function importProject(file, decodeImage = decodeArchiveImage) {
+export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress } = {}) {
+  const decodeWithinBudget = archiveDecodeBudget(decodeImage);
   const zip = await JSZip.loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
@@ -252,8 +283,10 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
     ...preset, style: archiveStyle(preset.style, 24, invalidStyle),
   }));
   const ids = new Set();
-  for (const p of archiveList(data.pages)) {
+  const importedPages = archiveList(data.pages);
+  for (const p of importedPages) {
     const pageLabel = state.pages.length + 1;
+    onProgress?.(pageLabel, importedPages.length);
     if (!archiveObject(p) || typeof p.imageFile !== "string" ||
         (p.cleanFile != null && typeof p.cleanFile !== "string") ||
         (p.id != null && typeof p.id !== "string")) throw new Error(`Trang ${pageLabel} không hợp lệ.`);
@@ -282,12 +315,13 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
     }
     let size;
     try {
-      size = await decodeImage(typed);
+      size = await decodeWithinBudget(typed);
       if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
         throw new Error("Invalid decoded image dimensions");
       }
-      if (cleanBlob) await decodeImage(cleanBlob);
-    } catch {
+      if (cleanBlob) await decodeWithinBudget(cleanBlob);
+    } catch (err) {
+      if (err?.name === "TimeoutError") throw err;
       throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
     }
     state.pages.push({
