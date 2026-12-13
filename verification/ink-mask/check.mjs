@@ -639,8 +639,11 @@ for (const width of [12, 16, 20]) for (const height of [12, 16]) for (const tone
           for (const p of ink.slice(0, badInner)) write(p, 130);
           for (const p of ink.slice(badInner, badInner + alt)) write(p, tone - 1);
           for (const p of outside.slice(0, badRim)) write(p, 130);
-          const admitted = badInner <= Math.floor(n * .02) &&
-            badRim <= Math.floor(m * .1) && badInner + alt <= Math.floor(n * .2);
+          const nearGlyph = (p) => Math.max(Math.abs(p % width - gx), Math.abs(Math.floor(p / width) - gy)) <= 3;
+          const darkSamples = ink.slice(0, badInner).concat(outside.slice(0, badRim));
+          const intactNeighborhood = !darkSamples.some(nearGlyph);
+          const admitted = badInner <= Math.floor(n * .02) && badInner + alt <= Math.floor(n * .2) &&
+            (badRim <= Math.floor(m * .1) || intactNeighborhood);
           assert.deepEqual(flatPaperColor(data, width, height, [[gx, gy, 1]]), admitted ? [tone, tone, tone] : null);
           paperCases++;
         }
@@ -652,3 +655,32 @@ const checkPaperRouting = (code) => {
 checkPaperRouting(routine);
 assert.throws(() => checkPaperRouting(routine.replace("pathShape(octx, shape);", "octx.fillRect(bb.x, bb.y, bb.w, bb.h);")));
 console.log(`${paperCases} flat-paper admission cases and a broad-paint wiring negative control passed.`);
+
+// Force a failing rim with a black frame; the exact-distance oracle moves
+// the unchanged glyph mask toward and away from that frame.
+let nearPaperCases = 0;
+for (const width of [18, 24, 30]) for (const height of [16, 22, 28])
+  for (const side of ["left", "right", "top", "bottom"]) for (const gap of [1, 2, 3, 4, 5, 6]) {
+    const frame = (x, y) => side === "left" ? x < 2 : side === "right" ? x >= width - 2 :
+      side === "top" ? y < 2 : y >= height - 2;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (frame(x, y)) {
+      const p = (y * width + x) * 4;
+      data.fill(0, p, p + 3);
+    }
+    const x = side === "left" ? 1 + gap : side === "right" ? width - 2 - gap : Math.floor(width / 2);
+    const y = side === "top" ? 1 + gap : side === "bottom" ? height - 2 - gap : Math.floor(height / 2);
+    const runs = [[x, y, 1]];
+    assert.deepEqual(flatPaperColor(data, width, height, runs), gap > 3 ? [255, 255, 255] : null);
+    nearPaperCases++;
+  }
+const neighborhoodCode = readFileSync(new URL("../../src/flat-paper.js", import.meta.url), "utf8");
+const blockedHalo = new Function(neighborhoodCode.replace("export function", "function")
+  .replace("&& !hasMatchingNeighborhood(rgba, width, height, runs, masked, color)", "") + "; return flatPaperColor;")();
+const framed = new Uint8ClampedArray(24 * 20 * 4).fill(255);
+for (let y = 0; y < 20; y++) for (const x of [0, 1]) {
+  const p = (y * 24 + x) * 4;
+  framed.fill(0, p, p + 3);
+}
+assert.throws(() => assert.deepEqual(blockedHalo(framed, 24, 20, [[8, 8, 2]]), [255, 255, 255]));
+console.log(nearPaperCases + " panel-border distance cases and old rim-only negative control passed.");

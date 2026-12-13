@@ -47,3 +47,11 @@ test("paper scoring rejects texture and does not infer a color from the masked p
   assert.equal(flatPaperColor(data, 16, 16, runs), null);
   assert.equal(flatPaperColor(data, 16, 16, []), null);
 });
+
+test("a panel line at the crop edge does not block solid white far from it", () => {
+  const w = 24, h = 20;
+  const image = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (const x of [0, 1]) image.fill(15, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  assert.deepEqual(flatPaperColor(image, w, h, [[8, 8, 2]]), [255, 255, 255]);
+  assert.equal(flatPaperColor(image, w, h, [[4, 8, 2]]), null);
+});

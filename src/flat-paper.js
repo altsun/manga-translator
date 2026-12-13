@@ -1,3 +1,28 @@
+// Check only unmasked neighbors of the glyphs. A panel line at the far edge
+// of the detector's box should not disqualify otherwise uniform paper.
+function hasMatchingNeighborhood(rgba, width, height, runs, masked, color) {
+  const nearby = new Uint8Array(width * height);
+  const radius = 3;
+  for (const [x, y, length] of runs) {
+    const x0 = Math.max(0, x - radius);
+    const x1 = Math.min(width, x + length + radius);
+    for (let yy = Math.max(0, y - radius); yy <= Math.min(height - 1, y + radius); yy++) {
+      nearby.fill(1, yy * width + x0, yy * width + x1);
+    }
+  }
+  let samples = 0;
+  for (let p = 0; p < nearby.length; p++) {
+    if (!nearby[p] || masked[p]) continue;
+    const k = p * 4;
+    const r = rgba[k], g = rgba[k + 1], b = rgba[k + 2];
+    if (rgba[k + 3] !== 255 || Math.min(r, g, b) < 240 ||
+        Math.max(r, g, b) - Math.min(r, g, b) > 8 ||
+        Math.abs(r - color[0]) > 15 || Math.abs(g - color[1]) > 15 || Math.abs(b - color[2]) > 15) return false;
+    samples++;
+  }
+  return samples >= 16;
+}
+
 // A conservative bypass for nearly uniform, light neutral paper. The caller
 // uses the original-resolution sparse glyph mask for the actual paint.
 export function flatPaperColor(rgba, width, height, runs) {
@@ -35,6 +60,8 @@ export function flatPaperColor(rgba, width, height, runs) {
     }
   }
   if (interior < 32 || rim < 16 || nearInterior * 100 < interior * 98 ||
-      nearRim * 100 < rim * 90 || modeCount * 100 < interior * 80) return null;
-  return [245 + Math.floor(mode / 121), 245 + Math.floor(mode / 11) % 11, 245 + mode % 11];
+      modeCount * 100 < interior * 80) return null;
+  const color = [245 + Math.floor(mode / 121), 245 + Math.floor(mode / 11) % 11, 245 + mode % 11];
+  if (nearRim * 100 < rim * 90 && !hasMatchingNeighborhood(rgba, width, height, runs, masked, color)) return null;
+  return color;
 }

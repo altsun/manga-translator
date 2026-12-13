@@ -258,3 +258,16 @@ rectangle. The regression exercises the actual inpaint entry point with a
 recording canvas and no model runtime. All passed. This heuristic does not
 recognize every textured or colored background, and a synthetic canvas is
 not browser or LaMa acceptance. No user images are included in tests.
+
+
+### Distant panel lines inside the crop
+
+A dark crop rim can be bypassed only when the unchanged ink-mask runs have
+at least 16 unmasked samples within three pixels and every such sample is
+opaque, light neutral and close to the dominant interior tone. The sampling
+neighborhood is not an erase area. A dark line close to any selected pixel
+still forces the existing LaMa route when the crop rim is dark. The verifier
+runs 216 combinations of frame side, box dimensions and glyph-to-frame
+distance, and rejects the former rim-only implementation. It also retains
+the 972 admission cases and the whole-rectangle painting control. All passed
+with synthetic inputs; no private image is included.
