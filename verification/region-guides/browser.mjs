@@ -114,6 +114,19 @@ try {
   check(qBefore !== qRight().getAttribute("points") && qSource === qLeft().getAttribute("points"), "independent quad placement");
   pointer(win, "pointerup", qr.left + 25, qr.top + 17);
   get("#compareToggle").click();
+  const preview = () => get("#overlay [data-preview-for='" + left().dataset.id + "']");
+  let solo = left();
+  const bounds = solo.getBoundingClientRect();
+  pointer(solo.querySelector('[data-dir="se"]'), "pointerdown", bounds.right, bounds.bottom);
+  solo = left();
+  const oldPreview = preview();
+  const anchorX = parseFloat(oldPreview.style.left) + parseFloat(oldPreview.style.width) / 2;
+  pointer(win, "pointermove", bounds.right + 18, bounds.bottom + 15);
+  check(solo === left(), "single-pane guide retains drag identity");
+  check(oldPreview !== preview() && preview().style.width === solo.style.width, "single-pane preview follows live resize");
+  check(Math.abs(parseFloat(preview().style.left) + parseFloat(preview().style.width) / 2 - anchorX) < 0.01,
+    "single-pane resize keeps independent text center");
+  pointer(win, "pointerup", bounds.right + 18, bounds.bottom + 15);
   get("#showBoxes").click();
   check(!get("#overlay .box") && !get("#resultRegions .box"), "single-pane guides off");
   check([...frame.contentDocument.querySelectorAll("#overlay .preview")].some(n => n.textContent === "…"), "actual punctuation retained");

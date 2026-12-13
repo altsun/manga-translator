@@ -1293,6 +1293,21 @@ function renderResultRegions(page, scale) {
   els.resultRegions.replaceChildren(...nodes);
 }
 
+function translatedPreview(r, scale) {
+  const translated = translationRegion(r);
+  const { w, h } = regionSize(translated);
+  const preview = makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), scale);
+  preview.dataset.previewFor = r.id;
+  return preview;
+}
+
+function refreshSinglePanePreview(r, scale) {
+  if (state.display.compare || !r.text || r.style.keep) return;
+  // Do not rebuild the original overlay: the in-progress resize owns its box.
+  const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
+  if (current) current.replaceWith(translatedPreview(r, scale));
+}
+
 function renderOverlay() {
   syncOverflowWarning();
   const page = activePage();
@@ -1339,9 +1354,7 @@ function renderOverlay() {
   if (showResultOnOrig) {
     for (const r of page.regions) {
       if (!r.text || r.style.keep) continue;
-      const translated = translationRegion(r);
-      const { w, h } = regionSize(translated);
-      frag.appendChild(makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), s));
+      frag.appendChild(translatedPreview(r, s));
     }
   }
   for (const r of page.regions) {
@@ -1752,6 +1765,7 @@ window.addEventListener("pointermove", (e) => {
     r.y = Math.round(ncy - nh / 2);
   }
   positionBox(drag.boxEl, r, s);
+  refreshSinglePanePreview(r, s);
   renderResultRegions(activePage(), s);
   scheduleOverlayFills();
   e.preventDefault();

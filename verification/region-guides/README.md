@@ -56,3 +56,10 @@ preview and PNG export draw text at the translated position. The browser fixture
 checks shared selection, independent movement in both directions, polygon
 selection and movement, a changed translation raster, and save/reload. The
 browser does not run OCR/LaMa, access actual artwork, or test native Safari/Firefox.
+
+Rectangle resize in single-pane mode also refreshes that region's detached text
+preview during pointermove without replacing the guide that owns the resize.
+The 324 gesture states now reject a missing preview refresh. A further 16
+refresh states verify the compare, text, keep and existing-node gates, with one
+negative control. The Chromium fixture checks the preview changes size before
+pointerup while its independent center remains fixed.

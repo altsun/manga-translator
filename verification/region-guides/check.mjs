@@ -102,11 +102,11 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
   const originalBox = new Node();
   const drag = { mode, dir, region, start: {x: 0, y: 0}, orig: {...region}, boxEl: originalBox };
   const before = JSON.stringify(region);
-  let refreshed = 0;
+  let refreshed = 0, singlePreview = 0;
   let prevented = false;
   const state = { display: { scale, compare } };
   const runtime = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
-    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills", "pinTranslationPosition", "scheduleResult", "els",
+    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills", "pinTranslationPosition", "scheduleResult", "els", "refreshSinglePanePreview",
     positionSource + source);
   runtime({addEventListener(name, handler) {
     assert.equal(name, "pointermove");
@@ -119,10 +119,16 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
     assert.equal(drag.boxEl, originalBox);
     for (const [key, coord] of Object.entries({left: "x", top: "y", width: "w", height: "h"}))
       assert.equal(originalBox.style[key], `${region[coord] * scale}px`, "original geometry current at result redraw");
-  }, noop, pinTranslationPosition, noop, {resultStage: {}});
+  }, noop, pinTranslationPosition, noop, {resultStage: {}}, (r, s) => {
+    assert.equal(r, region);
+    assert.equal(s, scale);
+    assert.equal(originalBox.style.width, `${r.w * s}px`);
+    singlePreview++;
+  });
   assert.notEqual(JSON.stringify(region), before);
   if (mode === "move") assert.deepEqual(translationCenter(region), regionCenter(base));
   assert.equal(refreshed, 1, "refresh guides before pointer release");
+  assert.equal(singlePreview, 1, "refresh the single-pane preview before pointer release");
   assert.ok(prevented);
 }
 let gestures = 0;
@@ -136,6 +142,7 @@ for (const dir of ["move", "nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
 }
 for (const source of [
   moveSource.replace("  renderResultRegions(activePage(), s);\n", ""),
+  moveSource.replace("  refreshSinglePanePreview(r, s);\n", ""),
   moveSource.replace("positionBox(drag.boxEl, r, s);", "positionBox({style:{}}, r, s);"),
 ]) {
   assert.notEqual(source, moveSource);
@@ -143,7 +150,7 @@ for (const source of [
     mode:"move", dir:"move", scale:2, rot:0, dx:80, dy:75, compare:true,
   }), assert.AssertionError);
 }
-console.log(`Region guides: ${gestures} bounded pointer-move states and 2 rejected mutants.`);
+console.log(`Region guides: ${gestures} bounded pointer-move states and 3 rejected mutants.`);
 
 const resultGesture = (source, region, sample) => {
   const original = {...region};
@@ -154,11 +161,11 @@ const resultGesture = (source, region, sample) => {
     orig:translationCenter(region), moved:sample.started};
   const handle = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
     "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills",
-    "pinTranslationPosition", "scheduleResult", "els", source);
+    "pinTranslationPosition", "scheduleResult", "els", "refreshSinglePanePreview", source);
   handle({addEventListener(name, fn) { assert.equal(name, "pointermove"); fn(sample); }},
     drag, {active:false}, null, null, {display:{scale:2}},
     (e, from) => { assert.equal(from, stage); return {x:e.dx, y:e.dy}; }, () => page,
-    () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage});
+    () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage}, noop);
   const moved = !sample.stale && sample.pointerId === 1 &&
     (sample.started || Math.round(sample.dx) !== 0 || Math.round(sample.dy) !== 0);
   assert.equal(renders, Number(moved));
@@ -253,3 +260,33 @@ for (const skipErase of [false,true]) {
   }
 }
 console.log(`Region guides: ${rasterStates} source-mask / translated-render observations across preview and export.`);
+
+const refreshStart = main.indexOf("function refreshSinglePanePreview(");
+const refreshCode = main.slice(refreshStart, main.indexOf("function renderOverlay(", refreshStart));
+let refreshStates = 0;
+function checkRefresh(code, compare, hasText, keep, hasNode) {
+  const region = {...base, text: hasText ? base.text : "", style: {keep}};
+  const expected = !compare && hasText && !keep && hasNode;
+  let replaced = false;
+  const replacement = {};
+  const current = {replaceWith(node) {assert.equal(node, replacement); replaced = true;}};
+  const get = new Function("state", "els", "CSS", "translatedPreview",
+    code + "\nreturn refreshSinglePanePreview;");
+  get({display:{compare}}, {overlay:{querySelector(selector) {
+    assert.equal(selector, '[data-preview-for="r"]');
+    return hasNode ? current : null;
+  }}}, {escape:s => s}, (r,s) => {
+    assert.equal(r,region); assert.equal(s,2); return replacement;
+  })(region, 2);
+  assert.equal(replaced, expected);
+}
+for (const compare of [true,false])
+for (const hasText of [true,false])
+for (const keep of [true,false])
+for (const hasNode of [true,false]) {
+  checkRefresh(refreshCode, compare, hasText, keep, hasNode);
+  refreshStates++;
+}
+assert.throws(() => checkRefresh(refreshCode.replace("state.display.compare || ", ""),
+  true,true,false,true), assert.AssertionError);
+console.log(`Region guides: ${refreshStates} detached-preview refresh states and one rejected mutant.`);
