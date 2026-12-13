@@ -40,3 +40,22 @@ third-party packages and does not replace the bounded verifier above.
   The old flag-only transition is rejected. Inspector, opt-in and preset
   application use the same promotion path; an explicit preset size can still
   intentionally change the cap.
+
+### Hyphenated speech-balloon text
+
+Run `node verification/translation-display/check.mjs` and
+`node --test test/translation-display.test.js`. The bounded checker enumerates
+3,456 combinations of 2 × 2 letters, 2 existing hyphens, 6 × 6 segment lengths,
+and 12 available widths. It requires a compound to stay whole when it fits.
+When only its two halves fit, the break must follow the hyphen. At smaller
+widths it checks text preservation, fitting lines and no displaced hyphen in
+this finite domain. An additional 576 cases check that a whole compound moves intact
+when it fits a fresh line but not the occupied one. Negative controls for
+arbitrary character splitting and splitting a compound that fits a fresh
+line are both rejected. A recording canvas must draw the exact same lines as the
+layout used by the preview. Unit tests also cover manual breaks, dialogue
+prefixes, combining accents and auto-fit. All checks passed.
+
+Limits: widths are synthetic; the result does not assert native browser
+font metrics, every Unicode line-breaking rule, or readability in a box
+narrower than the preceding grapheme plus hyphen.

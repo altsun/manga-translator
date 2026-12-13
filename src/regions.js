@@ -281,6 +281,11 @@ export function applyTransform(text, transform) {
   return t;
 }
 
+// ASCII and typographic hyphens between letters are soft break points.
+const COMPOUND_BREAK = /(?<=[\p{L}\p{M}][-‐])(?=\p{L})/u;
+const graphemes = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
 export function wrapText(ctx, tokens, maxWidth) {
   const lines = [];
   let line = "";
@@ -288,21 +293,41 @@ export function wrapText(ctx, tokens, maxWidth) {
     lines.push(line.trimEnd());
     line = "";
   };
+  const fits = (text) => ctx.measureText(text).width <= maxWidth;
+  const place = (part, keepTrailingHyphen = false) => {
+    if (line && !fits(line + part)) push();
+    if (!line && !fits(part)) {
+      const chars = graphemes
+        ? Array.from(graphemes.segment(part), ({ segment }) => segment) : Array.from(part);
+      if (keepTrailingHyphen && chars.length > 1) {
+        const pair = chars.at(-2) + chars.at(-1);
+        if (fits(pair)) chars.splice(-2, 2, pair);
+      }
+      for (const ch of chars) {
+        if (line && !fits(line + ch)) push();
+        line += ch;
+      }
+    } else {
+      line += part;
+    }
+  };
   for (const tok of tokens) {
     if (tok === " ") {
       if (line) line += " ";
       continue;
     }
-    if (line && ctx.measureText(line + tok).width > maxWidth) push();
-    if (ctx.measureText(tok).width > maxWidth && !line) {
-      // An oversized token may also arrive immediately after wrapping a line.
-      for (const ch of tok) {
-        if (line && ctx.measureText(line + ch).width > maxWidth) push();
-        line += ch;
-      }
-    } else {
+    if (fits(line + tok)) {
       line += tok;
+      continue;
     }
+    if (fits(tok)) {
+      place(tok);
+      continue;
+    }
+    // Try existing hyphens before emergency character wrapping, without
+    // inserting spaces or touching a word that already fits on this line.
+    const parts = tok.split(COMPOUND_BREAK);
+    for (let i = 0; i < parts.length; i++) place(parts[i], i < parts.length - 1);
   }
   push();
   return lines.length ? lines : [""];
