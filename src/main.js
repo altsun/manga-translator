@@ -2880,8 +2880,8 @@ async function runInpaint(pageArg) {
   const tInpaint0 = performance.now();
   setBusy(true);
   try {
-    setStatus("Đang tải model xoá chữ (LaMa ~60MB, chỉ lần đầu)…", true);
-    const { canvas, processed, skipped } = await inpaintImage(img, page.regions, {
+    setStatus("Đang kiểm tra vùng chữ cần xoá…", true);
+    const { canvas, processed, skipped, flat } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
         else if (phase === "cache") setStatus("Model đã có trong cache.", true);
@@ -2905,6 +2905,7 @@ async function runInpaint(pageArg) {
     }
     const epI = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
     if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+    else if (flat) setStatus(`Đã xoá ${processed} vùng (${flat} nền phẳng, ${processed - flat} LaMa).`, false, true);
     else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
     return { skipped };
   } catch (err) {
