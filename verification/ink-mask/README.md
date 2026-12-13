@@ -42,3 +42,26 @@ accounting. A synthetic canvas test exercises the empty-mask path through
 receive a whole coarse cell for a single thin stroke; that does not widen the
 native-resolution composite clip. This does not establish browser rendering
 or the output quality of the real ONNX model. The manual brush path is unchanged.
+
+## Non-AI preview and export
+
+Detected text-mode regions do not paint at all until they have nonblank
+translated text. Once translated, a supported rectangular region may paint
+only its selected native-resolution runs, without blur or rectangle fallback.
+Compare/PNG/ZIP render from the canvas policy; single-pane editing draws the
+same runs as SVG on the original. Existing LaMa clean rasters and explicit
+manual/bubble fills are unchanged. An ambiguous dark, rotated or unreadable
+region keeps the source pixels; translated text can overlap the original in
+that case, so use the manual eraser for those regions.
+
+The Node checker above passed 432 classification/style/content/background
+states and two routing mutations. An independent pixel set defines the
+expected one-pixel halo on the synthetic light page, and the frame touching
+the detection edge is excluded. The 23 unit tests and the three existing
+verifiers passed, and the actual static staging command succeeded.
+
+For browser-level checks, open `verification/ink-mask/fallback-browser.html`
+from the local server (`npm run serve`) and expect PASS. This fixture compares
+actual preview pixels and decoded PNG pixels for synthetic art. The local
+Chromium launcher had no browser binary, so the browser fixture, single-pane
+visual appearance and the real manga/model are not verified by these runs.

@@ -29,6 +29,7 @@ import {
   regionBounds,
   rectCorners,
 } from "./regions.js";
+import { detectedInkFill, detectedInkSvgPath, usesDetectedInk } from "./detected-fill.js";
 import { renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
@@ -1099,6 +1100,7 @@ function regionClass(r) {
 const SVGNS = "http://www.w3.org/2000/svg";
 
 function rectFillDiv(r) {
+  if (usesDetectedInk(r)) return null;
   const sh = eraseShape(r);
   if (!sh || sh.kind !== "rect") return null;
   const el = document.createElement("div");
@@ -1175,7 +1177,7 @@ function renderOverlay() {
   // 1) vùng tô nền cho hình chữ nhật (kể cả xoay) — dùng DOM để kéo mượt
   if (showResultOnOrig) {
     for (const r of page.regions) {
-      if (r.shape === "quad") continue;
+      if (r.shape === "quad" || usesDetectedInk(r)) continue;
       const sh = eraseShape(r);
       if (!sh || sh.kind !== "rect") continue;
       const fill = document.createElement("div");
@@ -1211,10 +1213,38 @@ function renderOverlay() {
   svg.style.top = "0";
   svg.style.pointerEvents = "none";
 
+  if (showResultOnOrig &&
+      page.regions.some((r) => usesDetectedInk(r) && r.text?.trim())) {
+    const layer = document.createElementNS(SVGNS, "g");
+    svg.appendChild(layer);
+    getPageImage(page).then(({ img }) => {
+      if (!layer.isConnected || activePage() !== page || state.display.compare) return;
+      let pixels = null;
+      const read = (x, y, w, h) => {
+        if (!pixels) {
+          const scratch = document.createElement("canvas");
+          scratch.width = W;
+          scratch.height = H;
+          pixels = scratch.getContext("2d");
+          pixels.drawImage(img, 0, 0);
+        }
+        return pixels.getImageData(x, y, w, h).data;
+      };
+      for (const r of page.regions) {
+        const shape = detectedInkFill(r, W, H, read);
+        if (!shape) continue;
+        const path = document.createElementNS(SVGNS, "path");
+        path.setAttribute("d", detectedInkSvgPath(shape));
+        path.setAttribute("fill", r.style.fillColor || "#fff");
+        layer.appendChild(path);
+      }
+    }).catch(() => { /* Keep the source image when pixels are unavailable. */ });
+  }
+
   for (const r of page.regions) {
     if (r.shape !== "quad" || !r.quad) continue;
     const selected = r.id === selectedId;
-    if (showResultOnOrig && r.style.fill && r.style.eraseMode !== "none" && !r.style.keep) {
+    if (showResultOnOrig && !usesDetectedInk(r) && r.style.fill && r.style.eraseMode !== "none" && !r.style.keep) {
       const f = document.createElementNS(SVGNS, "polygon");
       f.setAttribute("points", r.quad.map((p) => `${p[0]},${p[1]}`).join(" "));
       f.setAttribute("fill", r.style.fillColor || "#fff");

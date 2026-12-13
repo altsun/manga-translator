@@ -136,3 +136,39 @@ assertEmptyGuard(routine);
 assert.throws(() => assertEmptyGuard(routine.replace("if (!mask)", "if (false)")));
 assert.throws(() => assertEmptyGuard(routine.replace("processed++;", "")));
 console.log(`${projections} exact-overlap projections and four negative controls passed.`);
+
+const { detectedInkFill, usesDetectedInk } = await import("../../src/detected-fill.js");
+let fillStates = 0;
+for (const cls of ["text_bubble", "text_free", "manual"]) {
+  for (const eraseMode of ["text", "bubble", "none"]) {
+    for (const text of ["", " \t", "translation"]) {
+      for (const keep of [false, true]) for (const fill of [false, true]) {
+        for (const rot of [0, 10]) for (const tone of [255, 50]) {
+          const detected = cls !== "manual" && eraseMode === "text";
+          const expected = detected && text === "translation" && !keep && fill && !rot && tone === 255;
+          const r = { cls, shape: "rect", x: 10, y: 12, w, h, text, rot, style: { eraseMode, keep, fill } };
+          assert.equal(usesDetectedInk(r), detected);
+          const actual = detectedInkFill(r, 100, 100, () => rgb([...border, [8, 4]], tone));
+          assert.equal(!!actual, expected);
+          if (expected) {
+            assert.deepEqual([actual.x, actual.y], [10, 12]);
+            assert.deepEqual(pixels(actual.runs), new Set(["8,4", "7,4", "9,4", "8,3", "8,5"]));
+          }
+          fillStates++;
+        }
+      }
+    }
+  }
+}
+const renderSource = readFileSync(new URL("../../src/render.js", import.meta.url), "utf8");
+const mainSource = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+function checkFillWiring(render, main) {
+  assert.match(render, /usesDetectedInk\(r\)\s*\? detectedInkFill\([\s\S]+?: eraseShape\(r\)/);
+  assert.match(render, /s\.kind === "runs" \? 0 : r\.style\.feather/);
+  assert.match(main, /r\.shape === "quad" \|\| usesDetectedInk\(r\)\) continue/);
+  assert.match(main, /showResultOnOrig && !usesDetectedInk\(r\) && r\.style\.fill/);
+}
+checkFillWiring(renderSource, mainSource);
+assert.throws(() => checkFillWiring(renderSource.replace("? detectedInkFill", "? eraseShape"), mainSource));
+assert.throws(() => checkFillWiring(renderSource, mainSource.replace('r.shape === "quad" || usesDetectedInk(r)', 'r.shape === "quad"')));
+console.log(`${fillStates} fallback policy states and two broad-fill wiring mutations passed.`);

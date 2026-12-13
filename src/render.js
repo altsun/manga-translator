@@ -1,5 +1,7 @@
 import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize } from "./regions.js";
 
+import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
+
 let measureCtx = null;
 function getMeasureCtx() {
   if (!measureCtx) {
@@ -22,13 +24,18 @@ export function computeLayout(region, preferredSize) {
 }
 
 function drawMasks(ctx, regions) {
-  for (const r of regions) {
-    const s = eraseShape(r);
+  // Inspect the original pixels before painting any region, including overlapping fills.
+  const shapes = regions.map((r) => usesDetectedInk(r)
+    ? detectedInkFill(r, ctx.canvas.width, ctx.canvas.height,
+        (x, y, w, h) => ctx.getImageData(x, y, w, h).data)
+    : eraseShape(r));
+  for (const [i, r] of regions.entries()) {
+    const s = shapes[i];
     if (!s) continue;
-    const feather = r.style.feather || 0;
+    const feather = s.kind === "runs" ? 0 : r.style.feather || 0;
     if (feather > 0) ctx.filter = `blur(${feather}px)`;
     ctx.fillStyle = r.style.fillColor || "#ffffff";
-    if (s.kind === "poly") {
+    if (s.kind === "poly" || s.kind === "runs") {
       pathShape(ctx, s);
       ctx.fill();
     } else if (s.rot) {
