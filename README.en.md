@@ -53,6 +53,8 @@ The static server (`scripts/serve.mjs`) sets **COOP/COEP** headers to enable mul
 
 ## Deploy (e.g. Firebase Hosting)
 
+For this fork, follow the [manual Firebase Hosting setup](./docs/fork-hosting.md).
+
 Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 
 ```json
