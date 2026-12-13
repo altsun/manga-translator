@@ -91,6 +91,7 @@ test("hyphenated compounds break after the hyphen instead of splitting the suffi
     const text = `Bánh cream${hyphen}pie.`;
     assert.deepEqual(fitText(metrics(), text, 52, 64, style).lines, ["Bánh", `cream${hyphen}`, "pie."]);
     assert.deepEqual(fitText(metrics(), text, 150, 64, style).lines, [text]);
+    assert.deepEqual(fitText(metrics(), text, 70, 64, style).lines, ["Bánh", `cream${hyphen}pie.`]);
   }
   assert.deepEqual(fitText(metrics(), "Bánh cream-pie.", 44, 64, defaultStyle(12)).lines,
     ["Bánh", "cream-", "pie."]);

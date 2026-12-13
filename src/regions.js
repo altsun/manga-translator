@@ -320,6 +320,10 @@ export function wrapText(ctx, tokens, maxWidth) {
       line += tok;
       continue;
     }
+    if (fits(tok)) {
+      place(tok);
+      continue;
+    }
     // Try existing hyphens before emergency character wrapping, without
     // inserting spaces or touching a word that already fits on this line.
     const parts = tok.split(COMPOUND_BREAK);

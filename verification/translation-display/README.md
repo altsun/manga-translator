@@ -49,8 +49,10 @@ Run `node verification/translation-display/check.mjs` and
 and 12 available widths. It requires a compound to stay whole when it fits.
 When only its two halves fit, the break must follow the hyphen. At smaller
 widths it checks text preservation, fitting lines and no displaced hyphen in
-this finite domain. A negative control models arbitrary character splitting
-and is rejected. A recording canvas must draw the exact same lines as the
+this finite domain. An additional 576 cases check that a whole compound moves intact
+when it fits a fresh line but not the occupied one. Negative controls for
+arbitrary character splitting and splitting a compound that fits a fresh
+line are both rejected. A recording canvas must draw the exact same lines as the
 layout used by the preview. Unit tests also cover manual breaks, dialogue
 prefixes, combining accents and auto-fit. All checks passed.
 

@@ -179,10 +179,16 @@ function assertHyphenBoundary(wrap, left, dash, right, safeWidth) {
 }
 const bound = (text, width) => fitText(fakeContext(), text, width + 4, 200, fixedMetrics);
 let hyphenStates = 0;
+let intactNextLineStates = 0;
 for (const l of glyphs) for (const r of glyphs) for (const dash of ["-", "‐"]) {
   for (let leftCount = 1; leftCount <= 6; leftCount++) for (let rightCount = 1; rightCount <= 6; rightCount++) {
     const left = l.repeat(leftCount);
     const right = r.repeat(rightCount);
+    const compound = left + dash + right;
+    for (const cells of [compound.length, compound.length + 1]) {
+      assert.deepEqual(bound(`x ${compound}`, cells * 6).lines, ["x", compound]);
+      intactNextLineStates++;
+    }
     for (let cells = 2; cells <= 13; cells++) {
       const whole = left + dash + right;
       if (whole.length <= cells) assert.deepEqual(bound(whole, cells * 6).lines, [whole]);
@@ -204,6 +210,18 @@ assert.throws(() => assertHyphenBoundary((text, width) => {
   return { lines };
 }, "cream", "-", "pie.", 48), { name: "AssertionError" });
 
+const wrappingSource = readFileSync(new URL("../../src/regions.js", import.meta.url), "utf8");
+const wrapCode = wrappingSource.slice(wrappingSource.indexOf("const COMPOUND_BREAK"), wrappingSource.indexOf("// Tôn trọng ký tự"));
+const intactGuard = [
+  "    if (fits(tok)) {", "      place(tok);", "      continue;", "    }", "",
+].join(String.fromCharCode(10));
+const mutant = wrapCode.replace(intactGuard, "");
+assert.notEqual(mutant, wrapCode);
+const mutantWrap = new Function(mutant.replaceAll("export function ", "function ") + "\nreturn wrapText;")();
+const badCtx = fakeContext();
+badCtx.font = "700 12px sans-serif";
+assert.notDeepEqual(mutantWrap(badCtx, ["Bánh", " ", "cream-pie."], 66), ["Bánh", "cream-pie."]);
+
 const drawnLines = [];
 globalThis.document = { createElement: () => ({ getContext: () => ({
   ...fakeContext(), fillText(text) { drawnLines.push(text); },
@@ -214,4 +232,4 @@ const hyphenated = makeRegion({
 assert.deepEqual(computeLayout(hyphenated, 12).lines, ["Bánh", "cream-", "pie."]);
 renderPage({ width: 100, height: 80 }, [hyphenated], { skipErase: true, preferredSize: 12 });
 assert.deepEqual(drawnLines, ["Bánh", "cream-", "pie."]);
-console.log(`${hyphenStates} hyphen layout cases, one arbitrary-split negative control, and preview/canvas parity passed.`);
+console.log(`${hyphenStates} hyphen layout cases, ${intactNextLineStates} intact next-line cases, two negative controls, and preview/canvas parity passed.`);
