@@ -10,6 +10,36 @@ directory before each release. Direct Upload is manual; pushing does not publish
 This branch does not carry the inherited Firebase targets or workflows.
 Keep `main` available for upstream synchronization.
 
+## Moving an existing workspace to a different origin
+
+A Pages deployment does not migrate IndexedDB. If you already use Manga
+Translator at another URL (including Firebase), open that URL in the same
+browser profile that has your saved work. Publishing this fork does not
+redirect, change, or retire the upstream site.
+
+1. On the old URL, open **Menu → Xuất project** (Export project) and keep the
+   downloaded `.mtproj` as your backup.
+   - If the old version has no pages and Export does nothing, first check that
+     your glossary or translation memory is visible. Add one blank PNG as a
+     temporary page via **Ảnh** (Images), then export. Do not start a new project
+     or delete anything from the old workspace. This works with the old
+     page-required export UI without changing the old site.
+2. On the Pages URL, use an empty browser profile, or export and verify a
+   backup of any existing destination workspace first. **Mở project** (Open
+   project) replaces the current workspace; it is not a merge.
+3. Open the exported `.mtproj`. Confirm the expected page count and original
+   images, plus a few known glossary and translation-memory entries. If you
+   used a blank temporary page, remove it only on the destination, after
+   verification. Save and reload the destination to verify the restored state.
+4. Keep the original backup. Leave the old origin usable wherever you control
+   it until the destination has been verified; never clear its site data as
+   part of deploying this fork. If the old origin is unavailable, the Pages
+   app cannot read its browser storage. Use an existing `.mtproj` backup or
+   regain access to the old origin before proceeding.
+
+Transfer project data with the archive; review browser-local credentials
+separately. Do not copy or commit API keys.
+
 ## Verification
 
 The bounded file-set model exhausts 64 combinations of allowed and excluded
