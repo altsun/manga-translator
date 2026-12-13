@@ -1,0 +1,40 @@
+name: CI
+
+'on':
+  pull_request:
+    branches: [fork-main]
+  push:
+    branches: [fork-main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Unit, verification, and static build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run unit tests
+        run: npm test
+      - name: Verify ink masks
+        run: node verification/ink-mask/check.mjs
+      - name: Verify translation display
+        run: node verification/translation-display/check.mjs
+      - name: Verify static hosting rules
+        run: node verification/pages-hosting/check.mjs
+      - name: Build static output
+        run: node scripts/prepare-pages.mjs
