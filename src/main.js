@@ -27,6 +27,9 @@ import {
   enableCustomTextStyle,
   regionSize,
   regionCenter,
+  translationCenter,
+  translationRegion,
+  pinTranslationPosition,
   regionAngleDeg,
   regionBounds,
   rectCorners,
@@ -1272,11 +1275,20 @@ function renderResultRegions(page, scale) {
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
   for (const r of page.regions) {
-    if (r.shape === "quad") {
-      if (r.quad) svg.appendChild(regionPolygon(r, scale));
-    } else {
-      nodes.push(regionBox(r, scale));
-    }
+    const translated = translationRegion(r);
+    const selected = r.id === selectedId;
+    const guide = translated.shape === "quad"
+      ? translated.quad && regionPolygon(translated, scale, selected)
+      : regionBox(translated, scale, selected);
+    if (!guide) continue;
+    guide.dataset.id = r.id;
+    guide.setAttribute("tabindex", "0");
+    guide.setAttribute("role", "button");
+    guide.setAttribute("aria-pressed", String(selected));
+    guide.setAttribute("aria-label", r.text?.trim() || r.source?.trim() || "Chọn vùng dịch");
+    guide.style.cursor = r.style.keep ? "pointer" : "move";
+    if (translated.shape === "quad") svg.appendChild(guide);
+    else nodes.push(guide);
   }
   els.resultRegions.replaceChildren(...nodes);
 }
@@ -1324,21 +1336,16 @@ function renderOverlay() {
   }
   frag.appendChild(svg);
 
-  // 3) khung chữ nhật (DOM box) + preview + tay cầm
+  if (showResultOnOrig) {
+    for (const r of page.regions) {
+      if (!r.text || r.style.keep) continue;
+      const translated = translationRegion(r);
+      const { w, h } = regionSize(translated);
+      frag.appendChild(makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), s));
+    }
+  }
   for (const r of page.regions) {
-    if (r.shape === "quad") {
-      if (showResultOnOrig && r.text && !r.style.keep) {
-        const size = regionSize(r);
-        frag.appendChild(makePreview(r, size.w, size.h, regionCenter(r), regionAngleDeg(r), s));
-      }
-      continue;
-    }
-    if (!state.display.showBoxes) {
-      if (showResultOnOrig && r.text && !r.style.keep) {
-        frag.appendChild(makePreview(r, r.w, r.h, regionCenter(r), regionAngleDeg(r), s));
-      }
-      continue;
-    }
+    if (r.shape === "quad" || !state.display.showBoxes) continue;
     const box = regionBox(r, s, r.id === selectedId);
     box.dataset.id = r.id;
     if (r.cls !== "text_bubble" || showRegionLabels) {
@@ -1348,16 +1355,6 @@ function renderOverlay() {
         r.source ? " • " + r.source.slice(0, 18) : ""
       }`;
       box.appendChild(tag);
-    }
-    if (showResultOnOrig && r.text && !r.style.keep) {
-      const pv = makePreview(r, r.w, r.h, { x: r.x + r.w / 2, y: r.y + r.h / 2 }, 0, s);
-      pv.style.position = "absolute";
-      pv.style.left = "0";
-      pv.style.top = "0";
-      pv.style.width = "100%";
-      pv.style.height = "100%";
-      pv.style.transform = "";
-      box.appendChild(pv);
     }
     for (const dir of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
       const h = document.createElement("div");
@@ -1392,8 +1389,8 @@ function syncOverflowWarning(r = activeRegion()) {
 
 /* ---------------- Overlay interaction ---------------- */
 
-function toImageCoords(e) {
-  const rect = els.stage.getBoundingClientRect();
+function toImageCoords(e, stage = els.stage) {
+  const rect = stage.getBoundingClientRect();
   const s = state.display.scale;
   return { x: (e.clientX - rect.left) / s, y: (e.clientY - rect.top) / s };
 }
@@ -1526,8 +1523,40 @@ async function applyBrush() {
   }
 }
 
+function resultRegionForEvent(e) {
+  const guide = e.target.closest("[data-id]");
+  if (!guide || !state.display.compare || !state.display.showBoxes) return null;
+  return activePage()?.regions.find(r => r.id === guide.dataset.id);
+}
+
+els.resultRegions.addEventListener("pointerdown", (e) => {
+  if (projectOpen.active || busy || drag || currentStroke || drawStart || e.button !== 0) return;
+  const r = resultRegionForEvent(e);
+  if (!r) return;
+  if (r.id !== selectedId) select(r.id);
+  lastClick = { id: null, t: 0 };
+  if (!r.style.keep) {
+    drag = { mode: "translationMove", region: r, pointerId: e.pointerId,
+      start: toImageCoords(e, els.resultStage), orig: translationCenter(r), moved: false };
+    // Capture on the stable parent; guide children are rebuilt while dragging.
+    try { els.resultRegions.setPointerCapture(e.pointerId); } catch { /* No active capture. */ }
+  }
+  e.preventDefault();
+});
+
+els.resultRegions.addEventListener("keydown", (e) => {
+  if (projectOpen.active || busy || (e.key !== "Enter" && e.key !== " ")) return;
+  const r = resultRegionForEvent(e);
+  if (!r) return;
+  if (r.id !== selectedId) {
+    select(r.id);
+    els.resultRegions.querySelector(`[data-id="${CSS.escape(r.id)}"]`)?.focus();
+  }
+  e.preventDefault();
+});
+
 els.overlay.addEventListener("pointerdown", (e) => {
-  if (busy && !queueRunning) return;
+  if (drag?.mode === "translationMove" || (busy && !queueRunning)) return;
   if (brushMode) {
     startStroke(e);
     e.preventDefault();
@@ -1639,6 +1668,20 @@ window.addEventListener("pointermove", (e) => {
     return;
   }
   if (!drag) return;
+  if (drag.mode === "translationMove") {
+    const page = activePage();
+    if (e.pointerId !== drag.pointerId || !page?.regions.includes(drag.region)) return;
+    const p = toImageCoords(e, els.resultStage);
+    const dx = Math.round(p.x - drag.start.x);
+    const dy = Math.round(p.y - drag.start.y);
+    if (!drag.moved && !dx && !dy) return;
+    drag.region.translationPosition = { x: drag.orig.x + dx, y: drag.orig.y + dy };
+    drag.moved = true;
+    renderResultRegions(page, state.display.scale);
+    scheduleResult();
+    e.preventDefault();
+    return;
+  }
   const s = state.display.scale;
   const p = toImageCoords(e);
   const r = drag.region;
@@ -1654,6 +1697,7 @@ window.addEventListener("pointermove", (e) => {
     const dx = p.x - drag.start.x;
     const dy = p.y - drag.start.y;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+    if (dx || dy) pinTranslationPosition(r);
     r.quad = drag.origQuad.map((q) => [Math.round(q[0] + dx), Math.round(q[1] + dy)]);
     syncQuadBbox(r);
     renderOverlay();
@@ -1675,8 +1719,11 @@ window.addEventListener("pointermove", (e) => {
   const dy = p.y - drag.start.y;
   if (Math.abs(dx) > 3 || Math.abs(dy) > 3 || drag.mode === "resize") drag.moved = true;
   if (drag.mode === "move") {
-    r.x = Math.round(drag.orig.x + dx);
-    r.y = Math.round(drag.orig.y + dy);
+    const x = Math.round(drag.orig.x + dx);
+    const y = Math.round(drag.orig.y + dy);
+    if (x !== r.x || y !== r.y) pinTranslationPosition(r);
+    r.x = x;
+    r.y = y;
   } else if (drag.mode === "resize") {
     const a = ((drag.orig.rot || 0) * Math.PI) / 180;
     const cos = Math.cos(a);
@@ -1710,7 +1757,24 @@ window.addEventListener("pointermove", (e) => {
   e.preventDefault();
 });
 
-window.addEventListener("pointerup", () => {
+function finishTranslationDrag(e) {
+  if (drag?.mode !== "translationMove" || drag.pointerId !== e.pointerId) return false;
+  const d = drag;
+  drag = null;
+  if (d.moved) {
+    renderOverlay();
+    schedulePersist();
+  }
+  return true;
+}
+
+window.addEventListener("pointercancel", finishTranslationDrag);
+els.resultRegions.addEventListener("lostpointercapture", finishTranslationDrag);
+window.addEventListener("pointerup", (e) => {
+  if (drag?.mode === "translationMove") {
+    finishTranslationDrag(e);
+    return;
+  }
   if (projectOpen.active) return;
   if (currentStroke) {
     endStroke();

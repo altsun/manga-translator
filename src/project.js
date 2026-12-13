@@ -1,6 +1,6 @@
 import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
-import { defaultStyle, rectangleDimensions } from "./regions.js";
+import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -247,6 +247,7 @@ function decodeArchiveRegion(region, pageLabel) {
       !region.quad.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)))) fail();
   if (region.bubble != null && (!archiveObject(region.bubble) ||
       ![region.bubble.x, region.bubble.y, region.bubble.w, region.bubble.h].every(Number.isFinite))) fail();
+  if (region.translationPosition != null && !validTranslationPosition(region.translationPosition)) fail();
   for (const key of ["id", "cls", "text", "source"]) {
     if (region[key] != null && typeof region[key] !== "string") fail();
   }

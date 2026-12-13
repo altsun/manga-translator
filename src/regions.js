@@ -97,6 +97,29 @@ export function regionCenter(r) {
   return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
 }
 
+// Optional absolute center in image pixels. Legacy regions start aligned.
+export function validTranslationPosition(p) {
+  return !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+}
+
+export function translationCenter(r) {
+  return validTranslationPosition(r.translationPosition) ? r.translationPosition : regionCenter(r);
+}
+
+export function pinTranslationPosition(r) {
+  if (!validTranslationPosition(r.translationPosition)) r.translationPosition = regionCenter(r);
+}
+
+export function translationRegion(r) {
+  if (r.style?.keep || !validTranslationPosition(r.translationPosition)) return r;
+  const source = regionCenter(r);
+  const dx = r.translationPosition.x - source.x;
+  const dy = r.translationPosition.y - source.y;
+  if (dx === 0 && dy === 0) return r;
+  return { ...r, x: r.x + dx, y: r.y + dy,
+    ...(r.shape === "quad" && r.quad ? { quad: r.quad.map(([x, y]) => [x + dx, y + dy]) } : {}) };
+}
+
 export function regionAngleDeg(r) {
   // Góc của CHỮ: dùng trường "rot" (không phụ thuộc việc kéo đỉnh đa giác).
   return r.rot || 0;

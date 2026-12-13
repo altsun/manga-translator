@@ -7,7 +7,7 @@ on/off, labels on/off, keep on/off, presence of an image, three zooms, three
 rotations, rectangular or quadrilateral regions, and three region classes. It asserts that hidden
 guides do not hide the one-pane preview, that overlay rendering leaves region
 data unchanged, and that the result guides match the original coordinates
-without tags, handles, or IDs. All 1,728 states pass. Negative controls reject
+with the same region ID and selection, but without tags or resize handles on the translated pane. All 1,728 states pass. Negative controls reject
 unconditional bubble labels, suppression of other region labels, unscaled result rectangles, and a guide switch that
 suppresses the single-pane preview.
 
@@ -17,7 +17,7 @@ Run the browser regression with
 pixels. The fixture seeds synthetic artwork and zones in a temporary browser
 profile and opens the real editor. It checks the default label state,
 persistence of the opt-in, both linked switches, geometry before and after zoom,
-mouse-transparent result guides, and unchanged canvas pixels when switching
+interactive translated guides, and unchanged canvas pixels when switching
 guides. It also checks that actual dialogue punctuation is still rendered in
 the single-pane view. The loopback-only fixture blocks remote resources.
 
@@ -38,3 +38,21 @@ the loopback server only serves fixture and editor assets. The runner keeps
 Chromium's sandbox on by default. Set `CHROME_NO_SANDBOX=1` only in a disposable
 isolated container that cannot run a sandboxed Chromium (the setup used for this
 verification).
+
+## Paired selection and independent placement
+
+Clicking either guide selects the same region. A source drag moves the OCR and
+cleanup region; a translated drag moves only the text placement. Both retain the
+shared shape, size and rotation. A Keep region remains selectable on either side
+but its source pixels are not movable on the translated pane. Older projects
+without a translated anchor initially render and export at the source position.
+
+The same model command checks 48 result-pointer states with three mutants (wrong
+pane coordinates, wrong pointer ownership, and a missing destination update).
+It also checks 2,048 transitions across four-step source/translation gesture
+sequences for rectangles and polygons, with serialization after every step.
+Eighteen raster traces verify the original erase rectangle is unchanged while
+preview and PNG export draw text at the translated position. The browser fixture
+checks shared selection, independent movement in both directions, polygon
+selection and movement, a changed translation raster, and save/reload. The
+browser does not run OCR/LaMa, access actual artwork, or test native Safari/Firefox.

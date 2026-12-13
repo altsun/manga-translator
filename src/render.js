@@ -1,4 +1,4 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize } from "./regions.js";
+import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize, translationRegion } from "./regions.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 
@@ -169,7 +169,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
   const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
-  for (const { r, layout } of layouts) drawRegionText(ctx, r, layout);
+  for (const { r, layout } of layouts) drawRegionText(ctx, translationRegion(r), layout);
   return canvas;
 }
 

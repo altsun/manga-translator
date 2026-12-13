@@ -51,7 +51,7 @@ try {
     for (const f of ["left", "top", "width", "height", "transform"])
       check(a.style[f] === b.style[f], "rectangle " + f);
     check(get("#overlay polygon").getAttribute("points") === get("#resultRegions polygon").getAttribute("points"), "quad points");
-    check(frame.contentWindow.getComputedStyle(b).pointerEvents === "none", "pointer transparency");
+    check(frame.contentWindow.getComputedStyle(b).pointerEvents === "auto", "translation guides accept pointers");
   };
   compareGeometry();
   check(!get("#showRegionLabels").checked && !get("#overlay .tag"), "default label hidden");
@@ -71,6 +71,19 @@ try {
   const pointer = (target, type, x, y) => target.dispatchEvent(
     new win.PointerEvent(type, {bubbles: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1}),
   );
+  const right = () => get("#resultRegions .box");
+  const left = () => get("#overlay .box");
+  const rightStart = right().style.left;
+  const leftStart = left().style.left;
+  const rightRect = right().getBoundingClientRect();
+  pointer(right(), "pointerdown", rightRect.left + 10, rightRect.top + 10);
+  check(left().classList.contains("selected") && right().classList.contains("selected"), "right click highlights both");
+  const priorRaster = get("#resultCanvas").toDataURL();
+  pointer(win, "pointermove", rightRect.left + 36, rightRect.top + 22);
+  check(left().style.left === leftStart && right().style.left !== rightStart, "right drag leaves left fixed");
+  await until(() => get("#resultCanvas").toDataURL() !== priorRaster);
+  pointer(win, "pointerup", rightRect.left + 36, rightRect.top + 22);
+  const placed = right().style.left;
   let box = get("#overlay .box");
   let rect = box.getBoundingClientRect();
   pointer(box, "pointerdown", rect.left + 10, rect.top + 10);
@@ -78,7 +91,7 @@ try {
   const start = box.style.left;
   pointer(win, "pointermove", rect.left + 35, rect.top + 37);
   check(box === get("#overlay .box") && box.style.left !== start, "stable original during move");
-  compareGeometry();
+  check(right().style.left === placed, "left drag leaves translated position fixed");
   pointer(win, "pointerup", rect.left + 35, rect.top + 37);
   box = get("#overlay .box");
   rect = box.getBoundingClientRect();
@@ -87,15 +100,36 @@ try {
   const beforeResize = box.style.width;
   pointer(win, "pointermove", rect.right + 23, rect.bottom + 21);
   check(box === get("#overlay .box") && beforeResize !== box.style.width, "stable original during resize");
-  compareGeometry();
+  check(right().style.width === box.style.width, "shared size follows resize");
   pointer(win, "pointerup", rect.right + 23, rect.bottom + 21);
+  const qRight = () => get("#resultRegions polygon");
+  const qLeft = () => get("#overlay polygon");
+  qRight().dispatchEvent(new win.KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+  check(qRight().getAttribute("aria-pressed") === "true" && qLeft().classList.contains("selected"), "quad keyboard selection");
+  const qBefore = qRight().getAttribute("points");
+  const qSource = qLeft().getAttribute("points");
+  const qr = qRight().getBoundingClientRect();
+  pointer(qRight(), "pointerdown", qr.left + 5, qr.top + 5);
+  pointer(win, "pointermove", qr.left + 25, qr.top + 17);
+  check(qBefore !== qRight().getAttribute("points") && qSource === qLeft().getAttribute("points"), "independent quad placement");
+  pointer(win, "pointerup", qr.left + 25, qr.top + 17);
   get("#compareToggle").click();
   get("#showBoxes").click();
   check(!get("#overlay .box") && !get("#resultRegions .box"), "single-pane guides off");
   check([...frame.contentDocument.querySelectorAll("#overlay .preview")].some(n => n.textContent === "…"), "actual punctuation retained");
+  const saved = await (async () => {
+    let project;
+    await until(() => {
+      void restore().then(p => { project = p; });
+      return !!project?.pages[0].regions[0].translationPosition;
+    });
+    return project.pages[0].regions[0].translationPosition;
+  })();
+  check(Number.isFinite(saved.x), "translated center is saved");
   frame.contentWindow.location.reload();
   await until(loaded);
   check(get("#showRegionLabels").checked && get("#overlay .tag"), "persist opt-in");
+  check(right().style.left !== left().style.left, "independent placement survives reload");
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + error.message;

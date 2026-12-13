@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { regionCenter, translationCenter, translationRegion, pinTranslationPosition } from "../../src/regions.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function fitPreview("));
@@ -29,14 +30,14 @@ function run(code, model) {
   const body = new Function("document", "els", "state", "activePage", "SVGNS", "regionClass",
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
-    "regionAngleDeg", "CLASS_LABEL_VI", code + "\nrenderOverlay();");
+    "regionAngleDeg", "CLASS_LABEL_VI", "translationRegion", code + "\nrenderOverlay();");
   const { compare, boxes, labels, scale, shape, keep, rot, present, cls } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
   const before = JSON.stringify(r);
   body(document, els, { display: { compare, showBoxes: boxes, scale } },
     () => present ? { width: 200, height: 300, regions: [r] } : null,
     "svg", () => "", "r", labels, noop, noop, noop, preview,
-    shapeSize, () => ({x: 40, y: 20}), () => rot, { text_bubble: "chữ trong bong bóng" });
+    shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, translationRegion);
   assert.equal(JSON.stringify(r), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
@@ -61,7 +62,9 @@ function run(code, model) {
     assert.equal(src.style.transform, guide.style.transform);
     assert.equal(guide.style.transform, rot ? `rotate(${rot}deg)` : undefined);
   }
-  assert.equal(guide.dataset.id, undefined);
+  assert.equal(guide.dataset.id, src.dataset.id);
+  assert.equal(guide.attrs["aria-pressed"], "true");
+  assert.match(guide.attrs.class || guide.className, /selected/);
 }
 
 let count = 0;
@@ -81,7 +84,7 @@ const visible = {compare: true, boxes: true, labels: false, keep: false, present
 for (const [old, bad, model] of [
   ['if (r.cls !== "text_bubble" || showRegionLabels) {', "if (true) {", visible],
   ['if (r.cls !== "text_bubble" || showRegionLabels) {', "if (showRegionLabels) {", {...visible, cls: "text_free"}],
-  ["nodes.push(regionBox(r, scale));", "nodes.push(regionBox(r, 1));", visible],
+  ["regionBox(translated, scale, selected)", "regionBox(translated, 1, selected)", visible],
   ["(!state.display.showBoxes && state.display.compare)", "!state.display.showBoxes", {...visible, compare: false, boxes: false}],
 ]) {
   const mutant = block.replace(old, bad);
@@ -91,7 +94,7 @@ for (const [old, bad, model] of [
 console.log(`Region guides: ${count} bounded render states and 4 rejected mutants.`);
 
 const moveSource = main.slice(main.indexOf('window.addEventListener("pointermove"'),
-  main.indexOf('window.addEventListener("pointerup"'));
+  main.indexOf('function finishTranslationDrag('));
 const positionSource = main.slice(main.indexOf("function positionBox("), main.indexOf("let ghostEl"));
 function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
   const region = { ...base, rot, style: {} };
@@ -103,7 +106,7 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
   let prevented = false;
   const state = { display: { scale, compare } };
   const runtime = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
-    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills",
+    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills", "pinTranslationPosition", "scheduleResult", "els",
     positionSource + source);
   runtime({addEventListener(name, handler) {
     assert.equal(name, "pointermove");
@@ -116,8 +119,9 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
     assert.equal(drag.boxEl, originalBox);
     for (const [key, coord] of Object.entries({left: "x", top: "y", width: "w", height: "h"}))
       assert.equal(originalBox.style[key], `${region[coord] * scale}px`, "original geometry current at result redraw");
-  }, noop);
+  }, noop, pinTranslationPosition, noop, {resultStage: {}});
   assert.notEqual(JSON.stringify(region), before);
+  if (mode === "move") assert.deepEqual(translationCenter(region), regionCenter(base));
   assert.equal(refreshed, 1, "refresh guides before pointer release");
   assert.ok(prevented);
 }
@@ -140,3 +144,112 @@ for (const source of [
   }), assert.AssertionError);
 }
 console.log(`Region guides: ${gestures} bounded pointer-move states and 2 rejected mutants.`);
+
+const resultGesture = (source, region, sample) => {
+  const original = {...region};
+  const stage = {};
+  const page = {regions: sample.stale ? [] : [region]};
+  let renders = 0, paints = 0;
+  const drag = {mode:"translationMove", region, pointerId:1, start:{x:0,y:0},
+    orig:translationCenter(region), moved:sample.started};
+  const handle = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
+    "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills",
+    "pinTranslationPosition", "scheduleResult", "els", source);
+  handle({addEventListener(name, fn) { assert.equal(name, "pointermove"); fn(sample); }},
+    drag, {active:false}, null, null, {display:{scale:2}},
+    (e, from) => { assert.equal(from, stage); return {x:e.dx, y:e.dy}; }, () => page,
+    () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage});
+  const moved = !sample.stale && sample.pointerId === 1 &&
+    (sample.started || Math.round(sample.dx) !== 0 || Math.round(sample.dy) !== 0);
+  assert.equal(renders, Number(moved));
+  assert.equal(paints, Number(moved));
+  assert.deepEqual(translationCenter(region), moved ?
+    {x:drag.orig.x + Math.round(sample.dx), y:drag.orig.y + Math.round(sample.dy)} : drag.orig);
+  assert.deepEqual(regionCenter(region), regionCenter(original));
+  assert.deepEqual(region.quad, original.quad);
+};
+let rightStates=0;
+for (const shape of ["rect", "quad"])
+for (const pointerId of [1, 2])
+for (const started of [false, true])
+for (const stale of [false, true])
+for (const [dx,dy] of [[0,0], [0.2,-0.4], [37,-22]]) {
+  resultGesture(moveSource, {...base, shape, style:{}}, {pointerId,started,stale,dx,dy,preventDefault:noop});
+  rightStates++;
+}
+for (const source of [
+  moveSource.replace("e.pointerId !== drag.pointerId || ", ""),
+  moveSource.replace("toImageCoords(e, els.resultStage)", "toImageCoords(e)"),
+  moveSource.replace("drag.region.translationPosition = ", "drag.region.position = "),
+]) {
+  assert.notEqual(source, moveSource);
+  assert.throws(() => {
+    for (const pointerId of [2,1])
+      resultGesture(source, {...base, shape:"rect", style:{}},
+        {pointerId,started:false,stale:false,dx:37,dy:-22,preventDefault:noop});
+  }, assert.AssertionError);
+}
+console.log(`Region guides: ${rightStates} result-pointer states and 3 rejected mutants.`);
+
+let sequenceStates=0;
+const steps = ["source-left","source-right","translated-left","translated-right"];
+for (const shape of ["rect","quad"])
+for (const a of steps) for (const b of steps) for (const c of steps) for (const d of steps) {
+  let region={...base,shape,style:{}};
+  let left=regionCenter(region).x, right=left;
+  for (const step of [a,b,c,d]) {
+    const delta = step.endsWith("left") ? -7 : 11;
+    if (step.startsWith("source")) {
+      pinTranslationPosition(region);
+      region.x += delta;
+      if (shape === "quad") region.quad = region.quad.map(([x,y]) => [x+delta,y]);
+      left += delta;
+    } else {
+      const at=translationCenter(region);
+      region.translationPosition={x:at.x+delta,y:at.y};
+      right += delta;
+    }
+    region=JSON.parse(JSON.stringify(region));
+    assert.equal(regionCenter(region).x,left);
+    assert.equal(regionCenter(translationRegion(region)).x,right);
+    assert.equal(translationRegion({...region,style:{keep:true}}).x,region.x);
+    sequenceStates++;
+  }
+}
+console.log(`Region guides: ${sequenceStates} transitions of paired placement with JSON round trips.`);
+
+const { renderPage, exportPageBlob } = await import("../../src/render.js");
+const { defaultStyle } = await import("../../src/regions.js");
+let trace = [];
+globalThis.document = {createElement() {
+  const canvas = {
+    getContext() {
+      return {
+        canvas, font:"12px sans-serif", measureText(s) {return {width:s.length*6};},
+        drawImage:noop, save:noop, restore:noop, beginPath:noop, rect:noop, clip:noop, rotate:noop,
+        fillRect(...args) {trace.push(["fill",...args]);},
+        translate(...args) {trace.push(["center",...args]);},
+        fillText:noop, strokeText:noop,
+      };
+    },
+    toBlob(resolve) {resolve(new Blob(["fixture"]));},
+  };
+  return canvas;
+}};
+const dialogue = {...base, shape:"rect", cls:"manual", rot:0, text:"Sample", style:{...defaultStyle(14),eraseMode:"text",fill:true}};
+const image = {width:200,height:300};
+let rasterStates=0;
+for (const skipErase of [false,true]) {
+  for (const x of [40,60,120]) for (const y of [20,50,85]) {
+    trace=[];
+    const layout={...dialogue,translationPosition:{x,y}};
+    renderPage(image,[layout],{skipErase});
+    const previewTrace = trace;
+    trace=[];
+    await exportPageBlob(image,[layout],{skipErase});
+    assert.deepEqual(trace, previewTrace, "preview and PNG share placement");
+    assert.deepEqual(trace, [...(skipErase ? [] : [["fill",18,9,44,22]]),["center",x,y]]);
+    rasterStates++;
+  }
+}
+console.log(`Region guides: ${rasterStates} source-mask / translated-render observations across preview and export.`);
