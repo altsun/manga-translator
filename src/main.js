@@ -563,7 +563,7 @@ function renderGlobalFields() {
       <button id="gFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
     </div>
     <div class="grid3">
-      <div><label>Cỡ (khi không tự co)</label><input type="number" id="gSize" min="7" max="160" value="${g.size}"/></div>
+      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${g.size}"/></div>
       <div><label>Kiểu</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>Thường</option><option value="700" ${g.weight === "700" ? "selected" : ""}>Đậm</option></select></div>
       <div><label>Màu</label><input type="color" id="gColor" value="${g.color}"/></div>
     </div>
@@ -620,15 +620,6 @@ function renderGlobalFields() {
   on("#gSuffix", "input", (e) => updateGlobalStyle("suffix", e.target.value));
   on("#gSize", "input", (e) => {
     updateGlobalStyle("size", Number(e.target.value) || g.size);
-    if (state.settings.style.autoFit) {
-      state.settings.style.autoFit = false;
-      const cb = els.globalFields.querySelector("#gAutoFit");
-      if (cb) cb.checked = false;
-      for (const page of state.pages) for (const r of page.regions) if (!r.custom) r.style.autoFit = false;
-      renderOverlay();
-      renderFields();
-      persistSoon();
-    }
   });
 }
 
@@ -1085,7 +1076,7 @@ async function renderResult() {
   updateResultEmpty();
   const img = await workingImage(page);
   const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-  const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage });
+  const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
   els.resultCanvas.width = canvas.width;
   els.resultCanvas.height = canvas.height;
   const ctx = els.resultCanvas.getContext("2d");
@@ -1313,7 +1304,7 @@ function renderOverlay() {
 }
 
 function fitPreview(r) {
-  return computeLayout(r);
+  return computeLayout(r, globalTextStyle().size);
 }
 
 /* ---------------- Overlay interaction ---------------- */
@@ -1854,6 +1845,7 @@ function renderFields() {
       </div>
     </div>
     <textarea id="fldText" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
+    ${r.text && r.style.autoFit && fitPreview(r).overflow ? '<p role="status">Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ.</p>' : ""}
 
     <div>
       <label>Nguyên văn (OCR)</label>
@@ -1877,7 +1869,7 @@ function renderFields() {
 
     <div class="grid3">
       <div>
-        <label>Cỡ</label>
+        <label>Cỡ chữ tối đa khi tự co</label>
         <input type="number" id="fldSize" min="7" max="160" value="${r.style.size}" ${dis}/>
       </div>
       <div>
@@ -2112,11 +2104,6 @@ function renderFields() {
   on("#fldSize", "input", (e) => {
     ensureCustom(r);
     r.style.size = Number(e.target.value) || r.style.size;
-    if (r.style.autoFit) {
-      r.style.autoFit = false;
-      const cb = els.fields.querySelector("#fldAutoFit");
-      if (cb) cb.checked = false;
-    }
     refresh();
   });
   on("#fldWeight", "change", (e) => {
@@ -2495,14 +2482,14 @@ async function runAuto() {
     return;
   }
   if (providerNeedsKey()) {
-    setStatus("Đang dùng Gemini nhưng chưa có API key — mở menu ⋯ để nhập (hoặc đổi Nguồn dịch sang Offline).", true);
+    setStatus("Đang dùng Gemini nhưng chưa có API key — mở menu ⋯ để nhập (hoặc đổi Nguồn dịch sang Offline).");
     return;
   }
   autoRunning = true;
   els.btnAuto.disabled = true;
   try {
     const ok = await autoProcessPage(page);
-    setStatus(ok ? "Tự động xong trang này." : "Tự động: không phát hiện được vùng nào.", ok);
+    setStatus(ok ? "Tự động xong trang này." : "Tự động: không phát hiện được vùng nào.", false, ok);
   } catch (err) {
     console.error(err);
     setStatus(`Tự động lỗi: ${err.message}`);
@@ -2910,6 +2897,7 @@ async function exportPng() {
     type: "image/png",
     skipErase: !!page.cleanBlob,
     originalImage,
+    preferredSize: globalTextStyle().size,
   });
   download(blob, `${baseName(state.name || "manga")}_${baseName(page.name)}.translated.png`);
   setStatus("Đã xuất PNG.", false, true);
@@ -2925,7 +2913,7 @@ async function exportZip() {
       setStatus(`Đang xuất trang ${i + 1}/${state.pages.length}…`, true);
       const img = await workingImage(page);
       const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-      const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage });
+      const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
       const blob = await canvasToBlob(canvas, "image/png");
       zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
       await nextFrame();

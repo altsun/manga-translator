@@ -1,0 +1,24 @@
+# Automatic translation visual checks
+
+Run `node verification/translation-display/check.mjs` (Node 24; no network).
+The screenshot is not a fixture and must not be committed.
+
+- Terminal status: enumerate the key-present/missing and success/empty/error
+  cases using the actual single-page action and stand-ins for the model and UI.
+  The spinner must be off; only success is marked green. Restoring the original
+  argument order must expose the spinner on success.
+- Typography: enumerate 300 combinations of text, dimensions and preferred size
+  with deterministic canvas metrics. Auto-fit may shrink, never grow past the
+  preferred size, and cannot drop non-whitespace text. A successful fit has
+  measured lines within the layout bounds. Shared size applies only to
+  non-custom auto-fit regions. Manual and custom sizing controls remain.
+- Geometry: record canvas calls for auto and manual text plus a preserved or
+  unrestricted inpaint composite; the clip must precede the draw and must not
+  leak to other regions. For detected dialogue in text-erasure mode the LaMa
+  feather no longer writes outside its text mask. This is not a contour
+  estimator: if the detector itself overlaps the real bubble outline, clipping
+  to its mask does not recover the original border.
+
+These bounded checks passed offline. Simulated metrics and canvas calls do not
+prove real font rasterization, OCR, Gemini, or model output quality. Visual
+comparison on synthetic dialogue in a browser is a separate acceptance step.
