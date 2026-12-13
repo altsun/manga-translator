@@ -21,3 +21,12 @@ root and module URLs and both response headers.
 
 [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) ·
 [Header configuration](https://developers.cloudflare.com/pages/configuration/headers/)
+
+### CLI entry point
+
+The verifier also checks 12 entry-identity states: staging runs only when
+the resolved entry is the staging module. It runs four real Node invocations
+(direct, symlinked checkout, imported from an aliased driver, and imported
+from an eval with a non-file argument). The old lexical guard is a negative
+control: it exits successfully without staging under the symlink. These
+are local filesystem checks, not Cloudflare deployment or browser OCR tests.

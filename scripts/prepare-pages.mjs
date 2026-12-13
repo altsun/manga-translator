@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +23,17 @@ export function stage(root) {
   for (const name of assets) copyFileSync(join(src, name), join(web, 'src', name));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Node canonicalizes the module URL, but argv can still contain a symlink.
+export function isDirectEntry(entry, modulePath, resolvePath = realpathSync) {
+  if (!entry) return false;
+  try {
+    return resolvePath(entry) === resolvePath(modulePath);
+  } catch {
+    // Importers may not have a filesystem-backed argv[1] (e.g. node -e).
+    return false;
+  }
+}
+
+if (isDirectEntry(process.argv[1], fileURLToPath(import.meta.url))) {
   stage(fileURLToPath(new URL('../', import.meta.url)));
 }
