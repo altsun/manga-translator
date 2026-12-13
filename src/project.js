@@ -175,7 +175,9 @@ export async function exportProject(state) {
 async function decodeArchiveImage(blob) {
   const url = URL.createObjectURL(blob);
   try {
-    await loadImage(url);
+    const image = await loadImage(url);
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -278,8 +280,12 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
       if (!cleanEntry) throw new Error(`Thiếu ảnh đã xoá chữ của trang ${pageLabel}.`);
       cleanBlob = await cleanEntry.async("blob");
     }
+    let size;
     try {
-      await decodeImage(typed);
+      size = await decodeImage(typed);
+      if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
+        throw new Error("Invalid decoded image dimensions");
+      }
       if (cleanBlob) await decodeImage(cleanBlob);
     } catch {
       throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
@@ -287,8 +293,8 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
     state.pages.push({
       id,
       name: typeof p.name === "string" ? p.name : "page",
-      width: p.width,
-      height: p.height,
+      width: size.width,
+      height: size.height,
       mime: p.mime || typed.type,
       imageBlob: typed,
       cleanBlob,

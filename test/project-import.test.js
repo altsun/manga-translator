@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { importProject } from "../src/project.js";
 
-function archive(entries, region, settings) {
+function archive(entries, region, settings, importedSizes) {
   const data = {
     activeId: "second",
     settings,
     pages: [
-      { id: "first", imageFile: "first.png", cleanFile: "first.clean.png", regions: region ? [region] : [] },
-      { id: "second", imageFile: "second.png" },
+      { id: "first", imageFile: "first.png", cleanFile: "first.clean.png", regions: region ? [region] : [],
+        ...importedSizes?.[0] },
+      { id: "second", imageFile: "second.png", ...importedSizes?.[1] },
     ],
   };
   return {
@@ -23,6 +24,7 @@ test("archive import rejects unreadable originals, clean layers and missing entr
   const prior = globalThis.JSZip;
   const decode = async (blob) => {
     if ((await blob.text()) !== "ok") throw new Error("decode rejected");
+    return { width: 30, height: 50 };
   };
   const good = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
   try {
@@ -44,18 +46,18 @@ test("legacy missing style is normalized, malformed render metadata is rejected"
   const layout = { id: "region", x: 2, y: 3, w: 25, h: 30, text: "translated" };
   try {
     globalThis.JSZip = { loadAsync: async (region) => archive(entries, region) };
-    const restored = await importProject(layout, async () => {});
+    const restored = await importProject(layout, async () => ({ width: 30, height: 50 }));
     assert.equal(restored.pages[0].regions[0].style.fill, true);
-    await assert.rejects(importProject({ ...layout, text: 4 }, async () => {}), /vùng chữ/i);
+    await assert.rejects(importProject({ ...layout, text: 4 }, async () => ({ width: 30, height: 50 })), /vùng chữ/i);
     await assert.rejects(importProject({ ...layout, shape: "quad", quad: [[0, 1]] },
-      async () => {}), /vùng chữ/i);
+      async () => ({ width: 30, height: 50 })), /vùng chữ/i);
   } finally { globalThis.JSZip = prior; }
 });
 
 test("flattened editor quads survive import with vertices and text unchanged", async () => {
   const prior = globalThis.JSZip;
   const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
-  const decode = async () => {};
+  const decode = async () => ({ width: 30, height: 50 });
   const base = { id: "r", shape: "quad", x: 4, y: 8, text: "Keep this caption", source: "source" };
   const shapes = [
     { w: 20, h: 0, quad: [[4, 8], [24, 8], [24, 8], [4, 8]] },
@@ -89,9 +91,23 @@ test("malformed toolbar preferences do not prevent safe project activation", asy
   try {
     globalThis.JSZip = { loadAsync: async (settings) => archive(entries, null, settings) };
     for (const [toolsPos, expected] of [["left", "left"], ["left right", "center"], [[], "center"]]) {
-      const restored = await importProject({ toolsPos }, async () => {});
+      const restored = await importProject({ toolsPos }, async () => ({ width: 30, height: 50 }));
       assert.equal(restored.settings.toolsPos, expected);
       assert.equal(restored.pages.length, 2);
     }
+  } finally { globalThis.JSZip = prior; }
+});
+
+test("archive dimensions are taken from each decoded original, not its metadata or clean layer", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "original A", "first.clean.png": "clean A", "second.png": "original B" };
+  const metadata = [{ width: { toString: 5 }, height: "not-a-size" }, { width: -1, height: 1000000 }];
+  const sizes = { "original A": { width: 120, height: 300 }, "clean A": { width: 400, height: 400 },
+    "original B": { width: 55, height: 80 } };
+  try {
+    globalThis.JSZip = { loadAsync: async () => archive(entries, null, null, metadata) };
+    const model = await importProject({}, async (blob) => sizes[await blob.text()]);
+    assert.deepEqual(model.pages.map(({ width, height }) => [width, height]), [[120, 300], [55, 80]]);
+    await assert.rejects(importProject({}, async () => ({ width: 0, height: 10 })), /không đọc được/);
   } finally { globalThis.JSZip = prior; }
 });

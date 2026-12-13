@@ -59,7 +59,7 @@ that case, so use the manual eraser for those regions.
 The Node checker above passed 432 classification/style/content/background
 states and two routing mutations. An independent pixel set defines the
 expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 33 unit tests and the three existing
+the detection edge is excluded. The 34 unit tests and the three existing
 verifiers passed, and the actual static staging command succeeded.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
@@ -135,3 +135,13 @@ again at class application (including old IndexedDB data). The raw whitespace
 token is a negative control. The unit fixture opens archives with invalid
 toolbar values and verifies their pages remain available. No real browser
 DOM activation or IndexedDB write was exercised.
+
+
+Page dimensions come from each original image decoder, never from the archive
+metadata or the clean raster. Sixty bounded combinations exercise the real
+importer with a decoder double. The activation wiring rejects the negative
+control that does not await page-list rendering before success. Browser
+decoding and DOM/IndexedDB interactions still require real-browser acceptance.
+The old-workspace checkpoint is intentionally fail-closed on quota errors;
+the save-boundary test rejects a replacement if that checkpoint fails, and the
+UI now directs the user to export and reduce the current project before retrying.

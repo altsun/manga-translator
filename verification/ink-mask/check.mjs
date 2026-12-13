@@ -316,6 +316,7 @@ try {
       const prior = { saved: "old project", history: ["old project"] };
       const candidate = importProject({ entries, activeId }, async (image) => {
         if (await image.text() !== "valid") throw new Error("invalid pixels");
+        return { width: 11, height: 17 };
       }).then((model) => {
         prior.saved = model;
         prior.history = [model];
@@ -332,7 +333,7 @@ try {
         assert.deepEqual(prior, { saved: "old project", history: ["old project"] });
         // Without preflight, a declared but undecodable image could be accepted.
         if (!Object.values(entries).includes("missing")) {
-          assert.equal((await importProject({ entries, activeId }, async () => {})).pages.length, 2);
+          assert.equal((await importProject({ entries, activeId }, async () => ({ width: 11, height: 17 }))).pages.length, 2);
         }
       }
       archiveStates++;
@@ -342,7 +343,7 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive\(\{ throwOnError: true \}\);\s*await renderPages\(\);\s*setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }
@@ -350,6 +351,7 @@ const openSource = readFileSync(new URL("../../src/project-open.js", import.meta
 checkImportOrder(archiveOpen, openSource);
 assert.throws(() => checkImportOrder(archiveOpen, openSource.replace("await save(candidate);", "save(candidate);")));
 assert.throws(() => checkImportOrder(archiveOpen.replace("document.body.inert = true;", ""), openSource));
+assert.throws(() => checkImportOrder(archiveOpen.replace("await renderPages();", "renderPages();"), openSource));
 const snap = mainSource.slice(mainSource.indexOf("function applySnapshot("), mainSource.indexOf("function undo("));
 assert.match(snap, /state\.pages = snap\.pages[\s\S]*?imageDisplay\.rebind\(previousActive, activePage\(\), els\.pageImg\)[\s\S]*?void renderActive\(\);[\s\S]*?renderAll\(\)/);
 console.log(`${archiveStates} archive admission states; decode bypass and premature publication controls rejected.`);
@@ -419,7 +421,7 @@ try {
           const region = { id: "r", x: 0, y: 0, w: 10, h: 10, text, style, shape, quad: points };
           const valid = text === "line" && (style == null || (!Array.isArray(style) && !style.size)) &&
             (shape === "rect" || (shape === "quad" && points?.length === 3));
-          const result = importProject(region, async () => {});
+          const result = importProject(region, async () => ({ width: 11, height: 17 }));
           if (valid) {
             const admitted = (await result).pages[0].regions[0];
             assert.equal(typeof admitted.style.size, "number");
@@ -445,7 +447,7 @@ try {
       const candidate = { id: "r", x: 0, y: 0, w: width, h: height, shape, quad, text: "caption" };
       const shouldImport = shape === "rect" ? width >= 0 && height >= 0 :
         width >= 0 && height >= 0 && validVertices;
-      const attempt = importProject(candidate, async () => {});
+      const attempt = importProject(candidate, async () => ({ width: 11, height: 17 }));
       if (shouldImport) {
         const [actual] = (await attempt).pages[0].regions;
         const dimensions = shape === "rect" ? [width || 1, height || 1] : [width, height];
@@ -477,3 +479,27 @@ assert.match(projectSource, /state\.settings\.toolsPos = normalizeToolsPosition\
 assert.match(mainSource, /r\.shape = "rect";\s*r\.quad = null;\s*Object\.assign\(r, rectangleDimensions\(r\.w, r\.h\)\)/);
 assert.deepEqual(rectangleDimensions(0, 0), { w: 1, h: 1 });
 console.log(`${values.length} toolbar positions passed, including the invalid DOM token negative control.`);
+
+let dimensionsCases = 0;
+const oldZip = globalThis.JSZip;
+try {
+  globalThis.JSZip = { loadAsync: async (page) => ({
+    file: (name) => name === "project.json" ? { async: async () => JSON.stringify({ pages: [page] }) } :
+      { async: async () => new Blob(["valid"]) },
+  }) };
+  for (const supplied of [undefined, 0, -99, "1000", { toString: 5 }]) {
+    for (const decoded of [undefined, 0, -1, "10", 1, 100]) {
+      for (const decodedHeight of [0, 3]) {
+        const page = { id: "p", imageFile: "page.png", width: supplied, height: supplied };
+        const positive = typeof decoded === "number" && decoded > 0 && decodedHeight > 0;
+        const candidate = importProject(page, async () => ({ width: decoded, height: decodedHeight }));
+        if (positive) {
+          const [actual] = (await candidate).pages;
+          assert.deepEqual([actual.width, actual.height], [decoded, decodedHeight]);
+        } else await assert.rejects(candidate);
+        dimensionsCases++;
+      }
+    }
+  }
+} finally { globalThis.JSZip = oldZip; }
+console.log(`${dimensionsCases} decoded-dimension states passed; success requires the awaited page list.`);

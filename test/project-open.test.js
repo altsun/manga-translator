@@ -61,6 +61,6 @@ test("old autosaves may run during preparation; only new timers survive publicat
 test("checkpoint failure leaves the previous project live and does not save candidate", async () => {
   let saves = 0;
   await assert.rejects(prepareSavedProject("new", async (f) => f,
-    async () => { saves++; }, async () => { throw Error("old save failed"); }), /old save failed/);
+    async () => { saves++; }, async () => { throw new DOMException("old save failed", "QuotaExceededError"); }), { name: "QuotaExceededError" });
   assert.equal(saves, 0);
 });

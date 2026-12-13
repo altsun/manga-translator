@@ -3553,7 +3553,14 @@ async function loadProjectFile(file) {
     }, persist, async () => {
       projectOpen.seal();
       // The previous workspace remains recoverable until replacement commits.
-      await persist(state);
+      try {
+        await persist(state);
+      } catch (err) {
+        if (err?.name === "QuotaExceededError") {
+          throw new Error("Không đủ chỗ lưu project hiện tại. Hãy Xuất project để sao lưu, giảm dung lượng rồi thử mở lại.", { cause: err });
+        }
+        throw err;
+      }
     });
     committed = true;
 
@@ -3573,10 +3580,10 @@ async function loadProjectFile(file) {
     }
     els.projectName.value = state.name || "";
     renderGlobalFields();
-    renderPages();
     applyCompareUI();
     applyToolsPos();
     await renderActive({ throwOnError: true });
+    await renderPages();
     setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);
