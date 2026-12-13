@@ -181,6 +181,46 @@ async function decodeArchiveImage(blob) {
   }
 }
 
+function archiveObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function decodeArchiveRegion(region, pageLabel) {
+  const fail = () => { throw new Error(`Vùng chữ của trang ${pageLabel} không hợp lệ.`); };
+  if (!archiveObject(region) || ![region.x, region.y, region.w, region.h].every(Number.isFinite) ||
+      region.w <= 0 || region.h <= 0) fail();
+  const shape = region.shape ?? "rect";
+  if (!["rect", "quad"].includes(shape) || (region.rot != null && !Number.isFinite(region.rot))) fail();
+  if (shape === "quad" && (!Array.isArray(region.quad) || region.quad.length < 3 ||
+      !region.quad.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)))) fail();
+  if (region.bubble != null && (!archiveObject(region.bubble) ||
+      ![region.bubble.x, region.bubble.y, region.bubble.w, region.bubble.h].every(Number.isFinite))) fail();
+  for (const key of ["id", "cls", "text", "source"]) {
+    if (region[key] != null && typeof region[key] !== "string") fail();
+  }
+  const style = archiveStyle(region.style, region.h, fail);
+  return { ...region, id: region.id || uid("r"), shape, text: region.text ?? "",
+    source: region.source ?? "", rot: region.rot ?? 0, style };
+}
+
+function archiveStyle(value, size, fail) {
+  if (value != null && !archiveObject(value)) fail();
+  const style = { ...defaultStyle(size), ...value };
+  for (const key of ["family", "prefix", "suffix", "textTransform", "color", "fillColor"]) {
+    if (typeof style[key] !== "string") fail();
+  }
+  for (const key of ["size", "lineHeight", "feather", "eraseInset", "outlineWidth"]) {
+    if (!Number.isFinite(style[key])) fail();
+  }
+  return style;
+}
+
+function archiveList(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new Error("Dữ liệu project không hợp lệ.");
+  return value;
+}
+
 // Validate into a detached candidate before the caller changes the editor
 // or writes anything to IndexedDB. Decode sequentially for large archives.
 export async function importProject(file, decodeImage = decodeArchiveImage) {
@@ -189,15 +229,42 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
   const data = JSON.parse(await metaFile.async("string"));
   const state = createState();
-  state.name = data.name || "";
-  state.glossary = data.glossary || [];
-  state.tm = data.tm || [];
-  state.styles = data.styles || [];
-  state.palette = data.palette || [];
+  if (!archiveObject(data) || (data.settings != null && !archiveObject(data.settings))) {
+    throw new Error("Dữ liệu project không hợp lệ.");
+  }
+  state.name = typeof data.name === "string" ? data.name : "";
+  state.glossary = archiveList(data.glossary);
+  state.tm = archiveList(data.tm);
+  state.styles = archiveList(data.styles);
+  state.palette = archiveList(data.palette);
+  if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject) ||
+      !state.palette.every((color) => typeof color === "string")) throw new Error("Dữ liệu project không hợp lệ.");
   Object.assign(state.settings, data.settings || {});
-  for (const p of data.pages || []) {
-    const imgEntry = zip.file(p.imageFile);
+  const invalidStyle = () => { throw new Error("Kiểu chữ trong project không hợp lệ."); };
+  state.settings.style = archiveStyle(state.settings.style, 24, invalidStyle);
+  state.styles = state.styles.map((preset) => ({
+    ...preset, style: archiveStyle(preset.style, 24, invalidStyle),
+  }));
+  const ids = new Set();
+  for (const p of archiveList(data.pages)) {
     const pageLabel = state.pages.length + 1;
+    if (!archiveObject(p) || typeof p.imageFile !== "string" ||
+        (p.cleanFile != null && typeof p.cleanFile !== "string") ||
+        (p.id != null && typeof p.id !== "string")) throw new Error(`Trang ${pageLabel} không hợp lệ.`);
+    const id = p.id || uid("p");
+    if (ids.has(id)) throw new Error(`Mã trang ${pageLabel} bị trùng.`);
+    ids.add(id);
+    const regions = archiveList(p.regions).map((region) => decodeArchiveRegion(region, pageLabel));
+    if (new Set(regions.map((r) => r.id)).size !== regions.length) {
+      throw new Error(`Mã vùng chữ của trang ${pageLabel} bị trùng.`);
+    }
+    if (p.brushMask != null && (!archiveObject(p.brushMask) ||
+        !archiveList(p.brushMask.strokes).every((stroke) => archiveObject(stroke) &&
+          Number.isFinite(stroke.size) && Array.isArray(stroke.pts) &&
+          stroke.pts.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))))) {
+      throw new Error(`Nét cọ của trang ${pageLabel} không hợp lệ.`);
+    }
+    const imgEntry = zip.file(p.imageFile);
     if (!imgEntry) throw new Error(`Thiếu ảnh gốc của trang ${pageLabel}.`);
     const blob = await imgEntry.async("blob");
     const typed = blob.slice(0, blob.size, p.mime || blob.type || "image/png");
@@ -214,8 +281,8 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
       throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
     }
     state.pages.push({
-      id: p.id || uid("p"),
-      name: p.name || "page",
+      id,
+      name: typeof p.name === "string" ? p.name : "page",
       width: p.width,
       height: p.height,
       mime: p.mime || typed.type,
@@ -224,7 +291,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage) {
       sourceUrl: p.sourceUrl || null,
       brushMask: p.brushMask || null,
       thumb: null,
-      regions: (p.regions || []).map((r) => ({ ...r })),
+      regions,
     });
   }
   state.activeId = state.pages.find((p) => p.id === data.activeId)?.id || state.pages[0]?.id || null;

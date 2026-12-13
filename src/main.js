@@ -3546,7 +3546,11 @@ async function loadProjectFile(file) {
       if (!candidate.styles) candidate.styles = [];
       if (!candidate.palette) candidate.palette = [];
       return candidate;
-    }, persist);
+    }, persist, async () => {
+      projectOpen.seal();
+      // The previous workspace remains recoverable until replacement commits.
+      await persist(state);
+    });
     committed = true;
 
     // Publish the saved project and its new undo history together,
@@ -3554,6 +3558,7 @@ async function loadProjectFile(file) {
     persistSoon.cancel();
     persistOnly.cancel();
     const previous = state;
+    projectOpen.publish();
     state = next;
     selectedId = null;
     projectDirty = false;
@@ -3575,7 +3580,7 @@ async function loadProjectFile(file) {
       ? `Đã lưu project mới nhưng chưa hiển thị được: ${e.message}`
       : `Lỗi mở project: ${e.message}`);
   } finally {
-    const pending = projectOpen.finish(committed);
+    const pending = projectOpen.finish();
     document.body.inert = wasInert;
     setBusy(false);
     if (pending.includes("save")) void schedulePersist();

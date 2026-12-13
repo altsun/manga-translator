@@ -342,9 +342,9 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive\)[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);\s*\}\);\s*committed = true;[\s\S]*?state = next;[\s\S]*?resetHistory\(\);[\s\S]*?await renderActive/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
-  assert.match(helper, /const candidate = await prepare\(file\);\s*await save\(candidate\);\s*return candidate;/);
+  assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }
 const openSource = readFileSync(new URL("../../src/project-open.js", import.meta.url), "utf8");
 checkImportOrder(archiveOpen, openSource);
@@ -356,7 +356,7 @@ console.log(`${archiveStates} archive admission states; decode bypass and premat
 
 const { createProjectOpenGate } = await import("../../src/project-open.js");
 let openSchedules = 0;
-for (const trace of permutations(["start", "finish", "click", "delete", "save", "history"])) {
+for (const trace of permutations(["start", "seal", "finish", "click", "save", "history", "postSave"])) {
   for (const succeeds of [false, true]) {
     const gate = createProjectOpenGate();
     let saved = "old", editor = "old", undoRoot = "old", phase = "idle";
@@ -364,24 +364,68 @@ for (const trace of permutations(["start", "finish", "click", "delete", "save", 
     for (const event of trace) {
       if (event === "start") {
         assert.equal(gate.begin(), true);
-        phase = "pending";
-      } else if (event === "finish" && phase === "pending") {
+        phase = "preparing";
+      } else if (event === "seal" && phase === "preparing") {
+        gate.seal();
+        phase = "saving";
+      } else if (event === "finish" && phase === "saving") {
         if (succeeds) {
-          saved = "new";
-          editor = undoRoot = "new";
+          saved = editor = undoRoot = "new";
+          gate.publish();
+          deferred.clear();
+          phase = "published";
+        } else {
+          assert.deepEqual(gate.finish().sort(), [...deferred].sort());
+          deferred.clear();
+          phase = "finished";
         }
-        assert.deepEqual(gate.finish(succeeds).sort(), succeeds ? [] : [...deferred].sort());
-        phase = "finished";
-      } else if (event === "click" || event === "delete") {
-        assert.equal(gate.active, phase === "pending");
-      } else if (event === "save" || event === "history") {
-        if (phase === "pending") deferred.add(event);
-        assert.equal(gate.defer(event), phase === "pending");
+      } else if (event === "click") {
+        assert.equal(gate.active, ["preparing", "saving", "published"].includes(phase));
+      } else if (["save", "history", "postSave"].includes(event)) {
+        const paused = phase === "saving" || phase === "published";
+        if (paused) deferred.add(event);
+        assert.equal(gate.defer(event), paused);
       }
       assert.equal(editor, saved);
       assert.equal(undoRoot, editor);
     }
+    assert.deepEqual(gate.finish().sort(), [...deferred].sort());
     openSchedules++;
   }
 }
-console.log(`${openSchedules} editor transition schedules passed (success and rejection).`);
+const phaseControl = createProjectOpenGate();
+phaseControl.begin();
+assert.equal(phaseControl.defer("old-before-checkpoint"), false);
+phaseControl.seal();
+assert.equal(phaseControl.defer("old-after-checkpoint"), true);
+phaseControl.publish();
+assert.equal(phaseControl.defer("new"), true);
+assert.deepEqual(phaseControl.finish(), ["new"]);
+assert.throws(() => assert.deepEqual([], ["new"])); // old finish(true) would discard it.
+console.log(`${openSchedules} editor handoff schedules passed; both save generations checked.`);
+
+let metadataStates = 0;
+const savedZip = globalThis.JSZip;
+try {
+  globalThis.JSZip = { loadAsync: async (region) => ({
+    file: (name) => name === "project.json" ? { async: async () => JSON.stringify({
+      pages: [{ id: "p", imageFile: "page.png", regions: [region] }],
+    }) } : { async: async () => new Blob(["valid"]) },
+  }) };
+  for (const shape of ["rect", "quad", "bad"])
+    for (const style of [undefined, {}, [], { size: "bad" }])
+      for (const points of [undefined, [[0, 0], [1, 0], [0, 1]], [[0, 0]]])
+        for (const text of ["line", 42]) {
+          const region = { id: "r", x: 0, y: 0, w: 10, h: 10, text, style, shape, quad: points };
+          const valid = text === "line" && (style == null || (!Array.isArray(style) && !style.size)) &&
+            (shape === "rect" || (shape === "quad" && points?.length === 3));
+          const result = importProject(region, async () => {});
+          if (valid) {
+            const admitted = (await result).pages[0].regions[0];
+            assert.equal(typeof admitted.style.size, "number");
+            assert.equal(admitted.text, text);
+          } else await assert.rejects(result);
+          metadataStates++;
+        }
+} finally { globalThis.JSZip = savedZip; }
+console.log(`${metadataStates} render metadata admission states passed.`);

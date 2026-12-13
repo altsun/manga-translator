@@ -16,31 +16,43 @@ test("failed archive preparation or save never publishes the candidate", async (
       assert.equal(editor, "old");
       assert.equal(gate.defer("save"), true);
       throw Error(fail);
-    }).then((project) => {
+    }, () => gate.seal()).then((project) => {
       saved = editor = project;
       history = [project];
     }), { message: fail });
     assert.equal(saved, "old");
     assert.equal(editor, "old");
     assert.deepEqual(history, ["old"]);
-    assert.deepEqual(gate.finish(false), fail === "save" ? ["save"] : []);
+    assert.deepEqual(gate.finish(), fail === "save" ? ["save"] : []);
   }
 });
 
-test("save must finish before publication; old timers are discarded on success", async () => {
+test("old autosaves may run during preparation; only new timers survive publication", async () => {
   const gate = createProjectOpenGate();
   gate.begin();
-  const deferred = Promise.withResolvers();
+  let completeSave;
+  const pending = new Promise((resolve) => { completeSave = resolve; });
   let editor = "old";
-  const result = prepareSavedProject("new", async (file) => file, () => deferred.promise)
-    .then((next) => { editor = next; });
+  const result = prepareSavedProject("new", async (file) => {
+    assert.equal(gate.defer("save"), false);
+    return file;
+  }, () => pending, () => {
+    gate.seal();
+    assert.equal(gate.defer("history"), true);
+  }).then((next) => { gate.publish(); editor = next; });
   await Promise.resolve();
   assert.equal(editor, "old");
-  assert.equal(gate.defer("history"), true);
-  assert.equal(gate.defer("metadata"), true);
-  deferred.resolve();
+  completeSave();
   await result;
   assert.equal(editor, "new");
-  assert.deepEqual(gate.finish(true), []);
+  assert.equal(gate.defer("metadata"), true);
+  assert.deepEqual(gate.finish(), ["metadata"]);
   assert.equal(gate.defer("save"), false);
+});
+
+test("checkpoint failure leaves the previous project live and does not save candidate", async () => {
+  let saves = 0;
+  await assert.rejects(prepareSavedProject("new", async (f) => f,
+    async () => { saves++; }, async () => { throw Error("old save failed"); }), /old save failed/);
+  assert.equal(saves, 0);
 });
