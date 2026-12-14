@@ -312,6 +312,41 @@ try {
     const persisted = await importProject(await exportProject(await restore()));
     check(persisted.pages.length===2 && persisted.pages[0].regions[0].translationPosition.x===-900,
       "canvas and encoder failures do not rewrite saved project");
+
+    // The real New Project control stays available while raster work is in
+    // flight. Delay the first browser encoder callback until after the switch.
+    for (const format of ["Zip", "Png"]) {
+      persisted.name = "origin";
+      await persist(persisted);
+      frame.src = "/index.html?switchDuring=" + format;
+      await until(() => frame.contentWindow.location.search === "?switchDuring=" + format && loaded());
+      const switchingWin = frame.contentWindow;
+      const canvasProto = switchingWin.HTMLCanvasElement.prototype;
+      const browserEncode = canvasProto.toBlob;
+      let release, encoderCalls = 0, downloaded = 0;
+      switchingWin.confirm = () => true;
+      switchingWin.HTMLAnchorElement.prototype.click = function () {downloaded++;};
+      canvasProto.toBlob = function (callback, ...options) {
+        encoderCalls++;
+        browserEncode.call(this, blob => {release = () => callback(blob);}, ...options);
+      };
+      get("#btnExport"+format).click();
+      await until(() => release);
+      get("#btnNewProject").click();
+      check(status().startsWith("Đã tạo project mới"), "new workspace opens during " + format);
+      // Only delay the first encode: an unexpected second encode should still
+      // complete so the fixture catches stale downloads, not an artificial hang.
+      canvasProto.toBlob = function (...args) {encoderCalls++; browserEncode.apply(this,args);};
+      release();
+      if (format === "Zip") await until(() => !get("#btnExportZip").disabled);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      check(encoderCalls===1 && downloaded===0, "no old pages or download after replacement: " + format);
+      check(status().startsWith("Đã tạo project mới"), "no stale export status: " + format);
+      for (let retry=0; retry<50 && (await restore())?.pages.length; retry++) {
+        await new Promise(resolve => setTimeout(resolve, 35));
+      }
+      check(!((await restore())?.pages.length), "replacement state remains saved");
+    }
   }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {

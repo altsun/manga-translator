@@ -3150,13 +3150,13 @@ function pageRasterError(page, err) {
   return `Trang “${page.name || "Không tên"}”: ${err?.message || "Không thể vẽ ảnh."}`;
 }
 
-async function encodePagePng(page) {
+async function encodePagePng(page, preferredSize) {
   try {
     const cleanBlob = page.cleanBlob;
     const img = await workingImage(page);
     const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
     return await exportPageBlob(img, page.regions, {
-      skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size,
+      skipErase: !!cleanBlob, originalImage, preferredSize,
     });
   } catch (err) {
     throw new Error(pageRasterError(page, err), { cause: err });
@@ -3164,36 +3164,49 @@ async function encodePagePng(page) {
 }
 
 async function exportPng() {
+  const project = state;
   const page = activePage();
   if (!page) return;
+  const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.translated.png`;
   try {
-    const blob = await encodePagePng(page);
-    download(blob, `${baseName(state.name || "manga")}_${baseName(page.name)}.translated.png`);
+    const blob = await encodePagePng(page, globalTextStyle().size);
+    if (state !== project) return;
+    download(blob, filename);
     setStatus("Đã xuất PNG.", false, true);
   } catch (err) {
-    setStatus(`Lỗi xuất PNG: ${err.message}`);
+    if (state === project) setStatus(`Lỗi xuất PNG: ${err.message}`);
   }
 }
 
 async function exportZip() {
-  if (!state.pages.length || busy) return;
-  const pages = [...state.pages];
+  const project = state;
+  if (!project.pages.length || busy) return;
+  const pages = [...project.pages];
+  const filename = `${baseName(project.name || "manga")}.zip`;
+  const preferredSize = globalTextStyle().size;
   setBusy(true);
   try {
     const zip = new JSZip();
     for (const [i, page] of pages.entries()) {
+      // New Project can replace the workspace while a page encodes or we yield.
+      if (state !== project) return;
       setStatus(`Đang xuất trang ${i + 1}/${pages.length}…`, true);
-      const blob = await encodePagePng(page);
+      const blob = await encodePagePng(page, preferredSize);
+      if (state !== project) return;
       zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
       await nextFrame();
     }
+    if (state !== project) return;
     setStatus("Đang nén ZIP…", true);
     const out = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-    download(out, `${baseName(state.name || "manga")}.zip`);
+    if (state !== project) return;
+    download(out, filename);
     setStatus("Đã xuất ZIP.", false, true);
   } catch (err) {
-    console.error(err);
-    setStatus(`Lỗi xuất ZIP: ${err.message}`);
+    if (state === project) {
+      console.error(err);
+      setStatus(`Lỗi xuất ZIP: ${err.message}`);
+    }
   } finally {
     setBusy(false);
   }

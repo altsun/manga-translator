@@ -76,3 +76,22 @@ unavailable comparison canvas and a null PNG on the second ZIP page. It
 checks that no invalid/partial file is downloaded, retries a complete ZIP,
 and round-trips the saved v1 backup. These are deterministic faults injected
 at the browser boundary, not a measurement of physical browser limits.
+
+## Project replacement during export
+
+PNG and ZIP capture the initiating project identity and filename at click
+time. If the workspace is replaced while work is awaiting an encoder, frame
+yield, or ZIP compression, the handler stops silently: it does not download,
+start another page after cancellation, or overwrite the new project's status.
+A rename within the same project keeps the initiating filename.
+
+The export-failure verifier also runs 24 bounded schedules, injecting a
+workspace replacement or same-project rename at each of seven asynchronous
+ZIP stages or the standalone PNG encoder. It checks the download count,
+filename, absence of stale progress/error messages or subsequent pages, and
+busy-state release. Removing the cancellation, allowing a download after
+compression, and allowing a stale error each fail the verifier. This checks
+observable cancellation, not abortion of an already-running browser encoder.
+The offline Chromium fixture pauses the real first encoder callback in both
+PNG and ZIP, uses New Project, releases the callback, and checks there is no
+download, no further encode, and no status overwrite.

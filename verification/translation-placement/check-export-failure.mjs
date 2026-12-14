@@ -93,3 +93,76 @@ await assert.rejects(observe(handlers.replace("throw new Error(pageRasterError(p
 await assert.rejects(observe(handlers.replace("setStatus(`Lỗi xuất PNG: ${err.message}`);",
   'setStatus("Đã xuất PNG.", false, true);'), ["silent","ok","ok"], "exportPng"), /only on success/);
 console.log(`Raster failure: ${outcomes.length} renderer outcomes, ${cases} handler traces, two broken handlers rejected.`);
+
+// Independently schedule one project change at a controlled await. Neither
+// cancelled work nor error handling may publish into the replacement project.
+async function observeReplacement(source, { kind, at, error, rename = false }) {
+  const pages = ["first", "second", "third"].map(name => ({ name: name+".png", regions: [] }));
+  const original = { pages, name: "old-project" };
+  const replacement = { pages: [], name: "new-project" };
+  const marker = "replacement status";
+  const events = [], downloads = [];
+  let step = 0;
+  let touched = false;
+  const hit = phase => {
+    step++;
+    events.push(phase);
+    if (step !== at) return;
+    touched = true;
+    if (rename) original.name = replacement.name;
+    else {
+      ctx.state = replacement;
+      events.push(marker);
+    }
+    if (error) throw Error("delayed failure");
+  };
+  const ctx = {
+    state: original, busy: false,
+    activePage: () => ctx.state.pages[0],
+    setBusy: value => { ctx.busy = value; },
+    setStatus: message => events.push("status:"+message),
+    globalTextStyle: () => ({ size:24 }),
+    workingImage: async () => ({}),
+    nextFrame: async () => hit("yield"),
+    exportPageBlob: async () => { hit("encode"); return {}; },
+    download: (_blob, name) => downloads.push(name),
+    console: { error() {} },
+    JSZip: class {
+      file() { events.push("add"); }
+      async generateAsync() { hit("compress"); return {}; }
+    },
+  };
+  await runInNewContext(source + "\n" + kind + "()", ctx);
+  assert.ok(touched, "scheduled boundary reached");
+  assert.equal(ctx.busy, false, "export releases busy");
+  if (rename) {
+    assert.deepEqual(downloads, [kind === "exportZip" ? "old-project.zip" : "old-project_first.translated.png"],
+      "filename belongs to initiating workspace");
+  } else {
+    assert.equal(ctx.state, replacement);
+    assert.equal(downloads.length, 0, "no stale download");
+    assert.deepEqual(events.slice(events.indexOf(marker) + 1), [], "no stale progress, error or next page");
+  }
+}
+
+let switched = 0;
+for (const kind of ["exportZip","exportPng"]) {
+  for (let at=1; at<=(kind==="exportZip" ? 7 : 1); at++) {
+    for (const error of [false,true]) {
+      await observeReplacement(handlers, { kind, at, error });
+      switched++;
+    }
+    await observeReplacement(handlers, { kind, at, rename:true });
+    switched++;
+  }
+}
+
+for (const [mutant, at, error, pattern] of [
+  [handlers.replaceAll("if (state !== project) return;", ""), 1, false, /no stale download/],
+  [handlers.replace("if (state !== project) return;\n    download(out, filename);", "download(out, filename);"), 7, false, /no stale download/],
+  [handlers.replace("if (state === project) {\n      console.error", "{\n      console.error"), 7, true, /no stale progress/],
+]) {
+  assert.notEqual(mutant, handlers);
+  await assert.rejects(observeReplacement(mutant, {kind:"exportZip", at, error}), pattern);
+}
+console.log(`Project replacement: ${switched} schedules and three stale-export controls rejected.`);
