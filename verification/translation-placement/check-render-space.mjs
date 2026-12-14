@@ -1,3 +1,4 @@
+import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { renderPage, exportPageBlob } from "../../src/render.js?render-space-verification";
@@ -11,13 +12,13 @@ globalThis.document = {
     const draws = [];
     return {
       draws,
-      getContext() { return {
+      getContext() { return withCanvasProbe({
         canvas: this,
         drawImage: (...args) => draws.push(args),
         measureText: text => ({ width: text.length }),
         save() {}, restore() {}, beginPath() {}, rect() {}, clip() {},
-      }; },
-      toBlob(callback) { callback({ width: this.width, height: this.height, draws }); },
+      }); },
+      toBlob(callback) { callback({ width: this.width, height: this.height, draws, size:1, type:"image/png" }); },
     };
   },
 };

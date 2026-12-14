@@ -49,3 +49,30 @@ drawing without resampling each failed the check. The region-guide CI invokes
 this verifier. It checks draw calls, not interpolation fidelity. The above
 Chromium fixture also round-trips a 157 × 181 cleaned raster on a 320 × 400
 original, verifies Keep and background samples, and checks PNG/ZIP pixels.
+
+## Canvas or PNG encoder failure
+
+Use the original page coordinates only if the browser can allocate a working
+canvas. The renderer and comparison canvas write, read back, and remove an
+opaque 1 px probe before drawing. A missing context, silent backing-store
+failure, or reported context loss aborts the raster operation. Compare clears
+the failed raster and interactive guides. PNG and ZIP identify the failing
+page and do not download an empty PNG or partial archive; project data and
+the editable v1 backup remain available. This change adds no fixed device
+limit and makes no claim that a successful sample guarantees later operations
+under memory pressure, or predicts the capacity of any browser/device.
+
+Run `node verification/translation-placement/check-export-failure.mjs` for
+eight renderer/encoder outcomes and 2,048 bounded traces against the real UI
+handlers with simulated dependencies: a three-page ZIP and three possible
+standalone PNG selections for each outcome tuple. It verifies no download
+or success on error, ZIP completion only when every page encodes, page
+identity in the error, unchanged project data, and release of the busy
+state. Both negative controls (continuing ZIP after failure and reporting a
+false PNG success) are rejected. The region-guide CI runs the same verifier.
+
+The Chromium command above also passed at widths 1150 and 390 with a silently
+unavailable comparison canvas and a null PNG on the second ZIP page. It
+checks that no invalid/partial file is downloaded, retries a complete ZIP,
+and round-trips the saved v1 backup. These are deterministic faults injected
+at the browser boundary, not a measurement of physical browser limits.

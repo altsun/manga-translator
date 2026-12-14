@@ -249,6 +249,69 @@ try {
       const got=await decode(image);
       check(got.every((byte,i)=>byte===pixels[i]), "export pixels match preview");
     }
+    const contextProto = edgeWin.CanvasRenderingContext2D.prototype;
+    const putPixel = contextProto.putImageData;
+    contextProto.putImageData = function (...args) {
+      // Browser allocates a DOM canvas but the backing raster silently ignores writes.
+      if (this.canvas.id !== "resultCanvas") putPixel.apply(this, args);
+    };
+    get("#compareToggle").click();
+    get("#compareToggle").click();
+    const status = () => get("#status").title;
+    await until(() => status().includes("Lỗi hiển thị đối chiếu"));
+    check(status().includes("synthetic.png") && status().includes("320×400"), "preview identifies failed page");
+    check(png.width === 0 && !right(), "no stale raster or guides after the silent allocation failure");
+    contextProto.putImageData = putPixel;
+    get("#compareToggle").click();
+    get("#compareToggle").click();
+    await until(() => png.width===320 && right());
+
+    const codec = edgeWin.HTMLCanvasElement.prototype;
+    const toBlob = codec.toBlob;
+    files.clear();
+    codec.toBlob = callback => callback(null);
+    get("#btnExportPng").click();
+    await until(() => status().startsWith("Lỗi xuất PNG"));
+    check(status().includes("synthetic.png") && files.size===0, "null PNG produces page error and no download");
+    codec.toBlob = toBlob;
+
+    // Second page fails *after* the first PNG encodes. No partial ZIP download.
+    const savedTwo = await restore();
+    savedTwo.pages.push({ ...savedTwo.pages[0], id:"synthetic-two", name:"second.png" });
+    await persist(savedTwo);
+    frame.src = "/index.html?syntheticExports=1";
+    await until(() => frame.contentWindow.location.search === "?syntheticExports=1" && loaded());
+    const zipWin = frame.contentWindow;
+    const zipCodec = zipWin.HTMLCanvasElement.prototype;
+    const encode = zipCodec.toBlob;
+    let encoded = 0, downloads = 0;
+    zipWin.HTMLAnchorElement.prototype.click = function () {downloads++;};
+    zipCodec.toBlob = function (callback, ...options) {
+      if (++encoded === 2) callback(null);
+      else encode.call(this, callback, ...options);
+    };
+    get("#btnExportZip").click();
+    await until(() => status().startsWith("Lỗi xuất ZIP") && !get("#btnExportZip").disabled);
+    check(encoded===2 && downloads===0 && status().includes("second.png"), "failed second page aborts the entire ZIP");
+    zipCodec.toBlob = encode;
+    let finalZip;
+    const zipUrl = zipWin.URL.createObjectURL.bind(zipWin.URL);
+    const zipBlobs = new Map();
+    zipWin.URL.createObjectURL = blob => {
+      const url = zipUrl(blob);
+      zipBlobs.set(url, blob);
+      return url;
+    };
+    zipWin.HTMLAnchorElement.prototype.click = function () {
+      if (this.download.endsWith(".zip")) finalZip = zipBlobs.get(this.href);
+    };
+    get("#btnExportZip").click();
+    await until(() => finalZip && !get("#btnExportZip").disabled);
+    const recoveredZip = await JSZip.loadAsync(finalZip);
+    check(Object.keys(recoveredZip.files).join(",")==="001_synthetic.png,002_second.png", "recovery produces a complete ZIP");
+    const persisted = await importProject(await exportProject(await restore()));
+    check(persisted.pages.length===2 && persisted.pages[0].regions[0].translationPosition.x===-900,
+      "canvas and encoder failures do not rewrite saved project");
   }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {

@@ -1,5 +1,7 @@
-import "../translation-placement/check.mjs";
-import "../translation-placement/check-render-space.mjs";
+import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
+await import("../translation-placement/check.mjs");
+await import("../translation-placement/check-export-failure.mjs");
+await import("../translation-placement/check-render-space.mjs");
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
@@ -241,15 +243,15 @@ let trace = [];
 globalThis.document = {createElement() {
   const canvas = {
     getContext() {
-      return {
+      return withCanvasProbe({
         canvas, font:"12px sans-serif", measureText(s) {return {width:s.length*6};},
         drawImage:noop, save:noop, restore:noop, beginPath:noop, rect:noop, clip:noop, rotate:noop,
         fillRect(...args) {trace.push(["fill",...args]);},
         translate(...args) {trace.push(["center",...args]);},
         fillText:noop, strokeText:noop,
-      };
+      });
     },
-    toBlob(resolve) {resolve(new Blob(["fixture"]));},
+    toBlob(resolve) {resolve(new Blob(["fixture"], {type:"image/png"}));},
   };
   return canvas;
 }};

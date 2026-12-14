@@ -1,3 +1,4 @@
+import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fitText, defaultStyle, enableCustomTextStyle, makeRegion } from "../../src/regions.js";
@@ -54,7 +55,7 @@ function fakeContext() {
     fillText() { draws.push("text"); },
   };
 }
-globalThis.document = { createElement: () => ({ getContext: fakeContext }) };
+globalThis.document = { createElement: () => ({ getContext: () => withCanvasProbe(fakeContext()) }) };
 
 const entries = ["Hi", "Chào cậu", "A MỘTTỪDÀIKHÔNGCÓDẤUCÁCH", "Một\nhai"];
 let states = 0;
@@ -223,7 +224,7 @@ badCtx.font = "700 12px sans-serif";
 assert.notDeepEqual(mutantWrap(badCtx, ["Bánh", " ", "cream-pie."], 66), ["Bánh", "cream-pie."]);
 
 const drawnLines = [];
-globalThis.document = { createElement: () => ({ getContext: () => ({
+globalThis.document = { createElement: () => ({ getContext: () => withCanvasProbe({
   ...fakeContext(), fillText(text) { drawnLines.push(text); },
 }) }) };
 const hyphenated = makeRegion({

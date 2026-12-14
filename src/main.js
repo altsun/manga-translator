@@ -37,7 +37,7 @@ import {
 } from "./regions.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
-import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
   createState,
@@ -1169,12 +1169,9 @@ async function renderResult({ throwOnError = false } = {}) {
       return;
     }
     const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-    els.resultCanvas.width = canvas.width;
-    els.resultCanvas.height = canvas.height;
-    const ctx = els.resultCanvas.getContext("2d");
-    if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const ctx = pageCanvasContext(els.resultCanvas, canvas.width, canvas.height);
     ctx.drawImage(canvas, 0, 0);
+    assertPageCanvasAlive(ctx, canvas.width, canvas.height);
     publishResultRaster(page, imageBlob, cleanBlob);
     els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
     els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
@@ -1182,8 +1179,9 @@ async function renderResult({ throwOnError = false } = {}) {
     els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
   } catch (err) {
     if (isCurrent()) clearResultRaster();
-    if (throwOnError) throw err;
-    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
+    const message = pageRasterError(page, err);
+    if (throwOnError) throw new Error(message, { cause: err });
+    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${message}`);
   }
 }
 
@@ -3148,33 +3146,44 @@ function restorePageClean(pageId) {
 
 /* ---------------- Export ---------------- */
 
+function pageRasterError(page, err) {
+  return `Trang “${page.name || "Không tên"}”: ${err?.message || "Không thể vẽ ảnh."}`;
+}
+
+async function encodePagePng(page) {
+  try {
+    const cleanBlob = page.cleanBlob;
+    const img = await workingImage(page);
+    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
+    return await exportPageBlob(img, page.regions, {
+      skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size,
+    });
+  } catch (err) {
+    throw new Error(pageRasterError(page, err), { cause: err });
+  }
+}
+
 async function exportPng() {
   const page = activePage();
   if (!page) return;
-  const img = await workingImage(page);
-  const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-  const blob = await exportPageBlob(img, page.regions, {
-    type: "image/png",
-    skipErase: !!page.cleanBlob,
-    originalImage,
-    preferredSize: globalTextStyle().size,
-  });
-  download(blob, `${baseName(state.name || "manga")}_${baseName(page.name)}.translated.png`);
-  setStatus("Đã xuất PNG.", false, true);
+  try {
+    const blob = await encodePagePng(page);
+    download(blob, `${baseName(state.name || "manga")}_${baseName(page.name)}.translated.png`);
+    setStatus("Đã xuất PNG.", false, true);
+  } catch (err) {
+    setStatus(`Lỗi xuất PNG: ${err.message}`);
+  }
 }
 
 async function exportZip() {
   if (!state.pages.length || busy) return;
+  const pages = [...state.pages];
   setBusy(true);
   try {
     const zip = new JSZip();
-    for (let i = 0; i < state.pages.length; i++) {
-      const page = state.pages[i];
-      setStatus(`Đang xuất trang ${i + 1}/${state.pages.length}…`, true);
-      const img = await workingImage(page);
-      const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-      const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-      const blob = await canvasToBlob(canvas, "image/png");
+    for (const [i, page] of pages.entries()) {
+      setStatus(`Đang xuất trang ${i + 1}/${pages.length}…`, true);
+      const blob = await encodePagePng(page);
       zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
       await nextFrame();
     }
