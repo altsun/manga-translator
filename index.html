@@ -32,6 +32,7 @@
       <button id="btnToggleInspector" title="Vùng dịch"><i data-lucide="panel-right"></i></button>
     </div>
     <div class="brand">Manga&nbsp;Translator</div>
+    <button id="btnLibrary" title="Thư viện project"><i data-lucide="library"></i>Thư viện</button>
     <input id="projectName" class="project-name" type="text" placeholder="Đặt tên project…" spellcheck="false" />
 
     <div class="group">
@@ -74,7 +75,8 @@
     <button id="btnOpen"><i data-lucide="folder-open"></i>Mở project…</button>
     <button id="btnExportProject"><i data-lucide="package"></i>Xuất project</button>
     <button id="btnExportPng"><i data-lucide="image-down"></i>Xuất PNG (trang này)</button>
-    <button id="btnExportZip" class="primary"><i data-lucide="file-archive"></i>Xuất ZIP (cả bộ)</button>
+    <button id="btnExportZip" class="primary"><i data-lucide="file-archive"></i>Xuất ZIP (chương này)</button>
+    <button id="btnExportZipAll"><i data-lucide="files"></i>Xuất ZIP tất cả chương</button>
     <div class="menu-sep"></div>
     <div class="menu-group-label"><i data-lucide="scan-search"></i>Nhận diện</div>
     <label class="menu-inline" title="Ngưỡng tin cậy của model nhận diện">
@@ -139,10 +141,20 @@
   <main class="layout">
     <aside class="pages" id="pages">
       <div class="aside-title">Trang</div>
+      <div class="chapter-picker">
+        <select id="chapterSelect" title="Chương đang làm"></select>
+      </div>
       <div id="pagesList" class="pages-list"></div>
     </aside>
 
     <section class="stage-wrap">
+      <div class="chapterbar" id="chapterbar">
+        <select id="chapterSelectMain" title="Chương đang làm"></select>
+        <button id="btnNewChapter" title="Tạo chương nhập tay mới"><i data-lucide="file-plus-2"></i>Chương</button>
+        <button id="btnRenameChapter" title="Đổi tên chương đang chọn">Đổi tên</button>
+        <button id="btnDeleteChapter" title="Xoá chương đang chọn khỏi project">Xoá chương</button>
+        <span id="chapterStatus" class="chapter-status"></span>
+      </div>
       <div class="filterbar" id="filterbar">
         <span class="filterbar-label">Lọc</span>
         <div class="legend" id="legend" title="Bấm để lọc danh sách trang theo trạng thái">
@@ -278,11 +290,11 @@
       </p>
       <textarea id="urlInput" spellcheck="false" placeholder="https://example.com/chapter/001.jpg&#10;https://example.com/manga/chapter-36/&#10;https://example.com/chapter/010.jpg"></textarea>
       <label class="inline modal-inline">
-        <input type="checkbox" id="urlProxy" checked />
+        <input type="checkbox" id="urlProxy" />
         Dùng proxy ảnh (images.weserv.nl) khi host chặn CORS
       </label>
       <label class="inline modal-inline">
-        <input type="checkbox" id="urlJina" checked />
+        <input type="checkbox" id="urlJina" />
         Đọc URL trang chương bằng Jina Reader (tự trích ảnh)
       </label>
       <label class="modal-inline modal-key">
@@ -294,6 +306,47 @@
         <button id="urlCancel">Huỷ</button>
         <button id="urlExtract" title="Chỉ trích danh sách URL ảnh, không tải về">Lấy URL ảnh</button>
         <button id="urlFetch" class="primary">Tải ảnh</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="libraryModal">
+    <div class="modal-box library-box">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">Thư viện project</div>
+          <p class="muted">Mỗi project là một truyện; bên trong có thể có nhiều chương.</p>
+        </div>
+        <button id="libraryClose" title="Đóng thư viện">×</button>
+      </div>
+      <div class="library-actions">
+        <button id="libraryNew" class="primary"><i data-lucide="file-plus-2"></i>Project trống</button>
+        <button id="libraryOpenFile"><i data-lucide="folder-open"></i>Mở file .mtproj</button>
+        <span id="libraryStatus" class="muted"></span>
+      </div>
+      <div id="libraryList" class="library-list"></div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="transferModal">
+    <div class="modal-box transfer-box">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="transferTitle">Nhập từ manga-reader</div>
+          <p class="muted" id="transferSummary">Đang xác minh liên kết chuyển…</p>
+        </div>
+        <button id="transferClose" title="Đóng">×</button>
+      </div>
+      <div class="transfer-tools" id="transferTools">
+        <button id="transferSelectMissing" type="button">Chọn chương còn thiếu</button>
+        <button id="transferSelectAll" type="button">Chọn tất cả</button>
+        <button id="transferSelectNone" type="button">Bỏ chọn</button>
+      </div>
+      <div id="transferChapterList" class="transfer-list"></div>
+      <div id="transferStatus" class="modal-status"></div>
+      <div class="modal-actions">
+        <button id="transferCancel">Huỷ</button>
+        <button id="transferImport" class="primary">Tải chương đã chọn</button>
       </div>
     </div>
   </div>

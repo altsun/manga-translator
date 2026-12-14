@@ -40,17 +40,73 @@ import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
-  createState,
-  persist,
-  restore,
   createPageFromBlob,
-  exportProject,
-  importProject,
 } from "./project.js";
+import {
+  activeChapter,
+  addManualChapter,
+  chapterIsComplete,
+  chapterMissingCount,
+  chapterPageCount,
+  createReaderProject,
+  ensureManualChapter,
+  makeProject,
+  switchChapter,
+} from "./workspace-model.js";
+import {
+  deleteProjectById,
+  exportWorkspaceProject,
+  importWorkspaceProject,
+  listProjectSummaries,
+  loadProjectById,
+  persistProject,
+  restoreWorkspace,
+  setLastProjectId,
+} from "./workspace.js";
+import {
+  parseTransferLaunchHash,
+  redeemTransfer,
+  TransferHttpError,
+} from "./transfer-client.js";
+import {
+  importReaderChapters,
+} from "./transfer-import.js";
+import {
+  imageFailureMessage,
+  imageFetchError,
+  imageHttpError,
+  isRetryableImageError,
+  retryDelayMs,
+} from "./image-fetch.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
   projectName: $("projectName"),
+  btnLibrary: $("btnLibrary"),
+  libraryModal: $("libraryModal"),
+  libraryList: $("libraryList"),
+  libraryClose: $("libraryClose"),
+  libraryNew: $("libraryNew"),
+  libraryOpenFile: $("libraryOpenFile"),
+  libraryStatus: $("libraryStatus"),
+  chapterSelect: $("chapterSelect"),
+  chapterSelectMain: $("chapterSelectMain"),
+  btnNewChapter: $("btnNewChapter"),
+  btnRenameChapter: $("btnRenameChapter"),
+  btnDeleteChapter: $("btnDeleteChapter"),
+  chapterStatus: $("chapterStatus"),
+  transferModal: $("transferModal"),
+  transferTitle: $("transferTitle"),
+  transferSummary: $("transferSummary"),
+  transferTools: $("transferTools"),
+  transferChapterList: $("transferChapterList"),
+  transferStatus: $("transferStatus"),
+  transferClose: $("transferClose"),
+  transferCancel: $("transferCancel"),
+  transferImport: $("transferImport"),
+  transferSelectMissing: $("transferSelectMissing"),
+  transferSelectAll: $("transferSelectAll"),
+  transferSelectNone: $("transferSelectNone"),
   appVersion: $("appVersion"),
   menuVersion: $("menuVersion"),
   pageImg: $("pageImg"),
@@ -184,7 +240,7 @@ function applyTheme(mode) {
   }
 }
 
-let state = createState();
+let state = makeProject();
 let selectedId = null;
 let drawMode = false;
 let busy = false;
@@ -237,7 +293,8 @@ async function workingImage(page) {
   return img;
 }
 
-const activePage = () => state.pages.find((p) => p.id === state.activeId) || null;
+const activePage = () => state.pages.find((p) => p.id === state.activeId && !p.pending)
+  || state.pages.find((p) => !p.pending) || null;
 const activeRegion = () => activePage()?.regions.find((r) => r.id === selectedId) || null;
 
 // Các thuộc tính "kiểu chữ" áp dụng chung; vùng có custom=true thì giữ riêng.
@@ -786,7 +843,7 @@ function applySnapshot(snap) {
   }
   renderAll();
   for (const p of state.pages) queueThumb(p, els.pagesList.querySelector(`.page-thumb[data-id="${CSS.escape(p.id)}"] img`));
-  persist(state).catch(reportAutosaveError);
+  persistProject(state).catch(reportAutosaveError);
 }
 function undo() {
   if (hIndex > 0) {
@@ -814,16 +871,517 @@ function reportAutosaveError(err) {
   else console.warn("persist failed", err);
 }
 
+function projectRealPages(project = state) {
+  return (project.chapters || []).flatMap((chapter) => chapter.pages || []).filter((page) => !page.pending);
+}
+
+function chapterLabel(chapter, index = 0) {
+  if (!chapter) return "Chưa có chương";
+  if (chapter.title && chapter.title.trim()) return chapter.title.trim();
+  if (chapter.number != null) return `Chương ${chapter.number}`;
+  return index ? `Chương ${index + 1}` : "Chương nhập tay";
+}
+
+function chapterProgressLabel(chapter) {
+  const total = chapter.pages.length;
+  const missing = chapterMissingCount(chapter);
+  if (chapter.kind === "reader") {
+    if (!total) return "chưa có trang";
+    if (missing) return `${total - missing}/${total} trang · thiếu ${missing}`;
+    return `${total} trang · đã đủ`;
+  }
+  return `${chapterPageCount(chapter)} trang`;
+}
+
+function renderChaptersUI() {
+  const chapters = state.chapters || [];
+  for (const select of [els.chapterSelect, els.chapterSelectMain]) {
+    if (!select) continue;
+    select.replaceChildren();
+    chapters.forEach((chapter, index) => {
+      const option = document.createElement("option");
+      const prefix = chapter.kind === "reader" ? "Reader" : "Nhập tay";
+      const missing = chapterMissingCount(chapter);
+      option.value = chapter.id;
+      option.textContent = `${prefix} · ${chapterLabel(chapter, index)}${
+        chapter.kind === "reader" && missing ? ` · thiếu ${missing}` : ""
+      }`;
+      option.selected = chapter.id === state.activeChapterId;
+      select.appendChild(option);
+    });
+    select.disabled = !chapters.length;
+  }
+  const chapter = activeChapter(state);
+  if (els.chapterStatus) {
+    els.chapterStatus.textContent = chapter
+      ? `${chapterProgressLabel(chapter)}${state.chapters.length > 1 ? ` · ${state.chapters.indexOf(chapter) + 1}/${state.chapters.length} chương` : ""}`
+      : "Chưa có chương";
+  }
+}
+
+async function activateProject(next, message = "") {
+  if (!next) return;
+  persistSoon.cancel();
+  persistOnly.cancel();
+  settlePendingTm(state);
+  const previous = state;
+  for (const page of projectRealPages(previous)) {
+    dropPageImage(page.id);
+    dropCleanImage(page.id);
+  }
+  state = next;
+  selectedId = null;
+  projectDirty = false;
+  closeDrawers();
+  if (resultRaf !== null) cancelAnimationFrame(resultRaf);
+  resultRaf = null;
+  clearResultRaster();
+  els.pagesList.replaceChildren();
+  els.regionList.replaceChildren();
+  els.fields.replaceChildren();
+  els.overlay.replaceChildren();
+  els.resultRegions.replaceChildren();
+  els.pageImg.removeAttribute("src");
+  els.pageInfo.textContent = "";
+  if (!state.settings.style) state.settings.style = defaultStyle(24);
+  if (!state.styles) state.styles = [];
+  if (!state.palette) state.palette = [];
+  els.projectName.value = state.name || "";
+  els.threshold.value = state.settings.threshold ?? 0.4;
+  els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
+  els.ocrLang.value = state.settings.ocrLang || "jpn";
+  els.transDir.value = state.settings.transDir || "en-vi";
+  els.ocrModeRegion.checked = state.settings.ocrMode !== "page";
+  els.webgpuToggle.checked = state.settings.webgpu !== false;
+  els.showBoxes.checked = state.display.showBoxes !== false;
+  renderChaptersUI();
+  renderGlobalFields();
+  initTransUI();
+  initGeminiLimitsUI();
+  applyCompareUI();
+  applyToolsPos();
+  await renderPages();
+  await renderActive();
+  if (state.display.compare) renderResult();
+  resetHistory();
+  setLastProjectId(state.id).catch(() => {});
+  if (message) setStatus(message, false, true);
+  refreshIcons();
+}
+
+async function changeChapter(chapterId) {
+  if (projectOpen.active || busy || !chapterId || chapterId === state.activeChapterId) return;
+  settlePendingTm(state);
+  switchChapter(state, chapterId);
+  selectedId = null;
+  closeDrawers();
+  renderChaptersUI();
+  resetHistory();
+  await renderActive();
+  renderPages();
+  schedulePersist();
+}
+
+function addChapterInteractive() {
+  const suggested = `Chương ${state.chapters.filter((chapter) => chapter.kind === "manual").length + 1}`;
+  const title = prompt("Tên chương nhập tay mới:", suggested);
+  if (title === null) return;
+  settlePendingTm(state);
+  addManualChapter(state, title.trim() || suggested);
+  selectedId = null;
+  renderChaptersUI();
+  resetHistory();
+  renderActive();
+  renderPages();
+  schedulePersist();
+  setStatus("Đã tạo chương nhập tay mới.", false, true);
+}
+
+async function renameChapterInteractive() {
+  const chapter = activeChapter(state);
+  if (!chapter) return;
+  const title = prompt("Đổi tên chương:", chapter.title || "");
+  if (title === null) return;
+  chapter.title = title.trim() || chapter.title;
+  renderChaptersUI();
+  schedulePersist();
+}
+
+async function deleteChapterInteractive() {
+  const chapter = activeChapter(state);
+  if (!chapter) return;
+  const real = chapter.pages.filter((page) => !page.pending);
+  const translated = real.some((page) => (page.regions || []).some((region) => (region.text || "").trim()));
+  if (!confirm(`Xoá chương "${chapterLabel(chapter)}" khỏi project?${translated ? "\nChương này đã có bản dịch chưa xuất." : ""}`)) return;
+  for (const page of real) {
+    dropPageImage(page.id);
+    dropCleanImage(page.id);
+  }
+  const at = state.chapters.findIndex((item) => item.id === chapter.id);
+  state.chapters.splice(at, 1);
+  if (!state.chapters.length) ensureManualChapter(state, "Chương 1");
+  else switchChapter(state, state.chapters[Math.min(at, state.chapters.length - 1)].id);
+  selectedId = null;
+  renderChaptersUI();
+  resetHistory();
+  await renderActive();
+  renderPages();
+  schedulePersist();
+}
+
+let libraryRenderToken = 0;
+function closeLibrary() {
+  els.libraryModal?.classList.add("hidden");
+}
+
+async function renderLibrary() {
+  if (!els.libraryList) return;
+  const token = ++libraryRenderToken;
+  els.libraryStatus.textContent = "Đang đọc thư viện…";
+  let rows;
+  try {
+    rows = await listProjectSummaries();
+  } catch (err) {
+    if (token !== libraryRenderToken) return;
+    els.libraryStatus.textContent = `Không đọc được thư viện: ${err.message}`;
+    return;
+  }
+  if (token !== libraryRenderToken) return;
+  els.libraryStatus.textContent = `${rows.length} project`;
+  els.libraryList.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "library-empty";
+    empty.textContent = "Chưa có project nào. Tạo project trống hoặc nhập từ manga-reader / file .mtproj.";
+    els.libraryList.appendChild(empty);
+    return;
+  }
+  for (const row of rows) {
+    const card = document.createElement("article");
+    card.className = `library-card${row.id === state.id ? " active" : ""}`;
+    const title = document.createElement("h3");
+    title.textContent = row.name || "Truyện chưa đặt tên";
+    const pill = document.createElement("span");
+    pill.className = "pill";
+    pill.textContent = row.source?.kind === "reader"
+      ? `manga-reader · ${row.source.language?.toUpperCase() || "?"}`
+      : "Cục bộ / nhập tay";
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const updated = row.updatedAt ? new Date(row.updatedAt).toLocaleString("vi-VN") : "";
+    meta.textContent = `${row.chapterCount} chương · ${row.pageCount} trang${
+      row.missingCount ? ` · thiếu ${row.missingCount} trang` : ""
+    }${updated ? `\nCập nhật: ${updated}` : ""}`;
+    meta.style.whiteSpace = "pre-line";
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const open = document.createElement("button");
+    open.className = "primary open";
+    open.textContent = row.id === state.id ? "Đang mở" : "Mở project";
+    open.addEventListener("click", async () => {
+      if (row.id === state.id) { closeLibrary(); return; }
+      open.disabled = true;
+      try {
+        if (projectRealPages(state).length || (state.name || "").trim()) await persistProject(state);
+        const next = await loadProjectById(row.id);
+        if (!next) throw new Error("Project không còn tồn tại.");
+        closeLibrary();
+        await activateProject(next, `Đã mở ${next.name || "project"}.`);
+      } catch (err) {
+        els.libraryStatus.textContent = `Lỗi mở project: ${err.message}`;
+        open.disabled = false;
+      }
+    });
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "Xoá";
+    del.addEventListener("click", async () => {
+      if (!confirm(`Xoá project "${row.name}" khỏi trình duyệt? Thao tác này không thể hoàn tác.`)) return;
+      try {
+        await deleteProjectById(row.id);
+        if (row.id === state.id) {
+          const next = await restoreWorkspace();
+          await activateProject(next || makeProject(), next ? "" : "Đã tạo project mới.");
+        }
+        await renderLibrary();
+      } catch (err) {
+        els.libraryStatus.textContent = `Lỗi xoá project: ${err.message}`;
+      }
+    });
+    actions.append(open, del);
+    card.append(title, pill, meta, actions);
+    els.libraryList.appendChild(card);
+  }
+}
+
+async function openLibrary() {
+  els.topMenu?.classList.add("hidden");
+  await renderLibrary();
+  els.libraryModal?.classList.remove("hidden");
+  refreshIcons();
+}
+
+/* ---------------- Chuyển truyện an toàn từ manga-reader ---------------- */
+
+let transferManifest = null;
+let transferProject = null;
+let transferProjectExisted = false;
+let transferSelected = new Set();
+let transferBusy = false;
+let transferGeneration = 0;
+
+function readerChapterState(project, chapterId) {
+  const chapter = project?.chapters.find((item) => item.kind === "reader" && item.sourceId === chapterId);
+  if (!chapter) return { key: "missing", text: "", chapter: null };
+  const total = chapter.pages.length;
+  const missing = chapterMissingCount(chapter);
+  if (chapterIsComplete(chapter)) return { key: "complete", text: `Đã có đủ ${total} trang`, chapter };
+  if (missing) return { key: "partial", text: `Thiếu ${missing}/${total} trang`, chapter };
+  return { key: "partial", text: `Chưa đủ dữ liệu ${total} trang`, chapter };
+}
+
+function updateTransferControls() {
+  const count = transferSelected.size;
+  if (els.transferImport) {
+    els.transferImport.disabled = transferBusy || !transferManifest || count === 0;
+    els.transferImport.textContent = transferBusy
+      ? "Đang nhập…"
+      : count ? `Tải ${count} chương đã chọn` : "Chọn chương để tải";
+  }
+  for (const button of [els.transferSelectAll, els.transferSelectMissing, els.transferSelectNone]) {
+    if (button) button.disabled = transferBusy || !transferManifest;
+  }
+  if (els.transferClose) els.transferClose.disabled = transferBusy;
+  if (els.transferCancel) els.transferCancel.disabled = transferBusy;
+}
+
+function renderTransferPicker() {
+  if (!transferManifest || !els.transferChapterList) return;
+  els.transferChapterList.replaceChildren();
+  for (const chapter of transferManifest.chapters) {
+    const state = readerChapterState(transferProject, chapter.id);
+    const row = document.createElement("label");
+    row.className = `transfer-row${transferBusy ? " disabled" : ""}`;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = chapter.id;
+    input.checked = transferSelected.has(chapter.id);
+    input.disabled = transferBusy;
+    input.addEventListener("change", () => {
+      if (input.checked) transferSelected.add(chapter.id);
+      else transferSelected.delete(chapter.id);
+      updateTransferControls();
+    });
+    const title = document.createElement("span");
+    title.className = "title";
+    title.textContent = chapter.title || (chapter.number != null ? `Chương ${chapter.number}` : "Chương");
+    const status = document.createElement("span");
+    status.className = `state ${state.key === "complete" ? "complete" : state.key === "partial" ? "partial" : ""}`;
+    status.textContent = state.chapter
+      ? state.text
+      : `${chapter.pageCount} trang · chưa nhập`;
+    row.append(input, title, status);
+    els.transferChapterList.appendChild(row);
+  }
+  updateTransferControls();
+}
+
+function showTransferMessage(message, tone = "") {
+  if (!els.transferStatus) return;
+  els.transferStatus.textContent = message || "";
+  els.transferStatus.classList.toggle("error", tone === "error");
+}
+
+function openTransferModal() {
+  transferGeneration++;
+  transferManifest = null;
+  transferProject = null;
+  transferProjectExisted = false;
+  transferSelected = new Set();
+  transferBusy = false;
+  els.transferTitle.textContent = "Nhập từ manga-reader";
+  els.transferSummary.textContent = "Đang xác minh liên kết chuyển…";
+  els.transferChapterList.replaceChildren();
+  els.transferTools.classList.add("hidden");
+  showTransferMessage("");
+  els.transferModal.classList.remove("hidden");
+  updateTransferControls();
+}
+
+function closeTransferModal() {
+  if (transferBusy) return;
+  transferGeneration++;
+  els.transferModal.classList.add("hidden");
+  transferManifest = null;
+  transferProject = null;
+  transferSelected = new Set();
+}
+
+async function prepareTransferProject(manifest) {
+  const candidate = createReaderProject({
+    readerUrl: manifest.readerUrl,
+    mangaSlug: manifest.manga.slug,
+    language: manifest.language,
+    name: manifest.manga.title,
+  });
+  const existing = await loadProjectById(candidate.id);
+  if (existing) {
+    if (!(existing.name || "").trim() && manifest.manga.title) existing.name = manifest.manga.title;
+    return { project: existing, existing: true };
+  }
+  return { project: candidate, existing: false };
+}
+
+async function handleTransferHash() {
+  const hash = location.hash || "";
+  if (!hash.includes("readerTransfer=")) return;
+  const launch = parseTransferLaunchHash(hash);
+  window.history.replaceState(null, "", location.pathname + location.search);
+  if (transferBusy || busy) {
+    alert("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết chuyển từ manga-reader.");
+    return;
+  }
+  els.topMenu?.classList.add("hidden");
+  openTransferModal();
+  const generation = transferGeneration;
+  if (!launch) {
+    els.transferTitle.textContent = "Liên kết chuyển không hợp lệ";
+    els.transferSummary.textContent = "Mã chuyển hoặc địa chỉ manga-reader không đúng.";
+    showTransferMessage("Hãy quay lại trang quản lý truyện và bấm tạo liên kết mới.", "error");
+    return;
+  }
+  try {
+    els.transferSummary.textContent = "Đang đổi mã dùng một lần thành phiên nhập…";
+    const manifest = await redeemTransfer(launch.readerOrigin, launch.code);
+    if (generation !== transferGeneration) return;
+    const { project, existing } = await prepareTransferProject(manifest);
+    if (generation !== transferGeneration) return;
+    transferManifest = manifest;
+    transferProject = project;
+    transferProjectExisted = existing;
+    const initial = manifest.chapters.filter((chapter) => {
+      const status = readerChapterState(project, chapter.id);
+      return status.key !== "complete";
+    }).map((chapter) => chapter.id);
+    transferSelected = new Set(initial);
+    if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
+      transferSelected = new Set([manifest.focusChapter]);
+    }
+    els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
+    els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
+      existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
+    }`;
+    els.transferTools.classList.remove("hidden");
+    renderTransferPicker();
+    if (existing) await activateProject(project);
+  } catch (err) {
+    if (generation !== transferGeneration) return;
+    els.transferTitle.textContent = "Không mở được liên kết chuyển";
+    els.transferSummary.textContent = "Phiên chuyển không hợp lệ, đã dùng, hết hạn hoặc không kết nối được.";
+    showTransferMessage(err?.message || "Không kết nối được manga-reader.", "error");
+  }
+}
+
+async function startTransferImport() {
+  if (transferBusy || !transferManifest || !transferProject) return;
+  const selectedIds = transferManifest.chapters
+    .map((chapter) => chapter.id)
+    .filter((id) => transferSelected.has(id));
+  if (!selectedIds.length) return;
+  const project = transferProject;
+  const generation = transferGeneration;
+  transferBusy = true;
+  updateTransferControls();
+  renderTransferPicker();
+  setBusy(true);
+  try {
+    if (state.id !== project.id) {
+      if (!transferProjectExisted) await persistProject(project);
+      await activateProject(project, "Đang mở project từ manga-reader…");
+    } else if (!transferProjectExisted) {
+      await persistProject(project);
+    }
+    transferProjectExisted = true;
+    if (generation !== transferGeneration) return;
+    project.name = project.name || transferManifest.manga.title || transferManifest.manga.slug;
+    els.projectName.value = project.name;
+    await persistProject(project);
+
+    const results = await importReaderChapters({
+      project,
+      manifest: transferManifest,
+      selectedChapterIds: selectedIds,
+      readerOrigin: transferManifest.readerUrl,
+      token: transferManifest.token,
+      makePage: createPageFromBlob,
+      persist: persistProject,
+      confirmReplace: (chapter, detail) => confirm(
+        `Chương "${chapterLabel(chapter)}" đã thay đổi trên manga-reader (${chapter.pages.length} → ${detail.pages.length} trang).\n\n`
+        + "Cập nhật sẽ thay toàn bộ ảnh và XOÁ bản dịch hiện có của chương này. Tiếp tục?",
+      ),
+      onReplace: (chapter) => {
+        for (const page of chapter.pages.filter((item) => !item.pending)) {
+          dropPageImage(page.id);
+          dropCleanImage(page.id);
+        }
+      },
+      onChapterStart: (meta) => {
+        showTransferMessage(`Đang kiểm tra và tải ${meta.title || `chương ${meta.number}`}…`);
+      },
+      onProgress: ({ index, total, remaining }, meta = null) => {
+        showTransferMessage(`Trang ${Math.min(index + 1, total)}/${total} · còn thiếu ${remaining} trang…`);
+      },
+    });
+    renderChaptersUI();
+    await renderActive();
+    renderPages();
+    const complete = results.filter((item) => item.status === "complete").length;
+    const partial = results.filter((item) => item.status === "partial").length;
+    const kept = results.filter((item) => item.status === "changed").length;
+    const failed = results.filter((item) => item.status === "failed" || item.error).length;
+    const firstError = results.find((item) => item.error || item.status === "failed")?.error;
+    if (partial || failed || kept) {
+      transferSelected = new Set(transferManifest.chapters.filter((chapter) => {
+        const status = readerChapterState(project, chapter.id);
+        return selectedIds.includes(chapter.id) && status.key !== "complete";
+      }).map((chapter) => chapter.id));
+      renderTransferPicker();
+      const advice = firstError?.status === 410 || firstError?.status === 401 || firstError?.status === 429
+        ? "Phiên đã hết hạn hoặc chạm hạn mức; các phần đã tải vẫn được giữ. Hãy tạo liên kết mới từ manga-reader để tải bù."
+        : firstError?.name === "QuotaExceededError"
+          ? "Trình duyệt hết dung lượng; dữ liệu đã ghi vẫn an toàn. Hãy xuất hoặc xoá bớt rồi tạo liên kết mới để tải tiếp."
+          : kept ? "Một số chương đã đổi trên nguồn nhưng được giữ nguyên snapshot cũ theo lựa chọn của bạn."
+            : "Một số trang chưa tải được. Bấm tải lại khi phiên còn hiệu lực hoặc tạo liên kết mới từ manga-reader.";
+      showTransferMessage(`Đủ ${complete} · còn thiếu ${partial + failed} · giữ bản cũ ${kept}. ${advice}`, partial || failed ? "error" : "");
+    } else {
+      showTransferMessage(`Đã nhập đủ ${complete} chương và lưu vào project.`, "");
+      transferBusy = false;
+      setBusy(false);
+      closeTransferModal();
+      setStatus(`Đã nhập ${complete} chương từ manga-reader.`, false, true);
+      return;
+    }
+  } catch (err) {
+    console.error(err);
+    showTransferMessage(err?.message || "Không nhập được chương từ manga-reader.", "error");
+  } finally {
+    transferBusy = false;
+    setBusy(false);
+    updateTransferControls();
+    if (transferManifest) renderTransferPicker();
+  }
+}
+
 async function schedulePersist() {
   if (projectOpen.defer("save")) return;
   projectDirty = true;
   commitSoon();
-  await persist(state).catch(reportAutosaveError);
+  await persistProject(state).catch(reportAutosaveError);
 }
 
 const persistSoon = debounce(() => schedulePersist(), 600);
 const persistOnly = debounce(() => {
-  if (!projectOpen.defer("metadata")) persist(state).catch(reportAutosaveError);
+  if (!projectOpen.defer("metadata")) persistProject(state).catch(reportAutosaveError);
 }, 800);
 
 /* ---------------- Page rendering ---------------- */
@@ -834,6 +1392,15 @@ async function renderPages() {
   const filter = state.display.filter || null;
   for (let i = 0; i < state.pages.length; i++) {
     const page = state.pages[i];
+    if (page.pending) {
+      const div = document.createElement("div");
+      div.className = "page-thumb pending";
+      div.dataset.id = page.id;
+      div.title = "Trang chưa tải được — mở lại liên kết từ manga-reader để tải bù";
+      div.innerHTML = `<span class="missing-label">Thiếu trang ${i + 1}</span><span class="num">!</span>`;
+      els.pagesList.appendChild(div);
+      continue;
+    }
     if (filter === "ai" ? !page.cleanBlob : (filter && pageStatus(page) !== filter)) continue;
     const div = document.createElement("div");
     div.className = "page-thumb" + (page.id === state.activeId ? " active" : "");
@@ -881,7 +1448,7 @@ async function renderPages() {
 let thumbQueue = [];
 let thumbRunning = 0;
 function queueThumb(page, imgEl) {
-  if (!imgEl || page.thumb) return;
+  if (!imgEl || page.thumb || page.pending) return;
   thumbQueue.push({ model: state, page, blob: page.imageBlob, imgEl });
   pumpThumbs();
 }
@@ -949,7 +1516,7 @@ function updatePageBadge(pageId) {
 }
 
 async function setActivePage(id) {
-  if (projectOpen.active || state.activeId === id || !state.pages.some((p) => p.id === id)) return;
+  if (projectOpen.active || state.activeId === id || !state.pages.some((p) => p.id === id && !p.pending)) return;
   const model = state;
   state.activeId = id;
   selectedId = null;
@@ -2471,6 +3038,7 @@ function updateLegendUI() {
   const f = state.display.filter || null;
   const counts = { empty: 0, none: 0, partial: 0, done: 0, ai: 0 };
   for (const p of state.pages) {
+    if (p.pending) continue;
     const s = pageStatus(p);
     counts[s] = (counts[s] || 0) + 1;
     if (p.cleanBlob) counts.ai++;
@@ -2485,9 +3053,10 @@ function updateLegendUI() {
 
 function updatePageInfo() {
   const page = activePage();
-  const total = state.pages.length;
+  const realPages = state.pages.filter((item) => !item.pending);
+  const total = realPages.length;
   let done = 0;
-  for (const p of state.pages) if (pageStatus(p) === "done") done++;
+  for (const p of realPages) if (pageStatus(p) === "done") done++;
   const active = page ? `${page.width}×${page.height}px · ${page.regions.length} vùng · ` : "";
   els.pageInfo.textContent = total ? `${active}${done}/${total} trang đã dịch` : "";
 }
@@ -2770,7 +3339,8 @@ function updateQueueUI() {
 
 function queueAutoPages(ids) {
   const add = ids.filter(
-    (id) => !queue.includes(id) && (!queueCurrent || queueCurrent.id !== id) && state.pages.some((p) => p.id === id),
+    (id) => !queue.includes(id) && (!queueCurrent || queueCurrent.id !== id)
+      && state.pages.some((p) => p.id === id && !p.pending),
   );
   if (!add.length) return;
   queue.push(...add);
@@ -2782,7 +3352,7 @@ function queueAutoPages(ids) {
   }
 }
 function queueAutoAll() {
-  const ids = state.pages.filter((p) => pageStatus(p) !== "done").map((p) => p.id);
+  const ids = state.pages.filter((p) => !p.pending && pageStatus(p) !== "done").map((p) => p.id);
   if (!ids.length) {
     setStatus("Không có trang nào cần tự động (tất cả đã xong).");
     return;
@@ -2813,7 +3383,7 @@ async function runQueue() {
     bgMode = true; // chạy nền: không dựng lại UI trong lúc xử lý
     while (queue.length && !queueCancel) {
       const id = queue.shift();
-      const page = state.pages.find((p) => p.id === id);
+      const page = state.pages.find((p) => p.id === id && !p.pending);
       if (!page) continue;
       queueCurrent = page;
       updateQueueUI();
@@ -3179,45 +3749,63 @@ async function exportPng() {
   }
 }
 
-async function exportZip() {
+async function exportZipChapters(chapters, filename, label) {
   const project = state;
-  if (!project.pages.length || busy) return;
-  const sourcePages = project.pages;
-  const pages = [...sourcePages];
+  const jobs = chapters.flatMap((chapter) => chapter.pages
+    .filter((page) => !page.pending)
+    .map((page, index) => ({ page, chapter, indexInChapter: index })));
+  if (!jobs.length || busy) return;
   const canContinue = () => {
     if (state !== project) return false;
-    if (project.pages === sourcePages && sourcePages.length === pages.length &&
-        pages.every((page, index) => sourcePages[index] === page)) return true;
+    return jobs.every(({ page, chapter }) => project.chapters.includes(chapter) && chapter.pages.includes(page));
+  };
+  const cancelCheck = () => {
+    if (canContinue()) return true;
     setStatus("Đã hủy xuất ZIP vì danh sách trang thay đổi. Bấm Xuất ZIP để thử lại.");
     return false;
   };
-  const filename = `${baseName(project.name || "manga")}.zip`;
   const preferredSize = globalTextStyle().size;
   setBusy(true);
   try {
     const zip = new JSZip();
-    for (const [i, page] of pages.entries()) {
-      if (!canContinue()) return;
-      setStatus(`Đang xuất trang ${i + 1}/${pages.length}…`, true);
+    for (const [i, { page, chapter, indexInChapter }] of jobs.entries()) {
+      if (!cancelCheck()) return;
+      setStatus(`${label} — trang ${i + 1}/${jobs.length}…`, true);
       const blob = await encodePagePng(page, preferredSize);
-      if (!canContinue()) return;
-      zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
+      if (!cancelCheck()) return;
+      const prefix = chapters.length > 1
+        ? `${baseName(chapterLabel(chapter))}/${String(indexInChapter + 1).padStart(3, "0")}`
+        : String(indexInChapter + 1).padStart(3, "0");
+      zip.file(`${prefix}_${baseName(page.name)}.png`, blob);
       await nextFrame();
     }
-    if (!canContinue()) return;
+    if (!cancelCheck()) return;
     setStatus("Đang nén ZIP…", true);
     const out = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-    if (!canContinue()) return;
+    if (!cancelCheck()) return;
     download(out, filename);
     setStatus("Đã xuất ZIP.", false, true);
   } catch (err) {
-    if (canContinue()) {
+    if (cancelCheck()) {
       console.error(err);
       setStatus(`Lỗi xuất ZIP: ${err.message}`);
     }
   } finally {
     setBusy(false);
   }
+}
+
+async function exportZip() {
+  const chapter = activeChapter(state);
+  if (!chapter) return;
+  const name = `${baseName(state.name || "manga")}_${baseName(chapterLabel(chapter))}.zip`;
+  await exportZipChapters([chapter], name, `Xuất ${chapterLabel(chapter)}`);
+}
+
+async function exportZipAll() {
+  if (!state.chapters?.length) return;
+  const name = `${baseName(state.name || "manga")}_tat_ca_chuong.zip`;
+  await exportZipChapters(state.chapters, name, "Xuất tất cả chương");
 }
 
 const baseName = (name = "page") => name.replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "page";
@@ -3235,6 +3823,13 @@ async function addFiles(files) {
   await bootReady;
   const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
   if (!list.length) return;
+  const chapterBefore = state.activeChapterId;
+  ensureManualChapter(state);
+  if (state.activeChapterId !== chapterBefore) {
+    renderChaptersUI();
+    renderActive();
+    renderPages();
+  }
   setBusy(true);
   let firstId = null;
   for (let i = 0; i < list.length; i++) {
@@ -3358,24 +3953,39 @@ async function scrapeChapter(url) {
 function imgToBlob(url, timeoutMs = 25000) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    const timer = setTimeout(() => reject(new Error("Hết thời gian tải ảnh")), timeoutMs);
-    const done = (fn) => (arg) => {
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      fn(arg);
+      img.onload = null;
+      img.onerror = null;
+      fn(value);
     };
+    const timer = setTimeout(() => {
+      img.src = "";
+      finish(reject, imageFetchError("TIMEOUT", "Hết thời gian tải ảnh.", { retryable: true }));
+    }, timeoutMs);
     img.crossOrigin = "anonymous";
-    img.onload = done(() => {
+    img.onload = () => {
       try {
         const c = document.createElement("canvas");
         c.width = img.naturalWidth;
         c.height = img.naturalHeight;
         c.getContext("2d").drawImage(img, 0, 0);
-        c.toBlob((b) => (b && b.size > 32 ? resolve(b) : reject(new Error("Ảnh rỗng"))), "image/png");
+        c.toBlob((b) => {
+          if (b && b.size > 32) finish(resolve, b);
+          else finish(reject, imageFetchError("EMPTY", "Ảnh tải về rỗng.", { retryable: false }));
+        }, "image/png");
       } catch (e) {
-        reject(e);
+        finish(reject, imageFetchError("CORS", "Không đọc được pixel ảnh do thiếu CORS.", {
+          retryable: false, cause: e,
+        }));
       }
-    });
-    img.onerror = done(() => reject(new Error("Không tải được ảnh")));
+    };
+    img.onerror = () => finish(reject, imageFetchError(
+      "IMAGE_LOAD", "Không tải được ảnh do mạng, URL sai hoặc host chặn tải ảnh.", { retryable: true },
+    ));
     img.src = url;
   });
 }
@@ -3384,10 +3994,28 @@ async function fetchDirect(url, timeoutMs = 25000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { mode: "cors", credentials: "omit", signal: ctrl.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    let res;
+    try {
+      res = await fetch(url, { mode: "cors", credentials: "omit", signal: ctrl.signal });
+    } catch (err) {
+      if (ctrl.signal.aborted || err?.name === "AbortError") {
+        throw imageFetchError("TIMEOUT", "Hết thời gian tải ảnh.", { retryable: true, cause: err });
+      }
+      throw imageFetchError("NETWORK", "Không kết nối được tới máy chủ ảnh (mạng hoặc CORS).", {
+        retryable: true, cause: err,
+      });
+    }
+    const type = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+    if (!res.ok) {
+      const error = imageHttpError(res.status, type);
+      error.retryAfter = res.headers.get("retry-after");
+      throw error;
+    }
+    if (type && !type.startsWith("image/")) {
+      throw imageFetchError("NOT_IMAGE", "URL trả về nội dung không phải ảnh.", { retryable: false });
+    }
     const blob = await res.blob();
-    if (blob.size < 32) throw new Error("File rỗng");
+    if (blob.size < 32) throw imageFetchError("EMPTY", "Ảnh tải về rỗng.", { retryable: false });
     return blob;
   } finally {
     clearTimeout(timer);
@@ -3405,21 +4033,39 @@ async function fetchImageBlob(url, useProxy) {
   if (isLocalDev()) strategies.push(() => fetchDirect(localProxyUrl(url)));
   strategies.push(() => fetchDirect(url));
   if (useProxy) {
-    strategies.push(() => fetchDirect(weservUrl(url)), () => imgToBlob(weservUrl(url)));
+    strategies.push(
+      async () => {
+        try {
+          return await fetchDirect(weservUrl(url));
+        } catch (err) {
+          err.service = "weserv";
+          throw err;
+        }
+      },
+      async () => {
+        try {
+          return await imgToBlob(weservUrl(url));
+        } catch (err) {
+          err.service = "weserv";
+          throw err;
+        }
+      },
+    );
   }
   strategies.push(() => imgToBlob(url));
-  let lastErr = null;
+  const errors = [];
   for (const run of strategies) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await run();
       } catch (err) {
-        lastErr = err;
-        await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+        errors.push(err);
+        if (!isRetryableImageError(err) || attempt >= 1) break;
+        await new Promise((r) => setTimeout(r, retryDelayMs(err, attempt, err.retryAfter)));
       }
     }
   }
-  throw lastErr || new Error("Không tải được ảnh");
+  throw imageFetchError("ALL", imageFailureMessage(errors, { proxyEnabled: useProxy }));
 }
 
 function openUrlModal() {
@@ -3635,6 +4281,13 @@ async function addFromUrls() {
     els.urlStatus.classList.add("error");
     return;
   }
+  const chapterBefore = state.activeChapterId;
+  ensureManualChapter(state);
+  if (state.activeChapterId !== chapterBefore) {
+    renderChaptersUI();
+    renderActive();
+    renderPages();
+  }
   persistJinaKey();
 
   els.urlFetch.disabled = true;
@@ -3716,7 +4369,7 @@ async function copyPageUrl(id) {
 }
 
 function removePage(id) {
-  if (projectOpen.active || !state.pages.some((p) => p.id === id)) return;
+  if (projectOpen.active || !state.pages.some((p) => p.id === id && !p.pending)) return;
   const page = state.pages.find((p) => p.id === id);
   if (page && page.regions.some((r) => r.text)) {
     if (!confirm("Trang này có bản dịch chưa xuất. Xoá?")) return;
@@ -3736,21 +4389,27 @@ function removePage(id) {
 async function saveProject() {
   setStatus("Đang lưu…", true);
   try {
-    await persist(state);
+    await persistProject(state);
     setStatus("Đã lưu vào trình duyệt.", false, true);
   } catch (e) {
     setStatus(`Lỗi lưu: ${e.message}`);
   }
 }
 
-function newProject() {
-  if (state.pages.length) {
-    const msg = projectDirty
-      ? "Project hiện tại CÓ THAY ĐỔI CHƯA XUẤT RA FILE.\nTạo project mới sẽ làm mất các thay đổi này.\n\nBấm Cancel rồi dùng “Xuất project” nếu muốn giữ lại. Vẫn tạo mới?"
-      : "Tạo project mới? (Project hiện tại đã xuất, vẫn có thể Mở lại sau.)";
-    if (!confirm(msg)) return;
-  }
+async function newProject() {
   settlePendingTm(state);
+  if (projectRealPages(state).length || (state.name || "").trim()) {
+    try {
+      await persistProject(state);
+    } catch (err) {
+      if (err?.name === "QuotaExceededError") {
+        setStatus("Không đủ chỗ lưu project hiện tại. Hãy xuất hoặc xoá bớt trước khi tạo project mới.");
+        return;
+      }
+      setStatus(`Không lưu được project hiện tại: ${err.message}`);
+      return;
+    }
+  }
   const hasMemory = (state.glossary || []).length || (state.tm || []).length || (state.styles || []).length;
   const keepMemory = hasMemory
     ? confirm(
@@ -3761,42 +4420,21 @@ function newProject() {
   const carryTm = keepMemory ? structuredClone(state.tm || []) : [];
   const carryStyles = keepMemory ? structuredClone(state.styles || []) : [];
   const carryPalette = keepMemory ? structuredClone(state.palette || []) : [];
-  for (const p of state.pages) {
-    dropPageImage(p.id);
-    dropCleanImage(p.id);
-  }
-  state = createState();
-  state.glossary = carryGlossary;
-  state.tm = carryTm;
-  state.styles = carryStyles;
-  state.palette = carryPalette;
-  selectedId = null;
-  els.projectName.value = "";
-  els.threshold.value = state.settings.threshold ?? 0.4;
-  els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
-  els.ocrLang.value = state.settings.ocrLang || "jpn";
-  els.transDir.value = state.settings.transDir || "en-vi";
-  els.ocrModeRegion.checked = state.settings.ocrMode !== "page";
-  els.webgpuToggle.checked = state.settings.webgpu !== false;
-  els.showBoxes.checked = state.display.showBoxes !== false;
-  applyCompareUI();
-  applyToolsPos();
-  initTransUI();
-  renderGlobalFields();
-  renderPages();
-  renderActive();
+  const next = makeProject({ name: "", source: { kind: "local" } });
+  next.glossary = carryGlossary;
+  next.tm = carryTm;
+  next.styles = carryStyles;
+  next.palette = carryPalette;
+  await activateProject(next, "Đã tạo project mới. Thêm ảnh để bắt đầu.");
   schedulePersist();
-  projectDirty = false;
-  resetHistory();
-  setStatus("Đã tạo project mới. Thêm ảnh để bắt đầu.", false, true);
 }
 
 async function exportProjectFile() {
-  if (!state.pages.length) return;
+  if (!state.chapters?.length) return;
   setBusy(true);
   setStatus("Đang đóng gói project…", true);
   try {
-    const blob = await exportProject(state);
+    const blob = await exportWorkspaceProject(state);
     download(blob, `${baseName(state.name || "project")}.mtproj`);
     setStatus("Đã xuất project.", false, true);
     projectDirty = false;
@@ -3817,19 +4455,19 @@ async function loadProjectFile(file) {
   let committed = false;
   try {
     const next = await prepareSavedProject(file, async (archive) => {
-      const candidate = await importProject(archive, undefined, {
+      const candidate = await importWorkspaceProject(archive, undefined, {
         onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
       });
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
       if (!candidate.styles) candidate.styles = [];
       if (!candidate.palette) candidate.palette = [];
       return candidate;
-    }, persist, async () => {
+    }, persistProject, async () => {
       projectOpen.seal();
       settlePendingTm(state);
       // The previous workspace remains recoverable until replacement commits.
       try {
-        await persist(state);
+        await persistProject(state);
       } catch (err) {
         if (err?.name === "QuotaExceededError") {
           throw new Error("Không đủ chỗ lưu project hiện tại. Hãy Xuất project để sao lưu, giảm dung lượng rồi thử mở lại.", { cause: err });
@@ -3856,11 +4494,13 @@ async function loadProjectFile(file) {
     selectedId = null;
     projectDirty = false;
     resetHistory();
-    for (const p of previous.pages) {
+    const oldPages = typeof projectRealPages === "function" ? projectRealPages(previous) : (previous.pages || []);
+    for (const p of oldPages) {
       dropPageImage(p.id);
       dropCleanImage(p.id);
     }
     els.projectName.value = state.name || "";
+    if (typeof renderChaptersUI === "function") renderChaptersUI();
     renderGlobalFields();
     applyCompareUI();
     applyToolsPos();
@@ -3869,7 +4509,8 @@ async function loadProjectFile(file) {
     clearResultRaster();
     await renderPages();
     await renderActive({ throwOnError: true });
-    setStatus(`Đã mở ${state.pages.length} trang.`, false, true);
+    if (typeof setLastProjectId === "function") setLastProjectId(state.id).catch(() => {});
+    setStatus(`Đã mở ${typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length} trang.`, false, true);
   } catch (e) {
     console.error(e);
     const detail = e?.message || "Không thể đọc hoặc lưu project.";
@@ -4124,6 +4765,39 @@ function wire() {
   $("btnExportProject").addEventListener("click", exportProjectFile);
   $("btnExportPng").addEventListener("click", exportPng);
   $("btnExportZip").addEventListener("click", exportZip);
+  $("btnExportZipAll").addEventListener("click", exportZipAll);
+  els.btnLibrary.addEventListener("click", openLibrary);
+  els.libraryClose.addEventListener("click", closeLibrary);
+  els.libraryModal.addEventListener("click", (e) => { if (e.target === els.libraryModal) closeLibrary(); });
+  els.libraryNew.addEventListener("click", () => { closeLibrary(); newProject(); });
+  els.libraryOpenFile.addEventListener("click", () => els.projectInput.click());
+  for (const select of [els.chapterSelect, els.chapterSelectMain]) {
+    select?.addEventListener("change", () => changeChapter(select.value));
+  }
+  els.btnNewChapter.addEventListener("click", addChapterInteractive);
+  els.btnRenameChapter.addEventListener("click", renameChapterInteractive);
+  els.btnDeleteChapter.addEventListener("click", deleteChapterInteractive);
+  els.transferClose.addEventListener("click", closeTransferModal);
+  els.transferCancel.addEventListener("click", closeTransferModal);
+  els.transferModal.addEventListener("click", (e) => { if (e.target === els.transferModal) closeTransferModal(); });
+  els.transferImport.addEventListener("click", startTransferImport);
+  els.transferSelectAll.addEventListener("click", () => {
+    if (!transferManifest || transferBusy) return;
+    transferSelected = new Set(transferManifest.chapters.map((chapter) => chapter.id));
+    renderTransferPicker();
+  });
+  els.transferSelectNone.addEventListener("click", () => {
+    if (transferBusy) return;
+    transferSelected = new Set();
+    renderTransferPicker();
+  });
+  els.transferSelectMissing.addEventListener("click", () => {
+    if (!transferManifest || transferBusy) return;
+    transferSelected = new Set(transferManifest.chapters
+      .filter((chapter) => readerChapterState(transferProject, chapter.id).key !== "complete")
+      .map((chapter) => chapter.id));
+    renderTransferPicker();
+  });
   $("btnAddRegion").addEventListener("click", () => {
     drawMode = !drawMode;
     $("btnAddRegion").classList.toggle("primary", drawMode);
@@ -4165,6 +4839,7 @@ function wire() {
     if (e.target.files[0]) loadProjectFile(e.target.files[0]);
     els.projectInput.value = "";
   });
+  window.addEventListener("hashchange", handleTransferHash);
 
   els.threshold.addEventListener("input", () => {
     els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
@@ -4402,40 +5077,16 @@ async function boot() {
     restoreGeminiCooldown();
     setInterval(updateGeminiUsageUI, 5000);
     await loadAppFonts();
-    const restored = await restore().catch((e) => {
+    const restored = await restoreWorkspace().catch((e) => {
       console.warn(e);
       return null;
     });
     if (restored) {
-      state = restored;
-      els.threshold.value = state.settings.threshold ?? 0.4;
-      els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
-      els.ocrLang.value = state.settings.ocrLang || "jpn";
-      els.transDir.value = state.settings.transDir || "en-vi";
-      els.ocrModeRegion.checked = state.settings.ocrMode !== "page";
-      initTransUI();
-      els.showBoxes.checked = state.display.showBoxes !== false;
-      applyCompareUI();
-      selectedId = null;
-      if (!state.settings.style) state.settings.style = defaultStyle(24);
-      if (!state.styles) state.styles = [];
-      if (!state.palette) state.palette = [];
-      els.projectName.value = state.name || "";
-      renderGlobalFields();
-      await renderActive();
-      renderPages();
-      if (state.display.compare) renderResult();
-      setStatus(`Đã khôi phục ${state.pages.length} trang từ lần trước.`, false, true);
+      await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
     } else {
-      if (!state.settings.style) state.settings.style = defaultStyle(24);
-      if (!state.styles) state.styles = [];
-      if (!state.palette) state.palette = [];
-      initTransUI();
-      renderGlobalFields();
-      renderActive();
-      renderPages();
-      applyCompareUI();
+      await activateProject(state, "");
     }
+    void handleTransferHash();
     els.webgpuToggle.checked = state.settings.webgpu !== false;
     applyEnginePref();
     applyToolsPos();

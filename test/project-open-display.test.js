@@ -33,12 +33,12 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     currentStroke: null, drawStart: null, resultRaf: 19,
     cancelAnimationFrame: (id) => assert.equal(id, 19),
     document: { body: { inert: false } }, setBusy: noop, setStatus: (status) => statuses.push(status),
-    console: { error: noop }, importProject: async () => {
+    console: { error: noop }, importWorkspaceProject: async () => {
       if (failure === "prepare") throw Error("prepare");
       return candidate;
     },
     settlePendingTm(model) { assert.equal(model, outgoing); model.tm.push("settled"); },
-    persist: async (model) => {
+    persistProject: async (model) => {
       if (model === outgoing) assert.deepEqual(model.tm, ["settled"]);
       if (failure === "save" && model === candidate) throw Error("save");
       saves.push(model.name);
@@ -75,6 +75,11 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       resultCanvas: { width: 9, style: {}, getContext: () => failure === "context" ? null :
         { clearRect: noop, drawImage: () => { if (failure === "draw") throw Error("draw"); painted.push("new"); } } } },
   };
+  ctx.projectRealPages = (model) => model.chapters
+    ? model.chapters.flatMap((chapter) => chapter.pages || []).filter((item) => !item.pending)
+    : (model.pages || []);
+  ctx.renderChaptersUI = noop;
+  ctx.setLastProjectId = async () => {};
   runInNewContext(alteredOpen + alteredSource, ctx);
   const completion = ctx.loadProjectFile({});
   const expectsCompare = compare && !["prepare", "save", "original", "pages"].includes(failure);

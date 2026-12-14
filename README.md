@@ -15,7 +15,9 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Khung đối chiếu** bản gốc | bản dịch, zoom sát từng vùng (double-click vào khung).
 - **Sắp xếp danh sách trang** đúng thứ tự (natural sort), báo trạng thái từng trang (chưa nhận diện / chưa dịch / dở dang / đã dịch) + **lọc nhanh bằng badge**.
 - **Tăng tốc WebGPU** (mặc định bật): chạy model detect/inpaint trên **GPU (Metal)** — nhanh và mát máy hơn WASM; tự quay về CPU nếu trình duyệt không hỗ trợ (menu ⋯).
-- **Thêm ảnh**: từ máy, từ URL ảnh, hoặc **URL trang chương** (đọc qua Jina Reader rồi trích ảnh).
+- **Nhiều project / nhiều chương**: mỗi project là một truyện (có thể đồng bộ từ `manga-reader`) gồm nhiều chương; thư viện lưu trong IndexedDB, tự nâng cấp project cũ.
+- **Chuyển từ manga-reader**: nút trong trang quản lý truyện mở translator bằng liên kết một lần, ngắn hạn; không có API catalog công khai. Có thể nhập một chương, khoảng chương hoặc cả truyện, tải bù trang thiếu và giữ snapshot cũ nếu nguồn thay đổi.
+- **Thêm ảnh thủ công**: từ máy, URL ảnh trực tiếp hoặc URL trang chương qua Jina Reader (tuỳ chọn, mặc định tắt, vẫn lưu khóa như cũ). Ảnh thủ công đi vào chương nhập tay, không ghép vào chương reader.
 - **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
 - Font hỗ trợ tiếng Việt, theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
 
@@ -45,7 +47,8 @@ Server tĩnh (`scripts/serve.mjs`) đã set header **COOP/COEP** để bật đa
 
 ## Ghi chú
 
-- Chỉ hỗ trợ thêm ảnh bằng **URL ảnh trực tiếp** hoặc URL trang chương qua Jina; host phải cho phép CORS (có proxy ảnh dự phòng).
+- URL ảnh trực tiếp được tải trực tiếp trước; proxy `images.weserv.nl` mặc định tắt và chỉ gửi URL ra ngoài khi người dùng tự bật. Jina cũng mặc định tắt và không tự fallback sang dịch vụ khác.
+- Dữ liệu project, xuất/nhập `.mtproj`, lịch sử chương và trạng thái thiếu trang được kiểm tra bằng bộ test và mô hình kiểm chứng hình thức trong `verification/formal/`.
 - Vài site dùng Cloudflare nâng cao / URL ký hạn / gallery render bằng JS phức tạp có thể không trích được.
 - Tôn trọng bản quyền: chỉ dùng cho mục đích cá nhân/học tập.
 
@@ -70,6 +73,14 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
   }
 }
 ```
+
+## Kiểm chứng hình thức
+
+```bash
+npm run verify:formal
+```
+
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng và chính sách retry/proxy ảnh. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi trình duyệt/IndexedDB của Chromium.
 
 ## Giấy phép
 
