@@ -85,7 +85,7 @@ Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 npm run verify:formal
 ```
 
-The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, and image retry/proxy policy. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium/IndexedDB internals.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, and the preview-only high-quality downsample pipeline. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
 ## License
 

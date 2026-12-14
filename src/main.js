@@ -38,6 +38,7 @@ import {
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
+import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
   createPageFromBlob,
@@ -1685,6 +1686,12 @@ function zoomToRegion(r) {
 /* ---------------- Result (khung đối chiếu) ---------------- */
 let resultRaf = null;
 let resultRaster = null;
+let resultRequest = 0;
+
+function previewDevicePixelRatio() {
+  const value = typeof window !== "undefined" ? window.devicePixelRatio : 1;
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
 
 function resultRasterMatches(page) {
   return !!page && resultRaster?.page === page &&
@@ -1692,6 +1699,7 @@ function resultRasterMatches(page) {
 }
 
 function clearResultRaster() {
+  resultRequest++;
   resultRaster = null;
   els.resultRegions.replaceChildren();
   els.resultCanvas.width = 0;
@@ -1723,10 +1731,14 @@ async function renderResult({ throwOnError = false } = {}) {
   const page = activePage();
   if (!page) return;
   if (!resultRasterMatches(page)) clearResultRaster();
+  const request = ++resultRequest;
+  const scale = state.display.scale;
+  const dpr = previewDevicePixelRatio();
   const imageBlob = page.imageBlob;
   const cleanBlob = page.cleanBlob;
-  const isCurrent = () => state.display.compare && activePage() === page &&
-    page.imageBlob === imageBlob && page.cleanBlob === cleanBlob;
+  const isCurrent = () => request === resultRequest && state.display.compare &&
+    state.display.scale === scale && previewDevicePixelRatio() === dpr &&
+    activePage() === page && page.imageBlob === imageBlob && page.cleanBlob === cleanBlob;
   updateResultEmpty();
   try {
     const img = await workingImage(page);
@@ -1736,19 +1748,26 @@ async function renderResult({ throwOnError = false } = {}) {
       return;
     }
     const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-    const ctx = pageCanvasContext(els.resultCanvas, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0, 0);
-    assertPageCanvasAlive(ctx, canvas.width, canvas.height);
+    const target = previewRasterSize(canvas.width, canvas.height, scale, dpr);
+    const previewCanvas = await downsamplePreview(canvas, target.width, target.height);
+    if (!isCurrent()) {
+      if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
+      return;
+    }
+    const ctx = pageCanvasContext(els.resultCanvas, previewCanvas.width, previewCanvas.height);
+    ctx.drawImage(previewCanvas, 0, 0);
+    assertPageCanvasAlive(ctx, previewCanvas.width, previewCanvas.height);
     publishResultRaster(page, imageBlob, cleanBlob);
-    els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
-    els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
-    els.resultCanvas.style.width = `${canvas.width * state.display.scale}px`;
-    els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
+    els.resultStage.style.width = `${canvas.width * scale}px`;
+    els.resultStage.style.height = `${canvas.height * scale}px`;
+    els.resultCanvas.style.width = `${canvas.width * scale}px`;
+    els.resultCanvas.style.height = `${canvas.height * scale}px`;
   } catch (err) {
-    if (isCurrent()) clearResultRaster();
+    const current = isCurrent();
+    if (current) clearResultRaster();
     const message = pageRasterError(page, err);
     if (throwOnError) throw new Error(message, { cause: err });
-    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${message}`);
+    if (current) setStatus(`Lỗi hiển thị đối chiếu: ${message}`);
   }
 }
 
@@ -4995,7 +5014,7 @@ function wire() {
     if (state.display.fit) {
       applyScale();
       renderOverlay();
-    }
+    } else if (state.display.compare) scheduleResult();
   }, 120));
 
   // drag & drop

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.js";
+import { downsamplePreview, previewRasterSize } from "../src/preview-downsample.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
@@ -61,6 +62,11 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
       if (!context) throw Error("context");
       return context;
     },
+    previewRasterSize,
+    downsamplePreview: async (...args) => {
+      if (failure === "downsample") throw Error("downsample");
+      return downsamplePreview(...args);
+    },
     assertPageCanvasAlive: noop,
     updateResultEmpty: noop, globalTextStyle: () => ({ size: 24 }),
     renderPage: (_img, _regions, options) => {
@@ -100,7 +106,8 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     await completion;
   }
   const committed = !["prepare", "save"].includes(failure);
-  const success = failure === "none" || (!compare && ["working", "canvas", "context", "draw", "stale"].includes(failure));
+  const success = failure === "none" ||
+    (!compare && ["working", "canvas", "context", "draw", "downsample", "stale"].includes(failure));
   assert.equal(ctx.state.name, committed ? "new" : "old");
   assert.deepEqual(saves, failure === "prepare" ? [] : failure === "save" ? ["old"] : ["old", "new"]);
   assert.match(statuses.at(-1), success ? /^Đã mở / : committed ? /^Đã lưu project mới nhưng chưa hiển thị được:/ : /^Lỗi mở project:/);
@@ -115,7 +122,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
 }
 
 test("an archive waits for the initial compare canvas, or reports a committed display failure", async () => {
-  for (const failure of ["none", "prepare", "save", "original", "working", "canvas", "context", "draw", "pages", "stale"]) {
+  for (const failure of ["none", "prepare", "save", "original", "working", "canvas", "context", "draw", "downsample", "pages", "stale"]) {
     for (const compare of [false, true]) for (const clean of [false, true]) {
       for (const separateBackground of [false, true]) {
         await checkDisplay({ compare, clean, failure, separateBackground });

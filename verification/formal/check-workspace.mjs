@@ -4,6 +4,11 @@
  * Specifications and implementation mapping are documented in SPEC.md next to this file.
  */
 import assert from "node:assert/strict";
+import {
+  downsamplePreview,
+  previewRasterSize,
+  progressivePreviewSizes,
+} from "../../src/preview-downsample.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -294,15 +299,281 @@ function verifyImageRetryPolicy() {
   return explore(initialStates, candidates, transition, check);
 }
 
+/* ---------- 5. Preview-only high-quality minification ---------- */
+
+async function verifyPreviewRasterPipeline() {
+  const dimensions = [1, 2, 3, 5, 8, 13, 21, 34];
+  const scales = [0.01, 0.05, 0.2, 0.5, 0.8, 1, 1.5, 4];
+  const dprs = [-1, 0, Number.NaN, 0.75, 1, 1.25, 1.5, 2, 3];
+  let states = 0;
+  let transitions = 0;
+
+  // Exhaustive finite-domain check of the production sizing decision.
+  for (const width of dimensions) for (const height of dimensions)
+  for (const scale of scales) for (const devicePixelRatio of dprs) {
+    const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const ratio = Math.min(1, scale * dpr);
+    const expected = {
+      width: Math.max(1, Math.round(width * ratio)),
+      height: Math.max(1, Math.round(height * ratio)),
+    };
+    const actual = previewRasterSize(width, height, scale, devicePixelRatio);
+    assert.deepEqual(actual, expected, "preview raster size matches the display-pixel specification");
+    assert.ok(Number.isSafeInteger(actual.width) && actual.width >= 1 && actual.width <= width);
+    assert.ok(Number.isSafeInteger(actual.height) && actual.height >= 1 && actual.height <= height);
+    states++;
+    transitions++;
+  }
+
+  // Directly execute the production halving planner over every source/target pair in the model.
+  const planDimensions = [1, 2, 3, 4, 5, 7, 8, 9, 13, 16, 21, 32];
+  for (const width of planDimensions) for (const height of planDimensions) {
+    for (const targetWidth of planDimensions.filter((value) => value <= width)) {
+      for (const targetHeight of planDimensions.filter((value) => value <= height)) {
+        const plan = progressivePreviewSizes(width, height, targetWidth, targetHeight);
+        assert.deepEqual(plan[0], [width, height], "the fallback starts at the native raster");
+        assert.deepEqual(plan.at(-1), [targetWidth, targetHeight], "the fallback ends at the exact preview size");
+        if (width === targetWidth && height === targetHeight) {
+          assert.equal(plan.length, 1, "native-size previews require no resampling draw");
+        }
+        for (let index = 1; index < plan.length; index++) {
+          const [previousWidth, previousHeight] = plan[index - 1];
+          const [nextWidth, nextHeight] = plan[index];
+          assert.ok(nextWidth >= targetWidth && nextWidth <= previousWidth);
+          assert.ok(nextHeight >= targetHeight && nextHeight <= previousHeight);
+          assert.ok(nextWidth < previousWidth || nextHeight < previousHeight, "every step makes progress");
+          assert.ok(previousWidth / nextWidth <= 2 && previousHeight / nextHeight <= 2,
+            "every fallback step reduces each axis by at most two");
+          transitions++;
+        }
+        states++;
+      }
+    }
+  }
+
+  function fakeDocument(events, drawError = null) {
+    return {
+      createElement(tag) {
+        assert.equal(tag, "canvas");
+        const canvas = { width: 0, height: 0 };
+        canvas.getContext = (kind) => {
+          assert.equal(kind, "2d");
+          return {
+            canvas,
+            imageSmoothingEnabled: false,
+            imageSmoothingQuality: "low",
+            drawImage(...args) {
+              if (drawError) throw new Error(drawError);
+              events.push({ type: "draw", args, width: this.canvas.width, height: this.canvas.height,
+                smoothing: this.imageSmoothingEnabled, quality: this.imageSmoothingQuality });
+              if (args.length === 3 && args[0]?.pixels && args[1] === 0 && args[2] === 0) {
+                canvas.pixels = new Uint8ClampedArray(args[0].pixels);
+              }
+            },
+            getImageData(x, y, width, height) {
+              assert.equal(x, 0);
+              assert.equal(y, 0);
+              return { width, height,
+                data: canvas.pixels ?? new Uint8ClampedArray(width * height * 4) };
+            },
+            createImageData(width, height) {
+              return { width, height, data: new Uint8ClampedArray(width * height * 4) };
+            },
+            putImageData(image) {
+              events.push({ type: "put", width: image.width, height: image.height });
+              canvas.pixels = new Uint8ClampedArray(image.data);
+            },
+          };
+        };
+        return canvas;
+      },
+    };
+  }
+
+  function independentBoxFilter(source, targetWidth, targetHeight) {
+    const output = new Uint8ClampedArray(targetWidth * targetHeight * 4);
+    for (let targetY = 0; targetY < targetHeight; targetY++) {
+      const y0 = Math.floor((targetY * source.height) / targetHeight);
+      const y1 = Math.min(source.height,
+        Math.max(y0 + 1, Math.floor(((targetY + 1) * source.height) / targetHeight)));
+      for (let targetX = 0; targetX < targetWidth; targetX++) {
+        const x0 = Math.floor((targetX * source.width) / targetWidth);
+        const x1 = Math.min(source.width,
+          Math.max(x0 + 1, Math.floor(((targetX + 1) * source.width) / targetWidth)));
+        let alphaTotal = 0, redTotal = 0, greenTotal = 0, blueTotal = 0, samples = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const offset = (y * source.width + x) * 4;
+          const alpha = source.pixels[offset + 3];
+          alphaTotal += alpha;
+          redTotal += source.pixels[offset] * alpha;
+          greenTotal += source.pixels[offset + 1] * alpha;
+          blueTotal += source.pixels[offset + 2] * alpha;
+          samples++;
+        }
+        const offset = (targetY * targetWidth + targetX) * 4;
+        output[offset] = alphaTotal ? Math.round(redTotal / alphaTotal) : 0;
+        output[offset + 1] = alphaTotal ? Math.round(greenTotal / alphaTotal) : 0;
+        output[offset + 2] = alphaTotal ? Math.round(blueTotal / alphaTotal) : 0;
+        output[offset + 3] = Math.round(alphaTotal / samples);
+      }
+    }
+    return output;
+  }
+
+  // Exhaustively compare the production fallback with an independent area-filter oracle.
+  for (let width = 1; width <= 5; width++) for (let height = 1; height <= 5; height++) {
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      pixels[offset] = (x * 53 + y * 17) % 256;
+      pixels[offset + 1] = (x * 29 + y * 71) % 256;
+      pixels[offset + 2] = (x * 83 + y * 11) % 256;
+      pixels[offset + 3] = (x + y) % 3 === 0 ? 0 : (30 + x * 37 + y * 19) % 256;
+    }
+    const source = { width, height, pixels };
+    for (let targetWidth = 1; targetWidth <= width; targetWidth++) {
+      for (let targetHeight = 1; targetHeight <= height; targetHeight++) {
+        const events = [];
+        const result = await downsamplePreview(source, targetWidth, targetHeight, {
+          createImageBitmapImpl: undefined,
+          documentImpl: fakeDocument(events),
+        });
+        assert.deepEqual([result.width, result.height], [targetWidth, targetHeight]);
+        if (targetWidth === width && targetHeight === height) {
+          assert.equal(result, source, "native-size fallback returns the source without copying");
+          assert.equal(events.length, 0);
+          states++;
+        } else {
+          assert.deepEqual(result.pixels, independentBoxFilter(source, targetWidth, targetHeight),
+            "fallback matches the alpha-weighted area filter");
+          assert.deepEqual(events.map((event) => event.type), ["draw", "put"]);
+          states++;
+          transitions += 2;
+        }
+      }
+    }
+  }
+
+  // Native-size previews bypass both resampling routes.
+  {
+    const source = { width: 13, height: 8 };
+    let calls = 0;
+    const result = await downsamplePreview(source, 13, 8, {
+      createImageBitmapImpl: async () => { calls++; throw new Error("unexpected bitmap"); },
+      documentImpl: { createElement: () => { calls++; throw new Error("unexpected canvas"); } },
+    });
+    assert.equal(result, source);
+    assert.equal(calls, 0);
+    states++;
+  }
+
+  // Successful resize follows the verified halving plan and closes every owned bitmap.
+  {
+    const source = { width: 21, height: 13 };
+    const events = [];
+    const requests = [];
+    const bitmaps = [];
+    const result = await downsamplePreview(source, 5, 3, {
+      createImageBitmapImpl: async (input, requested) => {
+        requests.push({ input, requested });
+        const bitmap = { close: () => events.push({ type: "close" }) };
+        bitmaps.push(bitmap);
+        return bitmap;
+      },
+      documentImpl: fakeDocument(events),
+    });
+    const plan = progressivePreviewSizes(21, 13, 5, 3);
+    assert.equal(requests.length, plan.length - 1);
+    requests.forEach((request, index) => {
+      assert.equal(request.input, index === 0 ? source : bitmaps[index - 1]);
+      assert.deepEqual(request.requested, {
+        resizeWidth: plan[index + 1][0],
+        resizeHeight: plan[index + 1][1],
+        resizeQuality: "high",
+      });
+    });
+    assert.deepEqual([result.width, result.height], [5, 3]);
+    const draws = events.filter((event) => event.type === "draw");
+    assert.equal(draws.length, 1);
+    assert.deepEqual(draws[0].args, [bitmaps.at(-1), 0, 0, 5, 3]);
+    assert.equal(draws[0].smoothing, true);
+    assert.equal(draws[0].quality, "high");
+    assert.equal(events.filter((event) => event.type === "close").length, bitmaps.length);
+    states++;
+    transitions += requests.length;
+  }
+
+  // Rejected or unavailable bitmap support falls back to the verified area filter.
+  for (const outcome of ["rejected", "missing"]) {
+    const source = { width: 13, height: 9,
+      pixels: new Uint8ClampedArray(13 * 9 * 4).fill(127) };
+    const events = [];
+    let bitmapCalls = 0;
+    const createImageBitmapImpl = outcome === "missing" ? undefined : async () => {
+      bitmapCalls++;
+      throw new Error("synthetic resize rejection");
+    };
+    const result = await downsamplePreview(source, 3, 2, {
+      createImageBitmapImpl,
+      documentImpl: fakeDocument(events),
+    });
+    assert.deepEqual([result.width, result.height], [3, 2]);
+    assert.equal(bitmapCalls, outcome === "rejected" ? 1 : 0);
+    assert.deepEqual(events.map((event) => event.type), ["draw", "put"]);
+    assert.equal(events[1].width, 3);
+    assert.equal(events[1].height, 2);
+    states++;
+    transitions += 2;
+  }
+
+  // A target-canvas draw failure still closes every created bitmap and propagates the error.
+  {
+    let closed = 0;
+    const createImageBitmapImpl = async () => ({ close: () => { closed++; } });
+    await assert.rejects(downsamplePreview({ width: 8, height: 5 }, 2, 2, {
+      createImageBitmapImpl,
+      documentImpl: fakeDocument([], "synthetic draw failure"),
+    }), /synthetic draw failure/);
+    assert.equal(closed, progressivePreviewSizes(8, 5, 2, 2).length - 1);
+    states++;
+    transitions++;
+  }
+
+  // A mid-plan bitmap rejection closes the previously owned bitmap before box fallback.
+  {
+    const source = { width: 8, height: 5,
+      pixels: new Uint8ClampedArray(8 * 5 * 4).fill(99) };
+    const events = [];
+    let calls = 0, closed = 0;
+    const result = await downsamplePreview(source, 2, 2, {
+      createImageBitmapImpl: async () => {
+        calls++;
+        if (calls === 1) return { close: () => { closed++; } };
+        throw new Error("second bitmap rejected");
+      },
+      documentImpl: fakeDocument(events),
+    });
+    assert.equal(calls, 2);
+    assert.equal(closed, 1);
+    assert.deepEqual([result.width, result.height], [2, 2]);
+    assert.deepEqual(events.map((event) => event.type), ["draw", "put"]);
+    states++;
+    transitions += 3;
+  }
+
+  return { states, transitions };
+}
+
 const results = {
   workspaceRevisions: verifyWorkspaceRevisions(),
   chapterIntegrity: verifyChapterIntegrity(),
   importLoop: verifyImportLoop(),
   imageRetryPolicy: verifyImageRetryPolicy(),
+  previewRasterPipeline: await verifyPreviewRasterPipeline(),
 };
 console.log(JSON.stringify({
   model: "translator-workspace",
-  method: "exhaustive finite-state transition exploration",
+  method: "exhaustive finite-state exploration and bounded invariant verification",
   results,
   verdict: "PASS",
 }, null, 2));

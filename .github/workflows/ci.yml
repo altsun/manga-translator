@@ -30,6 +30,8 @@ jobs:
           package-manager-cache: false
       - name: Run unit tests
         run: npm test
+      - name: Verify formal models
+        run: npm run verify:formal
       - name: Verify ink masks
         run: node verification/ink-mask/check.mjs
       - name: Verify translation display

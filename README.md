@@ -80,7 +80,7 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng và chính sách retry/proxy ảnh. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi trình duyệt/IndexedDB của Chromium.
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh và pipeline downsample riêng cho preview bản dịch. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
 ## Giấy phép
 

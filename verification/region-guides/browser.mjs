@@ -18,7 +18,7 @@ const until = async (f) => {
     if (f()) return;
     await new Promise(r => setTimeout(r, 35));
   }
-  throw new Error("Timed out waiting for editor");
+  throw new Error("Timed out waiting for editor: " + String(f).slice(0, 160));
 };
 try {
   localStorage.removeItem("mt-showRegionLabels");
@@ -45,8 +45,16 @@ try {
   frame.src = "/index.html";
   document.body.append(frame);
   const get = (q) => frame.contentDocument.querySelector(q);
-  const loaded = () => get("#resultRegions .box") && get("#resultCanvas")?.width === 320;
+  const loaded = () => get("#resultRegions .box") && get("#resultCanvas")?.width > 0;
   await until(loaded);
+  {
+    const canvas = get("#resultCanvas");
+    const fitWidth = parseFloat(canvas.style.width);
+    const ratio = Math.min(1, (fitWidth / 320) * frame.contentWindow.devicePixelRatio);
+    check(canvas.width === Math.max(1, Math.round(320 * ratio)) &&
+      canvas.height === Math.max(1, Math.round(400 * ratio)),
+    "compare preview uses high-quality display-resolution backing size");
+  }
   const compareGeometry = () => {
     const a = get("#overlay .box");
     const b = get("#resultRegions .box");
@@ -210,6 +218,10 @@ try {
     const points = qRight().getAttribute("points").split(" ").map(s=>s.split(",").map(Number));
     check(points.every(([x,y])=>x>=-0.01 && x<=320.01 && y>=-0.01 && y<=400.01), "quad stays inside image");
     const edgeWin = frame.contentWindow;
+    const zoom = get("#zoomSelect");
+    zoom.value = "1";
+    zoom.dispatchEvent(new edgeWin.Event("change"));
+    await until(() => get("#resultCanvas").width === 320 && get("#resultCanvas").height === 400);
     const png = get("#resultCanvas");
     check(png.width===320 && png.height===400, "compare canvas uses original page dimensions");
     const pixels = png.getContext("2d").getImageData(0,0,320,400).data;
