@@ -120,6 +120,49 @@ export function translationRegion(r) {
     ...(r.shape === "quad" && r.quad ? { quad: r.quad.map(([x, y]) => [x + dx, y + dy]) } : {}) };
 }
 
+// Bound the rotated writing frame and the guide polygon together. The source
+// geometry and stored archive anchor stay untouched; only the displayed pose
+// (or the anchor from a new drag) is constrained.
+export function pageTranslationPlacement(r, page, point = translationCenter(r)) {
+  if (!page || !validTranslationPosition(point) ||
+      ![page.width, page.height].every(v => Number.isFinite(v) && v > 0)) return null;
+  const origin = regionCenter(r);
+  const { w, h } = regionSize(r);
+  const angle = ((regionAngleDeg(r) % 360) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  const hx = (w / 2) * cos + (h / 2) * sin;
+  const hy = (w / 2) * sin + (h / 2) * cos;
+  let left = hx, right = hx, top = hy, bottom = hy;
+  if (r.shape === "quad" && r.quad) {
+    for (const [x, y] of r.quad) {
+      left = Math.max(left, origin.x - x);
+      right = Math.max(right, x - origin.x);
+      top = Math.max(top, origin.y - y);
+      bottom = Math.max(bottom, y - origin.y);
+    }
+  }
+  if (![origin.x, origin.y, left, right, top, bottom].every(Number.isFinite)) return null;
+  // Divide by half-spans to avoid overflow from the sum of large extents.
+  const scale = Math.min(1, (page.width / 2) / (left / 2 + right / 2),
+    (page.height / 2) / (top / 2 + bottom / 2));
+  if (!(scale > 0)) return null;
+  const fit = (v, min, max) => Math.max(min, Math.min(max, v));
+  return { x: fit(point.x, left * scale, page.width - right * scale),
+    y: fit(point.y, top * scale, page.height - bottom * scale), scale };
+}
+
+export function pageTranslationRegion(r, page) {
+  if (r.style?.keep) return r;
+  const p = pageTranslationPlacement(r, page);
+  if (!p) return null;
+  const origin = regionCenter(r);
+  if (p.scale === 1 && p.x === origin.x && p.y === origin.y) return r;
+  const x = t => p.x + (t - origin.x) * p.scale;
+  const y = t => p.y + (t - origin.y) * p.scale;
+  return { ...r, x: x(r.x), y: y(r.y), w: r.w * p.scale, h: r.h * p.scale,
+    ...(r.shape === "quad" && r.quad ? { quad: r.quad.map(([a, b]) => [x(a), y(b)]) } : {}) };
+}
+
 export function regionAngleDeg(r) {
   // Góc của CHỮ: dùng trường "rot" (không phụ thuộc việc kéo đỉnh đa giác).
   return r.rot || 0;

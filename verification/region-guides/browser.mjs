@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 const mount = new URL("../../", import.meta.url);
-const fixture = `<body><output id="verdict">WAIT</output><script type="module">
-import { createState, restore, persist } from "/src/project.js";
+const zipAsset = process.env.MT_JSZIP_PATH ? await readFile(process.env.MT_JSZIP_PATH) : null;
+const zipScript = zipAsset ? '<script src="/fixture-jszip.js"></script>' : "";
+const fixture = `<body><output id="verdict">WAIT</output>${zipScript}<script type="module">
+import { createState, restore, persist, exportProject, importProject } from "/src/project.js";
 import { makeRegion } from "/src/regions.js";
 const check = (ok, description) => { if (!ok) throw new Error(description); };
 const until = async (f) => {
@@ -172,6 +174,208 @@ try {
     "saved and reloaded rectangle and polygon anchors match");
   check(right().style.left !== left().style.left, "independent rectangle survives reload");
   check(qRight().getAttribute("points") !== qLeft().getAttribute("points"), "independent polygon survives reload");
+  if (globalThis.JSZip) {
+    const props = await restore();
+    const [rectRegion, quadRegion] = props.pages[0].regions;
+    rectRegion.rot = 30;
+    quadRegion.rot = -25;
+    rectRegion.translationPosition = {x:-900,y:4};
+    quadRegion.translationPosition = {x:410,y:490};
+    // Legacy v1 archives can legally carry a differently sized cleaned image.
+    const clean = document.createElement("canvas");
+    clean.width = 157; clean.height = 181;
+    const cleanCtx = clean.getContext("2d");
+    cleanCtx.fillStyle = "#fff"; cleanCtx.fillRect(0, 0, 157, 181);
+    cleanCtx.fillStyle = "#1c6fab"; cleanCtx.fillRect(66, 70, 24, 22);
+    props.pages[0].cleanBlob = await new Promise(resolve => clean.toBlob(resolve));
+    const kept = makeRegion({ cls: "manual", box: { x: 150, y: 165, w: 20, h: 16 }, text: "Do not draw" });
+    kept.style.keep = true;
+    props.pages[0].regions.push(kept);
+    const safe = await importProject(await exportProject(props));
+    const decodedClean = await createImageBitmap(safe.pages[0].cleanBlob);
+    check(decodedClean.width===157 && decodedClean.height===181, "archive retains original cleaned raster");
+    decodedClean.close();
+    const [importedRect, importedQuad] = safe.pages[0].regions;
+    check(importedRect.translationPosition.x === -900 && importedQuad.translationPosition.y === 490,
+      "archive persists requested anchor");
+    check(importedRect.x === rectRegion.x && JSON.stringify(importedQuad.quad) === JSON.stringify(quadRegion.quad),
+      "archive keeps OCR geometry");
+    await persist(safe);
+    frame.src = "/index.html?syntheticEdge=1";
+    await until(() => frame.contentWindow.location.search === "?syntheticEdge=1" && get("#resultRegions .box"));
+    const stage = get("#resultStage").getBoundingClientRect();
+    const projected = right().getBoundingClientRect();
+    check(projected.left >= stage.left-1 && projected.top >= stage.top-1 &&
+      projected.right <= stage.right+1 && projected.bottom <= stage.bottom+1, "rotated rectangle stays inside image");
+    const points = qRight().getAttribute("points").split(" ").map(s=>s.split(",").map(Number));
+    check(points.every(([x,y])=>x>=-0.01 && x<=320.01 && y>=-0.01 && y<=400.01), "quad stays inside image");
+    const edgeWin = frame.contentWindow;
+    const png = get("#resultCanvas");
+    check(png.width===320 && png.height===400, "compare canvas uses original page dimensions");
+    const pixels = png.getContext("2d").getImageData(0,0,320,400).data;
+    const rgbAt = (x,y) => [...pixels.slice((y*320+x)*4,(y*320+x)*4+3)].join(",");
+    check(rgbAt(160,188)==="28,111,171", "cleaned background fills original page coordinates");
+    check(rgbAt(160,172)==="255,255,255", "Keep restores original pixels over resampled background");
+    const containsInk = (a,b,c,d) => {
+      for (let y=b;y<d;y++) for (let x=a;x<c;x++) if (pixels[(y*320+x)*4]<200) return true;
+      return false;
+    };
+    check(containsInk(0,0,100,100) && containsInk(220,290,320,400), "both edge translations paint visible text");
+    const blobs = new Map(), files = new Map();
+    const objectURL = edgeWin.URL.createObjectURL.bind(edgeWin.URL);
+    edgeWin.URL.createObjectURL = blob => {
+      const url=objectURL(blob);
+      blobs.set(url,blob);
+      return url;
+    };
+    edgeWin.HTMLAnchorElement.prototype.click = function () {files.set(this.download,blobs.get(this.href));};
+    get("#btnExportPng").click();
+    await until(()=>[...files.keys()].some(n=>n.endsWith(".translated.png")));
+    get("#btnExportZip").click();
+    await until(()=>[...files.keys()].some(n=>n.endsWith(".zip")));
+    const standalone=[...files].find(([n])=>n.endsWith(".translated.png"))[1];
+    const zip=await JSZip.loadAsync([...files].find(([n])=>n.endsWith(".zip"))[1]);
+    const names=Object.keys(zip.files);
+    check(names.length===1 && names[0].endsWith(".png"), "ZIP contains one page");
+    const packed=await zip.file(names[0]).async("blob");
+    const decode=async blob=>{
+      const image=await createImageBitmap(blob);
+      check(image.width===320 && image.height===400,"export preserves canvas size");
+      const c=document.createElement("canvas"); c.width=320; c.height=400;
+      const g=c.getContext("2d"); g.drawImage(image,0,0); image.close();
+      return g.getImageData(0,0,320,400).data;
+    };
+    for (const image of [standalone, packed]) {
+      const got=await decode(image);
+      check(got.every((byte,i)=>byte===pixels[i]), "export pixels match preview");
+    }
+    const contextProto = edgeWin.CanvasRenderingContext2D.prototype;
+    const putPixel = contextProto.putImageData;
+    contextProto.putImageData = function (...args) {
+      // Browser allocates a DOM canvas but the backing raster silently ignores writes.
+      if (this.canvas.id !== "resultCanvas") putPixel.apply(this, args);
+    };
+    get("#compareToggle").click();
+    get("#compareToggle").click();
+    const status = () => get("#status").title;
+    await until(() => status().includes("Lỗi hiển thị đối chiếu"));
+    check(status().includes("synthetic.png") && status().includes("320×400"), "preview identifies failed page");
+    check(png.width === 0 && !right(), "no stale raster or guides after the silent allocation failure");
+    contextProto.putImageData = putPixel;
+    get("#compareToggle").click();
+    get("#compareToggle").click();
+    await until(() => png.width===320 && right());
+
+    const codec = edgeWin.HTMLCanvasElement.prototype;
+    const toBlob = codec.toBlob;
+    files.clear();
+    codec.toBlob = callback => callback(null);
+    get("#btnExportPng").click();
+    await until(() => status().startsWith("Lỗi xuất PNG"));
+    check(status().includes("synthetic.png") && files.size===0, "null PNG produces page error and no download");
+    codec.toBlob = toBlob;
+
+    // Second page fails *after* the first PNG encodes. No partial ZIP download.
+    const savedTwo = await restore();
+    savedTwo.pages.push({ ...savedTwo.pages[0], id:"synthetic-two", name:"second.png" });
+    await persist(savedTwo);
+    frame.src = "/index.html?syntheticExports=1";
+    await until(() => frame.contentWindow.location.search === "?syntheticExports=1" && loaded());
+    const zipWin = frame.contentWindow;
+    const zipCodec = zipWin.HTMLCanvasElement.prototype;
+    const encode = zipCodec.toBlob;
+    let encoded = 0, downloads = 0;
+    zipWin.HTMLAnchorElement.prototype.click = function () {downloads++;};
+    zipCodec.toBlob = function (callback, ...options) {
+      if (++encoded === 2) callback(null);
+      else encode.call(this, callback, ...options);
+    };
+    get("#btnExportZip").click();
+    await until(() => status().startsWith("Lỗi xuất ZIP") && !get("#btnExportZip").disabled);
+    check(encoded===2 && downloads===0 && status().includes("second.png"), "failed second page aborts the entire ZIP");
+    zipCodec.toBlob = encode;
+    let finalZip;
+    const zipUrl = zipWin.URL.createObjectURL.bind(zipWin.URL);
+    const zipBlobs = new Map();
+    zipWin.URL.createObjectURL = blob => {
+      const url = zipUrl(blob);
+      zipBlobs.set(url, blob);
+      return url;
+    };
+    zipWin.HTMLAnchorElement.prototype.click = function () {
+      if (this.download.endsWith(".zip")) finalZip = zipBlobs.get(this.href);
+    };
+    get("#btnExportZip").click();
+    await until(() => finalZip && !get("#btnExportZip").disabled);
+    const recoveredZip = await JSZip.loadAsync(finalZip);
+    check(Object.keys(recoveredZip.files).join(",")==="001_synthetic.png,002_second.png", "recovery produces a complete ZIP");
+    const persisted = await importProject(await exportProject(await restore()));
+    check(persisted.pages.length===2 && persisted.pages[0].regions[0].translationPosition.x===-900,
+      "canvas and encoder failures do not rewrite saved project");
+
+    // Delete the second page while the first page's real encoder is paused.
+    let releaseAfterDelete, deleteEncodes = 0;
+    finalZip = undefined;
+    zipWin.confirm = () => true;
+    zipCodec.toBlob = function (callback, ...options) {
+      if (++deleteEncodes === 1) encode.call(this, blob => { releaseAfterDelete = () => callback(blob); }, ...options);
+      else encode.call(this, callback, ...options);
+    };
+    get("#btnExportZip").click();
+    await until(() => releaseAfterDelete);
+    const second = '.page-thumb[data-id="synthetic-two"] .del';
+    check(get(second), "second page is present before deletion");
+    get(second).click();
+    await until(() => !get(second));
+    releaseAfterDelete();
+    await until(() => !get("#btnExportZip").disabled);
+    check(deleteEncodes===1 && !finalZip, "deletion cancels ZIP before rendering the removed page");
+    check(status().includes("danh sách trang thay đổi"), "deletion reports cancelled export");
+    zipCodec.toBlob = encode;
+    get("#btnExportZip").click();
+    await until(() => finalZip && !get("#btnExportZip").disabled);
+    const withoutDeleted = await JSZip.loadAsync(finalZip);
+    check(Object.keys(withoutDeleted.files).join(",")==="001_synthetic.png", "retry omits the deleted page");
+    for (let retry=0; retry<50 && (await restore())?.pages.length!==1; retry++) {
+      await new Promise(resolve => setTimeout(resolve, 35));
+    }
+    check((await restore())?.pages.length===1, "deletion remains saved");
+
+    // The real New Project control stays available while raster work is in
+    // flight. Delay the first browser encoder callback until after the switch.
+    for (const format of ["Zip", "Png"]) {
+      persisted.name = "origin";
+      await persist(persisted);
+      frame.src = "/index.html?switchDuring=" + format;
+      await until(() => frame.contentWindow.location.search === "?switchDuring=" + format && loaded());
+      const switchingWin = frame.contentWindow;
+      const canvasProto = switchingWin.HTMLCanvasElement.prototype;
+      const browserEncode = canvasProto.toBlob;
+      let release, encoderCalls = 0, downloaded = 0;
+      switchingWin.confirm = () => true;
+      switchingWin.HTMLAnchorElement.prototype.click = function () {downloaded++;};
+      canvasProto.toBlob = function (callback, ...options) {
+        encoderCalls++;
+        browserEncode.call(this, blob => {release = () => callback(blob);}, ...options);
+      };
+      get("#btnExport"+format).click();
+      await until(() => release);
+      get("#btnNewProject").click();
+      check(status().startsWith("Đã tạo project mới"), "new workspace opens during " + format);
+      // Only delay the first encode: an unexpected second encode should still
+      // complete so the fixture catches stale downloads, not an artificial hang.
+      canvasProto.toBlob = function (...args) {encoderCalls++; browserEncode.apply(this,args);};
+      release();
+      if (format === "Zip") await until(() => !get("#btnExportZip").disabled);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      check(encoderCalls===1 && downloaded===0, "no old pages or download after replacement: " + format);
+      check(status().startsWith("Đã tạo project mới"), "no stale export status: " + format);
+      for (let retry=0; retry<50 && (await restore())?.pages.length; retry++) {
+        await new Promise(resolve => setTimeout(resolve, 35));
+      }
+      check(!((await restore())?.pages.length), "replacement state remains saved");
+    }
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + error.message;
@@ -181,10 +385,12 @@ try {
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'");
+  if (path === "/fixture-jszip.js" && zipAsset) return res.writeHead(200, {"Content-Type":"text/javascript"}).end(zipAsset);
   if (path === "/fixture") return res.writeHead(200, {"Content-Type": "text/html; charset=utf-8"}).end(fixture);
   if (!/^\/(?:index\.html|src\/[\w.-]+\.(?:js|css))$/.test(path)) return res.writeHead(404).end();
   try {
-    const content = await readFile(new URL(path.slice(1), mount));
+    let content = await readFile(new URL(path.slice(1), mount));
+    if (path === "/index.html" && zipAsset) content = content.toString("utf8").replace("</head>", zipScript + "</head>");
     res.writeHead(200, {"Content-Type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "text/html; charset=utf-8"}).end(content);
   } catch { res.writeHead(404).end(); }
 });
@@ -252,7 +458,7 @@ try {
     }
     assert.equal(verdict, "PASS", `${width}px fixture`);
   }
-  console.log("Chromium desktop and narrow-layout guide checks passed.");
+  console.log("Chromium desktop and narrow-layout guide checks passed." + (zipAsset ? " Includes rotated edge placements and real project, PNG and ZIP paths." : ""));
 } finally {
   browser.kill();
   server.closeAllConnections();

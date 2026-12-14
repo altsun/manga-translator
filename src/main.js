@@ -27,8 +27,8 @@ import {
   enableCustomTextStyle,
   regionSize,
   regionCenter,
-  translationCenter,
-  translationRegion,
+  pageTranslationPlacement,
+  pageTranslationRegion,
   pinTranslationPosition,
   regionAngleDeg,
   regionBounds,
@@ -37,7 +37,7 @@ import {
 } from "./regions.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
-import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import {
   createState,
@@ -1169,12 +1169,9 @@ async function renderResult({ throwOnError = false } = {}) {
       return;
     }
     const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-    els.resultCanvas.width = canvas.width;
-    els.resultCanvas.height = canvas.height;
-    const ctx = els.resultCanvas.getContext("2d");
-    if (!ctx) throw new Error("Không tạo được khung đối chiếu.");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const ctx = pageCanvasContext(els.resultCanvas, canvas.width, canvas.height);
     ctx.drawImage(canvas, 0, 0);
+    assertPageCanvasAlive(ctx, canvas.width, canvas.height);
     publishResultRaster(page, imageBlob, cleanBlob);
     els.resultStage.style.width = `${canvas.width * state.display.scale}px`;
     els.resultStage.style.height = `${canvas.height * state.display.scale}px`;
@@ -1182,8 +1179,9 @@ async function renderResult({ throwOnError = false } = {}) {
     els.resultCanvas.style.height = `${canvas.height * state.display.scale}px`;
   } catch (err) {
     if (isCurrent()) clearResultRaster();
-    if (throwOnError) throw err;
-    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${err?.message || "Không thể vẽ ảnh."}`);
+    const message = pageRasterError(page, err);
+    if (throwOnError) throw new Error(message, { cause: err });
+    if (isCurrent()) setStatus(`Lỗi hiển thị đối chiếu: ${message}`);
   }
 }
 
@@ -1210,7 +1208,7 @@ function scheduleOverlayFills() {
   });
 }
 
-function makePreview(r, w, h, c, ang, s) {
+function makePreview(r, w, h, c, ang, s, fitScale = 1) {
   const pv = document.createElement("div");
   pv.className = "preview";
   pv.style.position = "absolute";
@@ -1218,8 +1216,8 @@ function makePreview(r, w, h, c, ang, s) {
   pv.style.top = `${(c.y - h / 2) * s}px`;
   pv.style.width = `${w * s}px`;
   pv.style.height = `${h * s}px`;
-  if (ang) {
-    pv.style.transform = `rotate(${ang}deg)`;
+  if (ang || fitScale !== 1) {
+    pv.style.transform = `rotate(${ang}deg) scale(${fitScale})`;
     pv.style.transformOrigin = "center";
   }
   pv.style.display = "flex";
@@ -1299,7 +1297,8 @@ function renderResultRegions(page, scale) {
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
   for (const r of page.regions) {
-    const translated = translationRegion(r);
+    const translated = pageTranslationRegion(r, page);
+    if (!translated) continue;
     const selected = r.id === selectedId;
     const guide = translated.shape === "quad"
       ? translated.quad && regionPolygon(translated, scale, selected)
@@ -1318,10 +1317,11 @@ function renderResultRegions(page, scale) {
   if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
 }
 
-function translatedPreview(r, scale) {
-  const translated = translationRegion(r);
-  const { w, h } = regionSize(translated);
-  const preview = makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), scale);
+function translatedPreview(r, scale, page = activePage()) {
+  const placement = pageTranslationPlacement(r, page);
+  if (!placement) return null;
+  const { w, h } = regionSize(r);
+  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, placement.scale);
   preview.dataset.previewFor = r.id;
   return preview;
 }
@@ -1330,7 +1330,11 @@ function refreshSinglePanePreview(r, scale) {
   if (state.display.compare || !r.text || r.style.keep) return;
   // Do not rebuild the original overlay: the in-progress resize owns its box.
   const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
-  if (current) current.replaceWith(translatedPreview(r, scale));
+  if (current) {
+    const preview = translatedPreview(r, scale);
+    if (preview) current.replaceWith(preview);
+    else current.remove();
+  }
 }
 
 function renderOverlay() {
@@ -1379,7 +1383,8 @@ function renderOverlay() {
   if (showResultOnOrig) {
     for (const r of page.regions) {
       if (!r.text || r.style.keep) continue;
-      frag.appendChild(translatedPreview(r, s));
+      const preview = translatedPreview(r, s, page);
+      if (preview) frag.appendChild(preview);
     }
   }
   for (const r of page.regions) {
@@ -1574,9 +1579,10 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
   if (!r) return;
   if (r.id !== selectedId) select(r.id);
   lastClick = { id: null, t: 0 };
-  if (!r.style.keep) {
+  const placement = !r.style.keep && pageTranslationPlacement(r, activePage());
+  if (placement) {
     drag = { mode: "translationMove", region: r, pointerId: e.pointerId,
-      start: toImageCoords(e, els.resultStage), orig: translationCenter(r), moved: false };
+      start: toImageCoords(e, els.resultStage), orig: placement, moved: false };
     // Capture on the stable parent; guide children are rebuilt while dragging.
     try { els.resultRegions.setPointerCapture(e.pointerId); } catch { /* No active capture. */ }
   }
@@ -1585,11 +1591,11 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
 
 const RESULT_ARROWS = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
 function placeTranslation(region, page, x, y) {
-  if (region.style.keep || !Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
-  const next = {x:clamp(x,0.5,page.width-0.5), y:clamp(y,0.5,page.height-0.5)};
-  const prior = translationCenter(region);
-  if (prior.x === next.x && prior.y === next.y) return false;
-  region.translationPosition = next;
+  if (region.style.keep) return false;
+  const next = pageTranslationPlacement(region, page, { x, y });
+  const prior = pageTranslationPlacement(region, page);
+  if (!next || !prior || (prior.x === next.x && prior.y === next.y)) return false;
+  region.translationPosition = { x: next.x, y: next.y };
   return true;
 }
 
@@ -1601,8 +1607,8 @@ els.resultRegions.addEventListener("keydown", (e) => {
   if (!r) return;
   if (r.id !== selectedId) select(r.id);
   if (arrow && !r.style.keep) {
-    const p = translationCenter(r), step = e.shiftKey ? 10 : 1;
-    if (placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
+    const p = pageTranslationPlacement(r, activePage()), step = e.shiftKey ? 10 : 1;
+    if (p && placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
       renderOverlay();
       renderFields();
       persistSoon();
@@ -3140,43 +3146,75 @@ function restorePageClean(pageId) {
 
 /* ---------------- Export ---------------- */
 
+function pageRasterError(page, err) {
+  return `Trang “${page.name || "Không tên"}”: ${err?.message || "Không thể vẽ ảnh."}`;
+}
+
+async function encodePagePng(page, preferredSize) {
+  try {
+    const cleanBlob = page.cleanBlob;
+    const img = await workingImage(page);
+    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
+    return await exportPageBlob(img, page.regions, {
+      skipErase: !!cleanBlob, originalImage, preferredSize,
+    });
+  } catch (err) {
+    throw new Error(pageRasterError(page, err), { cause: err });
+  }
+}
+
 async function exportPng() {
+  const project = state;
   const page = activePage();
   if (!page) return;
-  const img = await workingImage(page);
-  const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-  const blob = await exportPageBlob(img, page.regions, {
-    type: "image/png",
-    skipErase: !!page.cleanBlob,
-    originalImage,
-    preferredSize: globalTextStyle().size,
-  });
-  download(blob, `${baseName(state.name || "manga")}_${baseName(page.name)}.translated.png`);
-  setStatus("Đã xuất PNG.", false, true);
+  const canContinue = () => state === project && project.pages.includes(page);
+  const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.translated.png`;
+  try {
+    const blob = await encodePagePng(page, globalTextStyle().size);
+    if (!canContinue()) return;
+    download(blob, filename);
+    setStatus("Đã xuất PNG.", false, true);
+  } catch (err) {
+    if (canContinue()) setStatus(`Lỗi xuất PNG: ${err.message}`);
+  }
 }
 
 async function exportZip() {
-  if (!state.pages.length || busy) return;
+  const project = state;
+  if (!project.pages.length || busy) return;
+  const sourcePages = project.pages;
+  const pages = [...sourcePages];
+  const canContinue = () => {
+    if (state !== project) return false;
+    if (project.pages === sourcePages && sourcePages.length === pages.length &&
+        pages.every((page, index) => sourcePages[index] === page)) return true;
+    setStatus("Đã hủy xuất ZIP vì danh sách trang thay đổi. Bấm Xuất ZIP để thử lại.");
+    return false;
+  };
+  const filename = `${baseName(project.name || "manga")}.zip`;
+  const preferredSize = globalTextStyle().size;
   setBusy(true);
   try {
     const zip = new JSZip();
-    for (let i = 0; i < state.pages.length; i++) {
-      const page = state.pages[i];
-      setStatus(`Đang xuất trang ${i + 1}/${state.pages.length}…`, true);
-      const img = await workingImage(page);
-      const originalImage = page.cleanBlob ? (await getPageImage(page)).img : null;
-      const canvas = renderPage(img, page.regions, { skipErase: !!page.cleanBlob, originalImage, preferredSize: globalTextStyle().size });
-      const blob = await canvasToBlob(canvas, "image/png");
+    for (const [i, page] of pages.entries()) {
+      if (!canContinue()) return;
+      setStatus(`Đang xuất trang ${i + 1}/${pages.length}…`, true);
+      const blob = await encodePagePng(page, preferredSize);
+      if (!canContinue()) return;
       zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
       await nextFrame();
     }
+    if (!canContinue()) return;
     setStatus("Đang nén ZIP…", true);
     const out = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-    download(out, `${baseName(state.name || "manga")}.zip`);
+    if (!canContinue()) return;
+    download(out, filename);
     setStatus("Đã xuất ZIP.", false, true);
   } catch (err) {
-    console.error(err);
-    setStatus(`Lỗi xuất ZIP: ${err.message}`);
+    if (canContinue()) {
+      console.error(err);
+      setStatus(`Lỗi xuất ZIP: ${err.message}`);
+    }
   } finally {
     setBusy(false);
   }

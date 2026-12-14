@@ -1,4 +1,4 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize, translationRegion } from "./regions.js";
+import { fitText, fontString, eraseShape, pathShape, regionSize, regionAngleDeg, regionBounds, effectiveTextSize, pageTranslationPlacement } from "./regions.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 
@@ -93,17 +93,17 @@ export function paintOverlayFills(layer, image, regions) {
   layer.replaceChildren(...shapes);
 }
 
-function drawRegionText(ctx, region, layout) {
-  if (!region.text || region.style.keep) return;
+function drawRegionText(ctx, region, layout, c) {
+  if (!c || !region.text || region.style.keep) return;
   const { size, lines, lh } = layout;
   const style = region.style;
   const { w, h } = regionSize(region);
-  const c = regionCenter(region);
   const ang = (regionAngleDeg(region) * Math.PI) / 180;
 
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(ang);
+  if (c.scale !== 1) ctx.scale(c.scale, c.scale);
   if (style.autoFit) {
     ctx.beginPath();
     ctx.rect(-w / 2, -h / 2, w, h);
@@ -150,13 +150,39 @@ function restoreKept(ctx, r, originalImage) {
   ctx.restore();
 }
 
+// Canvas dimensions and getContext() can both succeed even when the backing
+// raster cannot be drawn (browser size limits or memory pressure).
+export function pageCanvasContext(canvas, width, height) {
+  const message = `Trình duyệt không tạo được khung ảnh ${width}×${height}px.`;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new Error(message);
+  try {
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || canvas.width !== width || canvas.height !== height || ctx.isContextLost?.()) throw new Error(message);
+    const sample = ctx.createImageData(1, 1);
+    sample.data[3] = 255;
+    ctx.putImageData(sample, 0, 0);
+    if (ctx.getImageData(0, 0, 1, 1).data[3] !== 255) throw new Error(message);
+    ctx.clearRect(0, 0, 1, 1);
+    return ctx;
+  } catch (cause) {
+    throw new Error(message, { cause });
+  }
+}
+
+export function assertPageCanvasAlive(ctx, width, height) {
+  if (ctx.isContextLost?.()) throw new Error(`Trình duyệt đã mất khung ảnh ${width}×${height}px.`);
+}
+
 export function renderPage(image, regions, { skipErase = false, originalImage = null, preferredSize } = {}) {
-  const W = image.naturalWidth || image.width;
-  const H = image.naturalHeight || image.height;
+  // Region coordinates always refer to the decoded original page. A legacy
+  // archive can carry a full-page cleaned raster with a different resolution.
+  const pageImage = originalImage ?? image;
+  const W = pageImage.naturalWidth || pageImage.width;
+  const H = pageImage.naturalHeight || pageImage.height;
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
+  const ctx = pageCanvasContext(canvas, W, H);
   ctx.drawImage(image, 0, 0, W, H);
 
   // Nếu nền đã xoá chữ (inpaint): khôi phục lại vùng "giữ nguyên" từ ảnh gốc.
@@ -169,13 +195,25 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
   const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
-  for (const { r, layout } of layouts) drawRegionText(ctx, translationRegion(r), layout);
+  for (const { r, layout } of layouts) {
+    drawRegionText(ctx, r, layout, pageTranslationPlacement(r, { width: W, height: H }));
+  }
+  assertPageCanvasAlive(ctx, W, H);
   return canvas;
 }
 
 export async function exportPageBlob(image, regions, { type = "image/png", quality, skipErase = false, originalImage = null, preferredSize } = {}) {
   const canvas = renderPage(image, regions, { skipErase, originalImage, preferredSize });
-  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  let blob;
+  try {
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  } catch (cause) {
+    throw new Error(`Không mã hóa được ảnh ${canvas.width}×${canvas.height}px.`, { cause });
+  }
+  if (!blob?.size || blob.type !== type) {
+    throw new Error(`Không mã hóa được ảnh ${canvas.width}×${canvas.height}px.`);
+  }
+  return blob;
 }
 
 export function makeThumb(image, maxWidth = 120) {

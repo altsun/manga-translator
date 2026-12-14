@@ -1,3 +1,4 @@
+import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inkMaskRuns, projectInkRuns } from "../../src/ink-mask.js";
@@ -211,7 +212,7 @@ function fakeCanvas() {
       if (coversPoint(x, y, width, height)) canvas.colorAtOverlap = this.fillStyle;
     },
   };
-  canvas.getContext = () => ctx;
+  canvas.getContext = () => withCanvasProbe(ctx);
   return canvas;
 }
 function coversPoint(x, y, width, height) {

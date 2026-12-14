@@ -7,7 +7,8 @@ import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
 const openSource = extract("async function loadProjectFile(", "/* ---------------- UI wiring");
-const displaySource = extract("let resultRaster = null;", "function scheduleResult(") +
+const displaySource = extract("function pageRasterError(", "async function encodePagePng(") +
+  extract("let resultRaster = null;", "function scheduleResult(") +
   extract("async function renderActive(", "function fitScale(") +
   extract("async function renderResult(", "/* ---------------- Overlay");
 
@@ -54,6 +55,13 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     },
     workingImage: async () => { canvasStarted(); await release; if (failure === "working") throw Error("working"); return img; },
     renderResultRegions() { resultGuides = ["new"]; },
+    pageCanvasContext(canvas, width, height) {
+      canvas.width = width; canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw Error("context");
+      return context;
+    },
+    assertPageCanvasAlive: noop,
     updateResultEmpty: noop, globalTextStyle: () => ({ size: 24 }),
     renderPage: (_img, _regions, options) => {
       if (failure === "canvas") throw Error("canvas");
