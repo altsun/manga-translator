@@ -96,7 +96,7 @@ console.log(`Raster failure: ${outcomes.length} renderer outcomes, ${cases} hand
 
 // Independently schedule one project change at a controlled await. Neither
 // cancelled work nor error handling may publish into the replacement project.
-async function observeReplacement(source, { kind, at, error, rename = false }) {
+async function observeReplacement(source, { kind, at, error, rename = false, change }) {
   const pages = ["first", "second", "third"].map(name => ({ name: name+".png", regions: [] }));
   const original = { pages, name: "old-project" };
   const replacement = { pages: [], name: "new-project" };
@@ -110,7 +110,10 @@ async function observeReplacement(source, { kind, at, error, rename = false }) {
     if (step !== at) return;
     touched = true;
     if (rename) original.name = replacement.name;
-    else {
+    else if (change) {
+      change(original);
+      events.push(marker);
+    } else {
       ctx.state = replacement;
       events.push(marker);
     }
@@ -138,6 +141,13 @@ async function observeReplacement(source, { kind, at, error, rename = false }) {
   if (rename) {
     assert.deepEqual(downloads, [kind === "exportZip" ? "old-project.zip" : "old-project_first.translated.png"],
       "filename belongs to initiating workspace");
+  } else if (change) {
+    assert.equal(ctx.state, original);
+    assert.equal(downloads.length, 0, "no obsolete page download");
+    const later = events.slice(events.indexOf(marker) + 1);
+    const expected = kind === "exportZip" ? 1 : 0;
+    assert.equal(later.length, expected, "no more pages, progress or export errors after a list change");
+    if (expected) assert.match(later[0], /^status:Đã hủy xuất ZIP vì danh sách trang thay đổi/);
   } else {
     assert.equal(ctx.state, replacement);
     assert.equal(downloads.length, 0, "no stale download");
@@ -158,11 +168,48 @@ for (const kind of ["exportZip","exportPng"]) {
 }
 
 for (const [mutant, at, error, pattern] of [
-  [handlers.replaceAll("if (state !== project) return;", ""), 1, false, /no stale download/],
-  [handlers.replace("if (state !== project) return;\n    download(out, filename);", "download(out, filename);"), 7, false, /no stale download/],
-  [handlers.replace("if (state === project) {\n      console.error", "{\n      console.error"), 7, true, /no stale progress/],
+  [handlers.replaceAll("if (!canContinue()) return;", ""), 1, false, /no stale download/],
+  [handlers.replace("if (!canContinue()) return;\n    download(out, filename);", "download(out, filename);"), 7, false, /no stale download/],
+  [handlers.replace("if (canContinue()) {\n      console.error", "{\n      console.error"), 7, true, /no stale progress/],
 ]) {
   assert.notEqual(mutant, handlers);
   await assert.rejects(observeReplacement(mutant, {kind:"exportZip", at, error}), pattern);
 }
 console.log(`Project replacement: ${switched} schedules and three stale-export controls rejected.`);
+
+const mutations = [
+  state => { state.pages = state.pages.slice(0,-1); }, // actual page-delete path
+  state => { state.pages.push({ name:"new.png" }); }, // actual page-add path
+  state => { state.pages.reverse(); }, // guard also rejects reordering
+  state => { state.pages = state.pages.map(page => ({ ...page })); }, // undo replaces entries
+];
+let changed = 0;
+for (const change of mutations) for (let at=1; at<=7; at++) for (const error of [false,true]) {
+  await observeReplacement(handlers, { kind:"exportZip", at, error, change });
+  changed++;
+}
+const deleteTarget = state => { state.pages = state.pages.slice(1); };
+for (const error of [false,true]) {
+  await observeReplacement(handlers, { kind:"exportPng", at:1, error, change:deleteTarget });
+  changed++;
+}
+
+const ignoresList = handlers.replace(
+  /    if \(project.pages === sourcePages[\s\S]*?=== page\)\) return true;/,
+  "    return true;",
+);
+const lateListCheck = handlers.replace(
+  "if (!canContinue()) return;\n    download(out, filename);", "download(out, filename);",
+);
+for (const [mutant, at] of [[ignoresList,1], [lateListCheck,7]]) {
+  assert.notEqual(mutant, handlers);
+  await assert.rejects(observeReplacement(mutant, {
+    kind:"exportZip", at, error:false, change:mutations[0],
+  }), /no obsolete page download/);
+}
+const ignoresDeletedPng = handlers.replace("state === project && project.pages.includes(page)", "state === project");
+assert.notEqual(ignoresDeletedPng, handlers);
+await assert.rejects(observeReplacement(ignoresDeletedPng, {
+  kind:"exportPng", at:1, error:false, change:deleteTarget,
+}), /no obsolete page download/);
+console.log(`Page-list changes: ${changed} schedules and three obsolete-page controls rejected.`);

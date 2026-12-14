@@ -313,6 +313,34 @@ try {
     check(persisted.pages.length===2 && persisted.pages[0].regions[0].translationPosition.x===-900,
       "canvas and encoder failures do not rewrite saved project");
 
+    // Delete the second page while the first page's real encoder is paused.
+    let releaseAfterDelete, deleteEncodes = 0;
+    finalZip = undefined;
+    zipWin.confirm = () => true;
+    zipCodec.toBlob = function (callback, ...options) {
+      if (++deleteEncodes === 1) encode.call(this, blob => { releaseAfterDelete = () => callback(blob); }, ...options);
+      else encode.call(this, callback, ...options);
+    };
+    get("#btnExportZip").click();
+    await until(() => releaseAfterDelete);
+    const second = '.page-thumb[data-id="synthetic-two"] .del';
+    check(get(second), "second page is present before deletion");
+    get(second).click();
+    await until(() => !get(second));
+    releaseAfterDelete();
+    await until(() => !get("#btnExportZip").disabled);
+    check(deleteEncodes===1 && !finalZip, "deletion cancels ZIP before rendering the removed page");
+    check(status().includes("danh sách trang thay đổi"), "deletion reports cancelled export");
+    zipCodec.toBlob = encode;
+    get("#btnExportZip").click();
+    await until(() => finalZip && !get("#btnExportZip").disabled);
+    const withoutDeleted = await JSZip.loadAsync(finalZip);
+    check(Object.keys(withoutDeleted.files).join(",")==="001_synthetic.png", "retry omits the deleted page");
+    for (let retry=0; retry<50 && (await restore())?.pages.length!==1; retry++) {
+      await new Promise(resolve => setTimeout(resolve, 35));
+    }
+    check((await restore())?.pages.length===1, "deletion remains saved");
+
     // The real New Project control stays available while raster work is in
     // flight. Delay the first browser encoder callback until after the switch.
     for (const format of ["Zip", "Png"]) {

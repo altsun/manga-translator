@@ -95,3 +95,24 @@ observable cancellation, not abortion of an already-running browser encoder.
 The offline Chromium fixture pauses the real first encoder callback in both
 PNG and ZIP, uses New Project, releases the callback, and checks there is no
 download, no further encode, and no status overwrite.
+
+## Page-list changes during export
+
+A ZIP is cancelled if the initiating project changes or if its page list is
+replaced or differs from the captured ordered page identities at an export
+boundary. If still in the same project, the UI explains the cancellation and
+invites a fresh export. No next page is rendered after cancellation and no
+incomplete or obsolete ZIP is downloaded, including when deletion happens
+during compression. Standalone PNG is also suppressed when its own page
+has been removed; navigation or edits to unrelated pages do not cancel it.
+
+The same verifier explores 58 additional schedules: deletion, addition,
+reordering, or replacement during each of seven ZIP boundaries, with
+successful and failed callbacks, plus removal during each outcome for PNG.
+Three negative controls (ignore the list, skip the post-compression check,
+or ignore deleted PNG pages) are rejected. The check observes ordered page
+membership at asynchronous boundaries, not in-place edits to surviving page
+contents or interruption of a browser encoder already running.
+In the offline Chromium fixture, the real page-delete control removes the
+second page while the first encoder is paused; no ZIP downloads, and the
+retry's ZIP contains exactly the remaining page.

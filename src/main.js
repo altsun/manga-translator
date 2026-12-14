@@ -3167,43 +3167,51 @@ async function exportPng() {
   const project = state;
   const page = activePage();
   if (!page) return;
+  const canContinue = () => state === project && project.pages.includes(page);
   const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.translated.png`;
   try {
     const blob = await encodePagePng(page, globalTextStyle().size);
-    if (state !== project) return;
+    if (!canContinue()) return;
     download(blob, filename);
     setStatus("Đã xuất PNG.", false, true);
   } catch (err) {
-    if (state === project) setStatus(`Lỗi xuất PNG: ${err.message}`);
+    if (canContinue()) setStatus(`Lỗi xuất PNG: ${err.message}`);
   }
 }
 
 async function exportZip() {
   const project = state;
   if (!project.pages.length || busy) return;
-  const pages = [...project.pages];
+  const sourcePages = project.pages;
+  const pages = [...sourcePages];
+  const canContinue = () => {
+    if (state !== project) return false;
+    if (project.pages === sourcePages && sourcePages.length === pages.length &&
+        pages.every((page, index) => sourcePages[index] === page)) return true;
+    setStatus("Đã hủy xuất ZIP vì danh sách trang thay đổi. Bấm Xuất ZIP để thử lại.");
+    return false;
+  };
   const filename = `${baseName(project.name || "manga")}.zip`;
   const preferredSize = globalTextStyle().size;
   setBusy(true);
   try {
     const zip = new JSZip();
     for (const [i, page] of pages.entries()) {
-      // New Project can replace the workspace while a page encodes or we yield.
-      if (state !== project) return;
+      if (!canContinue()) return;
       setStatus(`Đang xuất trang ${i + 1}/${pages.length}…`, true);
       const blob = await encodePagePng(page, preferredSize);
-      if (state !== project) return;
+      if (!canContinue()) return;
       zip.file(`${String(i + 1).padStart(3, "0")}_${baseName(page.name)}.png`, blob);
       await nextFrame();
     }
-    if (state !== project) return;
+    if (!canContinue()) return;
     setStatus("Đang nén ZIP…", true);
     const out = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-    if (state !== project) return;
+    if (!canContinue()) return;
     download(out, filename);
     setStatus("Đã xuất ZIP.", false, true);
   } catch (err) {
-    if (state === project) {
+    if (canContinue()) {
       console.error(err);
       setStatus(`Lỗi xuất ZIP: ${err.message}`);
     }
