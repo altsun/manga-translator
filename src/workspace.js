@@ -1,0 +1,313 @@
+import { uid } from "./util.js";
+import {
+  createState,
+  exportProject as exportLegacyProject,
+  importProject as importLegacyProject,
+  restore as restoreLegacyProject,
+} from "./project.js";
+import {
+  hydrateProject,
+  migrateLegacyProject,
+  projectAssets,
+  projectMetadata,
+  projectSummary,
+} from "./workspace-model.js";
+
+const DB_NAME = "manga-translator-v2";
+const DB_VERSION = 1;
+const STORE_META = "meta";
+const STORE_PROJECTS = "projects";
+const STORE_ASSETS = "assets";
+const LAST_PROJECT = "lastProjectId";
+
+let dbPromise = null;
+const revisions = new WeakMap();
+const assetSignatures = new WeakMap();
+let writeTail = Promise.resolve();
+
+function openDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
+      if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
+        db.createObjectStore(STORE_PROJECTS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORE_ASSETS)) {
+        const assets = db.createObjectStore(STORE_ASSETS, { keyPath: "key" });
+        assets.createIndex("projectId", "projectId", { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return dbPromise;
+}
+
+function requestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function nextRevision() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function writeProject(project) {
+  const db = await openDB();
+  const expected = revisions.get(project) ?? null;
+  const revision = nextRevision();
+  const updatedAt = new Date().toISOString();
+  const stored = { ...projectMetadata(project), updatedAt, revision };
+  const assets = projectAssets(project);
+  const pagesById = new Map(project.chapters.flatMap((chapter) => chapter.pages).map((page) => [page.id, page]));
+  const changedAssets = assets.filter((asset) => {
+    const page = pagesById.get(asset.pageId);
+    const previous = assetSignatures.get(page);
+    return !previous || previous.imageBlob !== asset.imageBlob || previous.cleanBlob !== asset.cleanBlob
+      || previous.thumb !== asset.thumb;
+  });
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_META, STORE_PROJECTS, STORE_ASSETS], "readwrite");
+    let failure = null;
+    tx.onerror = () => { failure ??= tx.error; };
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("Không lưu được project."));
+    tx.oncomplete = () => {
+      revisions.set(project, revision);
+      for (const asset of changedAssets) {
+        const page = pagesById.get(asset.pageId);
+        if (page) assetSignatures.set(page, {
+          imageBlob: asset.imageBlob,
+          cleanBlob: asset.cleanBlob,
+          thumb: asset.thumb,
+        });
+      }
+      project.updatedAt = updatedAt;
+      resolve(project);
+    };
+    try {
+      const meta = tx.objectStore(STORE_META);
+      const projects = tx.objectStore(STORE_PROJECTS);
+      const assetStore = tx.objectStore(STORE_ASSETS);
+      const currentRequest = projects.get(project.id);
+      currentRequest.onerror = () => {
+        failure ??= currentRequest.error;
+        tx.abort();
+      };
+      currentRequest.onsuccess = () => {
+        try {
+          const actual = currentRequest.result?.revision ?? null;
+          if (actual !== expected) {
+            failure = new DOMException(
+              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+              "ProjectRevisionConflict",
+            );
+            tx.abort();
+            return;
+          }
+          const keysRequest = assetStore.index("projectId").getAllKeys(IDBKeyRange.only(project.id));
+          keysRequest.onerror = () => {
+            failure ??= keysRequest.error;
+            tx.abort();
+          };
+          keysRequest.onsuccess = () => {
+            try {
+              const keep = new Set(assets.map((asset) => asset.key));
+              for (const key of keysRequest.result) {
+                if (!keep.has(key)) assetStore.delete(key);
+              }
+              for (const asset of changedAssets) assetStore.put(asset);
+              projects.put(stored);
+              meta.put(project.id, LAST_PROJECT);
+            } catch (err) {
+              failure ??= err;
+              tx.abort();
+            }
+          };
+        } catch (err) {
+          failure ??= err;
+          tx.abort();
+        }
+      };
+    } catch (err) {
+      failure ??= err;
+      try { tx.abort(); } catch { /* already aborted */ }
+    }
+  });
+}
+
+/** Lưu một project và toàn bộ ảnh của nó; tuần tự hóa các lần ghi trong tab. */
+export function persistProject(project) {
+  const pending = writeTail.then(() => writeProject(project));
+  writeTail = pending.catch(() => {});
+  return pending;
+}
+
+export async function loadProjectById(id) {
+  if (!id) return null;
+  const db = await openDB();
+  const tx = db.transaction([STORE_PROJECTS, STORE_ASSETS], "readonly");
+  const projects = tx.objectStore(STORE_PROJECTS);
+  const assets = tx.objectStore(STORE_ASSETS);
+  const [stored, records] = await Promise.all([
+    requestResult(projects.get(id)),
+    requestResult(assets.index("projectId").getAll(IDBKeyRange.only(id))),
+  ]);
+  if (!stored) return null;
+  const project = hydrateProject(stored, records);
+  project.sourceKey = stored.sourceKey || project.sourceKey;
+  const assetsByPage = new Map(records.map((record) => [record.pageId, record]));
+  for (const chapter of project.chapters) {
+    for (const page of chapter.pages) {
+      if (page.pending || !page.imageBlob) continue;
+      const asset = assetsByPage.get(page.id);
+      assetSignatures.set(page, {
+        imageBlob: asset?.imageBlob || page.imageBlob,
+        cleanBlob: asset?.cleanBlob || null,
+        thumb: asset?.thumb || null,
+      });
+    }
+  }
+  revisions.set(project, stored.revision ?? null);
+  return project;
+}
+
+export async function listProjectSummaries() {
+  const db = await openDB();
+  const tx = db.transaction(STORE_PROJECTS, "readonly");
+  const rows = await requestResult(tx.objectStore(STORE_PROJECTS).getAll());
+  return rows.map((row) => projectSummary(row))
+    .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+}
+
+export async function setLastProjectId(id) {
+  const db = await openDB();
+  const tx = db.transaction(STORE_META, "readwrite");
+  if (id) tx.objectStore(STORE_META).put(id, LAST_PROJECT);
+  else tx.objectStore(STORE_META).delete(LAST_PROJECT);
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function restoreWorkspace() {
+  const db = await openDB();
+  const tx = db.transaction([STORE_META, STORE_PROJECTS], "readonly");
+  const [lastId, projects] = await Promise.all([
+    requestResult(tx.objectStore(STORE_META).get(LAST_PROJECT)),
+    requestResult(tx.objectStore(STORE_PROJECTS).getAllKeys()),
+  ]);
+  if (projects.length) {
+    const id = lastId && projects.includes(lastId) ? lastId : projects.at(-1);
+    return loadProjectById(id);
+  }
+
+  // Lần đầu nâng cấp: chuyển project phẳng của bản cũ sang project một chương.
+  let legacy = null;
+  try {
+    legacy = await restoreLegacyProject();
+  } catch (err) {
+    console.warn("Không đọc được project phiên bản cũ", err);
+  }
+  if (!legacy) return null;
+  const migrated = migrateLegacyProject(legacy);
+  await persistProject(migrated);
+  return migrated;
+}
+
+export async function deleteProjectById(id) {
+  const db = await openDB();
+  const tx = db.transaction([STORE_META, STORE_PROJECTS, STORE_ASSETS], "readwrite");
+  const projects = tx.objectStore(STORE_PROJECTS);
+  const assets = tx.objectStore(STORE_ASSETS);
+  const meta = tx.objectStore(STORE_META);
+  const current = await requestResult(projects.get(id));
+  if (!current) return false;
+  const keys = await requestResult(assets.index("projectId").getAllKeys(IDBKeyRange.only(id)));
+  for (const key of keys) assets.delete(key);
+  projects.delete(id);
+  const lastId = await requestResult(meta.get(LAST_PROJECT));
+  if (lastId === id) {
+    const remaining = (await requestResult(projects.getAll())).filter((row) => row.id !== id);
+    remaining.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+    if (remaining[0]) meta.put(remaining[0].id, LAST_PROJECT);
+    else meta.delete(LAST_PROJECT);
+  }
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  return true;
+}
+
+async function archiveFormat(file) {
+  const zip = await JSZip.loadAsync(file);
+  const metaFile = zip.file("project.json");
+  if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
+  return JSON.parse(await metaFile.async("string"));
+}
+
+/**
+ * Sao lưu toàn bộ project. Mỗi chương dùng lại định dạng kiểm tra ảnh của v1,
+ * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
+ */
+export async function exportWorkspaceProject(project) {
+  const zip = new JSZip();
+  const meta = projectMetadata(project);
+  for (const [index, chapter] of project.chapters.entries()) {
+    const pages = chapter.pages.filter((page) => !page.pending && page.imageBlob);
+    if (pages.length) {
+      const legacy = createState();
+      legacy.name = chapter.title || project.name || "";
+      legacy.pages = pages;
+      legacy.activeId = chapter.activePageId || pages[0].id;
+      const blob = await exportLegacyProject(legacy);
+      zip.file(`chapters/${String(index + 1).padStart(4, "0")}.mtproj`, blob);
+    }
+    meta.chapters[index].chapterFile = pages.length
+      ? `chapters/${String(index + 1).padStart(4, "0")}.mtproj`
+      : null;
+  }
+  zip.file("project.json", JSON.stringify({ ...meta, version: 2, app: "manga-translator" }, null, 2));
+  return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+}
+
+export async function importWorkspaceProject(file, decodeImage, options = {}) {
+  const data = await archiveFormat(file);
+  if (data?.version !== 2) {
+    const legacy = await importLegacyProject(file, decodeImage, options);
+    return migrateLegacyProject(legacy);
+  }
+  if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
+  const zip = await JSZip.loadAsync(file);
+  const candidate = hydrateProject(data, []);
+  candidate.id = uid("project");
+  candidate.sourceKey = `local:${candidate.id}`;
+  for (const [index, chapter] of candidate.chapters.entries()) {
+    const chapterFile = data.chapters[index]?.chapterFile;
+    let imported = [];
+    if (chapterFile) {
+      const entry = zip.file(chapterFile);
+      if (!entry) throw new Error(`Thiếu dữ liệu của chương ${index + 1}.`);
+      const blob = await entry.async("blob");
+      const result = await importLegacyProject(blob, decodeImage, options);
+      imported = result.pages;
+    }
+    const byId = new Map(imported.map((page) => [page.id, page]));
+    chapter.pages = chapter.pages.map((page) => {
+      if (page.pending) return page;
+      const found = byId.get(page.id);
+      if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
+      return { ...page, ...found, pending: false };
+    });
+  }
+  return candidate;
+}

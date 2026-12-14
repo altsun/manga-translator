@@ -1,0 +1,367 @@
+import { createState } from "./project.js";
+import { uid } from "./util.js";
+
+export const READER_SOURCE = "manga-reader";
+const CHAPTER_KINDS = new Set(["manual", "reader"]);
+
+function cleanLanguage(value) {
+  return value === "vi" || value === "en" || value === "und" ? value : "und";
+}
+
+export function normalizeReaderOrigin(raw) {
+  const url = new URL(raw);
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Địa chỉ manga-reader không hợp lệ.");
+  return url.origin;
+}
+
+/** Khóa ổn định của project: manga-reader + truyện + ngôn ngữ. */
+export function readerProjectKey({ readerUrl, mangaSlug, language }) {
+  const slug = String(mangaSlug || "").trim();
+  if (!slug) throw new Error("Thiếu mã truyện manga-reader.");
+  const lang = cleanLanguage(language);
+  return `${READER_SOURCE}:${normalizeReaderOrigin(readerUrl)}:${encodeURIComponent(slug)}:${lang}`;
+}
+
+export function projectSourceKey(project) {
+  if (project?.sourceKey) return project.sourceKey;
+  if (project?.source?.kind === "reader") {
+    return readerProjectKey({
+      readerUrl: project.source.readerUrl,
+      mangaSlug: project.source.mangaSlug,
+      language: project.source.language,
+    });
+  }
+  return `local:${project?.id || ""}`;
+}
+
+export function makeChapter({
+  id = uid("c"), kind = "manual", sourceId = null, number = null, title = "",
+  readerPages = null, fingerprint = null, createdAt = new Date().toISOString(),
+} = {}) {
+  if (!CHAPTER_KINDS.has(kind)) throw new Error("Loại chương không hợp lệ.");
+  return {
+    id,
+    kind,
+    sourceId,
+    number: Number.isFinite(number) ? number : null,
+    title: title || (number != null ? `Chương ${number}` : "Chương nhập tay"),
+    createdAt,
+    importedAt: null,
+    fingerprint,
+    readerComplete: kind === "reader" ? false : null,
+    readerPageIds: Array.isArray(readerPages) ? [...readerPages] : [],
+    pages: [],
+    activePageId: null,
+  };
+}
+
+export function bindActivePages(project) {
+  Object.defineProperty(project, "pages", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const chapter = activeChapter(project);
+      return chapter ? chapter.pages : [];
+    },
+    set(value) {
+      let chapter = activeChapter(project);
+      if (!chapter) chapter = ensureManualChapter(project);
+      chapter.pages = Array.isArray(value) ? value : [];
+    },
+  });
+  return project;
+}
+
+export function activeChapter(project) {
+  if (!project || !Array.isArray(project.chapters)) return null;
+  return project.chapters.find((chapter) => chapter.id === project.activeChapterId) || null;
+}
+
+export function makeProject({
+  id = null, name = "", source = { kind: "local" }, chapters = null,
+  createdAt = new Date().toISOString(), updatedAt = createdAt,
+} = {}) {
+  const suppliedChapters = Array.isArray(chapters);
+  const base = createState();
+  base.id = id || uid("project");
+  base.name = name;
+  base.source = source?.kind === "reader"
+    ? {
+        kind: "reader",
+        readerUrl: normalizeReaderOrigin(source.readerUrl),
+        mangaSlug: String(source.mangaSlug || ""),
+        language: cleanLanguage(source.language),
+      }
+    : { kind: "local" };
+  base.sourceKey = projectSourceKey(base);
+  base.createdAt = createdAt;
+  base.updatedAt = updatedAt;
+  base.chapters = suppliedChapters ? chapters : [];
+  base.activeChapterId = base.chapters[0]?.id || null;
+  base.activeId = base.chapters[0]?.activePageId
+    || base.chapters[0]?.pages.find((page) => !page.pending)?.id
+    || null;
+  delete base.pages;
+  bindActivePages(base);
+  if (!base.chapters.length && !suppliedChapters) ensureManualChapter(base, "Chương 1");
+  return base;
+}
+
+export function createReaderProject({ readerUrl, mangaSlug, language, name = "" }) {
+  const source = {
+    kind: "reader",
+    readerUrl: normalizeReaderOrigin(readerUrl),
+    mangaSlug: String(mangaSlug || "").trim(),
+    language: cleanLanguage(language),
+  };
+  return makeProject({ id: readerProjectKey(source), name, source, chapters: [] });
+}
+
+export function ensureManualChapter(project, title = "Chương nhập tay") {
+  let chapter = activeChapter(project);
+  if (chapter?.kind === "manual") return chapter;
+  chapter = project.chapters.find((item) => item.kind === "manual");
+  if (!chapter) {
+    chapter = makeChapter({ kind: "manual", title });
+    project.chapters.push(chapter);
+  }
+  switchChapter(project, chapter.id);
+  return chapter;
+}
+
+export function addManualChapter(project, title = "Chương nhập tay", opts = {}) {
+  const chapter = makeChapter({ kind: "manual", title, ...opts });
+  project.chapters.push(chapter);
+  switchChapter(project, chapter.id);
+  return chapter;
+}
+
+export function switchChapter(project, chapterId) {
+  const next = project.chapters.find((chapter) => chapter.id === chapterId);
+  if (!next) throw new Error("Không tìm thấy chương.");
+  const previous = activeChapter(project);
+  if (previous) previous.activePageId = project.activeId || null;
+  project.activeChapterId = next.id;
+  project.activeId = next.activePageId
+    || next.pages.find((page) => !page.pending)?.id
+    || next.pages[0]?.id
+    || null;
+  return next;
+}
+
+export function sanitizePageForStorage(page) {
+  const { imageBlob, cleanBlob, thumb, ...meta } = page;
+  return meta;
+}
+
+export function projectMetadata(project) {
+  const chapters = project.chapters.map((chapter) => ({
+    ...chapter,
+    pages: chapter.pages.map(sanitizePageForStorage),
+  }));
+  return {
+    id: project.id,
+    name: project.name || "",
+    source: project.source,
+    sourceKey: project.sourceKey,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    activeChapterId: project.activeChapterId,
+    activeId: project.activeId,
+    glossary: project.glossary || [],
+    tm: project.tm || [],
+    styles: project.styles || [],
+    palette: project.palette || [],
+    settings: project.settings,
+    display: project.display,
+    chapters,
+  };
+}
+
+export function projectAssets(project) {
+  const assets = [];
+  for (const chapter of project.chapters) {
+    for (const page of chapter.pages) {
+      if (page.pending || !page.imageBlob) continue;
+      assets.push({
+        key: `${project.id}::${page.id}`,
+        projectId: project.id,
+        pageId: page.id,
+        imageBlob: page.imageBlob,
+        cleanBlob: page.cleanBlob || null,
+        thumb: page.thumb || null,
+      });
+    }
+  }
+  return assets;
+}
+
+export function hydrateProject(metadata, assets = []) {
+  const project = makeProject({
+    id: metadata.id,
+    name: metadata.name || "",
+    source: metadata.source?.kind === "reader" ? metadata.source : { kind: "local" },
+    chapters: [],
+    createdAt: metadata.createdAt,
+    updatedAt: metadata.updatedAt,
+  });
+  project.glossary = Array.isArray(metadata.glossary) ? metadata.glossary : [];
+  project.tm = Array.isArray(metadata.tm) ? metadata.tm : [];
+  project.styles = Array.isArray(metadata.styles) ? metadata.styles : [];
+  project.palette = Array.isArray(metadata.palette) ? metadata.palette : [];
+  if (metadata.settings) Object.assign(project.settings, metadata.settings);
+  if (metadata.display) Object.assign(project.display, metadata.display);
+  const byPage = new Map(assets.map((asset) => [asset.pageId, asset]));
+  project.chapters = (metadata.chapters || []).map((chapter) => {
+    const hydrated = makeChapter({
+      id: chapter.id,
+      kind: chapter.kind === "reader" ? "reader" : "manual",
+      sourceId: chapter.sourceId ?? null,
+      number: chapter.number,
+      title: chapter.title,
+      readerPages: chapter.readerPageIds || [],
+      fingerprint: chapter.fingerprint || null,
+      createdAt: chapter.createdAt,
+    });
+    hydrated.importedAt = chapter.importedAt || null;
+    hydrated.readerComplete = chapter.readerComplete ?? (hydrated.kind === "reader" ? false : null);
+    hydrated.activePageId = chapter.activePageId || null;
+    hydrated.pages = (chapter.pages || []).map((page) => {
+      const asset = byPage.get(page.id);
+      return {
+        ...page,
+        regions: Array.isArray(page.regions) ? page.regions : [],
+        imageBlob: asset?.imageBlob || null,
+        cleanBlob: asset?.cleanBlob || null,
+        thumb: asset?.thumb || null,
+      };
+    });
+    return hydrated;
+  });
+  if (!project.chapters.length) ensureManualChapter(project, "Chương 1");
+  const selectedChapter = project.chapters.find((chapter) => chapter.id === metadata.activeChapterId)
+    || project.chapters[0];
+  project.activeChapterId = selectedChapter.id;
+  project.activeId = metadata.activeId
+    || selectedChapter.activePageId
+    || selectedChapter.pages.find((page) => !page.pending)?.id
+    || selectedChapter.pages[0]?.id
+    || null;
+  bindActivePages(project);
+  return project;
+}
+
+export function migrateLegacyProject(legacy, name = "") {
+  if (!legacy || !Array.isArray(legacy.pages)) throw new Error("Project cũ không hợp lệ.");
+  const project = makeProject({ name: name || legacy.name || "", source: { kind: "local" } });
+  project.glossary = structuredClone(legacy.glossary || []);
+  project.tm = structuredClone(legacy.tm || []);
+  project.styles = structuredClone(legacy.styles || []);
+  project.palette = structuredClone(legacy.palette || []);
+  if (legacy.settings) Object.assign(project.settings, structuredClone(legacy.settings));
+  if (legacy.display) Object.assign(project.display, structuredClone(legacy.display));
+  const chapter = project.chapters[0];
+  chapter.title = "Chương cũ";
+  chapter.pages = legacy.pages.map((page) => ({
+    ...page,
+    regions: Array.isArray(page.regions) ? page.regions : [],
+    pending: false,
+  }));
+  chapter.activePageId = legacy.activeId || chapter.pages[0]?.id || null;
+  project.activeId = chapter.activePageId;
+  return project;
+}
+
+export function chapterPageCount(chapter) {
+  return chapter.pages.filter((page) => !page.pending).length;
+}
+
+export function chapterMissingCount(chapter) {
+  return chapter.pages.filter((page) => page.pending).length;
+}
+
+export function chapterIsComplete(chapter) {
+  if (chapter.kind !== "reader") return true;
+  return chapter.readerComplete === true && chapter.pages.length > 0
+    && chapter.pages.every((page) => !page.pending);
+}
+
+export function projectSummary(project, now = Date.now()) {
+  const chapters = project.chapters || [];
+  return {
+    id: project.id,
+    name: project.name || "Truyện chưa đặt tên",
+    source: project.source || { kind: "local" },
+    sourceKey: project.sourceKey || projectSourceKey(project),
+    chapterCount: chapters.length,
+    pageCount: chapters.reduce((sum, chapter) => sum + chapterPageCount(chapter), 0),
+    missingCount: chapters.reduce((sum, chapter) => sum + chapterMissingCount(chapter), 0),
+    activeChapterId: project.activeChapterId || null,
+    updatedAt: project.updatedAt || null,
+    createdAt: project.createdAt || null,
+    ageMs: project.updatedAt && now ? Math.max(0, now - Date.parse(project.updatedAt)) : null,
+  };
+}
+
+export function manifestPlaceholders(readerPages, chapterId) {
+  return readerPages.map((item, index) => ({
+    id: `reader:${chapterId}:${item.id}`,
+    name: item.name || `${String(index + 1).padStart(3, "0")}.${item.mime?.includes("webp") ? "webp" : "jpg"}`,
+    width: Number(item.width) || Number(item.w) || 0,
+    height: Number(item.height) || Number(item.h) || 0,
+    mime: item.mime || "image/webp",
+    imageBlob: null,
+    cleanBlob: null,
+    sourceUrl: item.sourceUrl || null,
+    brushMask: null,
+    thumb: null,
+    regions: [],
+    pending: true,
+    readerPageId: item.id,
+    readerIndex: index,
+  }));
+}
+
+export function createOrAppendReaderChapter(project, { chapter, readerPages, fingerprint = null }) {
+  const sourceId = String(chapter.slug || chapter.id || "");
+  if (!sourceId) throw new Error("Chương manga-reader thiếu mã ổn định.");
+  let item = project.chapters.find((entry) => entry.kind === "reader" && entry.sourceId === sourceId);
+  if (!item) {
+    item = makeChapter({
+      id: `reader-chapter:${project.id}:${sourceId}`,
+      kind: "reader",
+      sourceId,
+      number: chapter.number,
+      title: chapter.title || "",
+      readerPages: readerPages.map((page) => page.id),
+      fingerprint,
+    });
+    item.pages = manifestPlaceholders(readerPages, item.id);
+    project.chapters.push(item);
+    item.readerComplete = false;
+  }
+  return item;
+}
+
+export function fillReaderPage(chapter, index, page) {
+  const expected = chapter.pages[index];
+  if (!expected?.pending) throw new Error("Vị trí trang không còn chờ tải.");
+  chapter.pages[index] = {
+    ...page,
+    id: expected.id,
+    readerPageId: expected.readerPageId,
+    readerIndex: index,
+    pending: false,
+  };
+  chapter.readerComplete = chapter.pages.length === chapter.readerPageIds.length
+    && chapter.pages.every((item) => !item.pending);
+}
+
+export function readerPageUrl(imageUrl, pageId) {
+  if (!imageUrl || !pageId) throw new Error("Thiếu thông tin ảnh manga-reader.");
+  const url = new URL(pageId, imageUrl.endsWith("/") ? imageUrl : `${imageUrl}/`);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+    throw new Error("URL ảnh manga-reader không hợp lệ.");
+  }
+  return url.href;
+}
