@@ -1,4 +1,4 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionCenter, regionAngleDeg, regionBounds, effectiveTextSize, translationRegion } from "./regions.js";
+import { fitText, fontString, eraseShape, pathShape, regionSize, regionAngleDeg, regionBounds, effectiveTextSize, pageTranslationPlacement } from "./regions.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 
@@ -93,17 +93,17 @@ export function paintOverlayFills(layer, image, regions) {
   layer.replaceChildren(...shapes);
 }
 
-function drawRegionText(ctx, region, layout) {
-  if (!region.text || region.style.keep) return;
+function drawRegionText(ctx, region, layout, c) {
+  if (!c || !region.text || region.style.keep) return;
   const { size, lines, lh } = layout;
   const style = region.style;
   const { w, h } = regionSize(region);
-  const c = regionCenter(region);
   const ang = (regionAngleDeg(region) * Math.PI) / 180;
 
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(ang);
+  if (c.scale !== 1) ctx.scale(c.scale, c.scale);
   if (style.autoFit) {
     ctx.beginPath();
     ctx.rect(-w / 2, -h / 2, w, h);
@@ -169,7 +169,9 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
   const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
-  for (const { r, layout } of layouts) drawRegionText(ctx, translationRegion(r), layout);
+  for (const { r, layout } of layouts) {
+    drawRegionText(ctx, r, layout, pageTranslationPlacement(r, { width: W, height: H }));
+  }
   return canvas;
 }
 

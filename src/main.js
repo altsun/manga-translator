@@ -27,8 +27,8 @@ import {
   enableCustomTextStyle,
   regionSize,
   regionCenter,
-  translationCenter,
-  translationRegion,
+  pageTranslationPlacement,
+  pageTranslationRegion,
   pinTranslationPosition,
   regionAngleDeg,
   regionBounds,
@@ -1210,7 +1210,7 @@ function scheduleOverlayFills() {
   });
 }
 
-function makePreview(r, w, h, c, ang, s) {
+function makePreview(r, w, h, c, ang, s, fitScale = 1) {
   const pv = document.createElement("div");
   pv.className = "preview";
   pv.style.position = "absolute";
@@ -1218,8 +1218,8 @@ function makePreview(r, w, h, c, ang, s) {
   pv.style.top = `${(c.y - h / 2) * s}px`;
   pv.style.width = `${w * s}px`;
   pv.style.height = `${h * s}px`;
-  if (ang) {
-    pv.style.transform = `rotate(${ang}deg)`;
+  if (ang || fitScale !== 1) {
+    pv.style.transform = `rotate(${ang}deg) scale(${fitScale})`;
     pv.style.transformOrigin = "center";
   }
   pv.style.display = "flex";
@@ -1299,7 +1299,8 @@ function renderResultRegions(page, scale) {
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
   for (const r of page.regions) {
-    const translated = translationRegion(r);
+    const translated = pageTranslationRegion(r, page);
+    if (!translated) continue;
     const selected = r.id === selectedId;
     const guide = translated.shape === "quad"
       ? translated.quad && regionPolygon(translated, scale, selected)
@@ -1318,10 +1319,11 @@ function renderResultRegions(page, scale) {
   if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
 }
 
-function translatedPreview(r, scale) {
-  const translated = translationRegion(r);
-  const { w, h } = regionSize(translated);
-  const preview = makePreview(translated, w, h, regionCenter(translated), regionAngleDeg(translated), scale);
+function translatedPreview(r, scale, page = activePage()) {
+  const placement = pageTranslationPlacement(r, page);
+  if (!placement) return null;
+  const { w, h } = regionSize(r);
+  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, placement.scale);
   preview.dataset.previewFor = r.id;
   return preview;
 }
@@ -1330,7 +1332,11 @@ function refreshSinglePanePreview(r, scale) {
   if (state.display.compare || !r.text || r.style.keep) return;
   // Do not rebuild the original overlay: the in-progress resize owns its box.
   const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
-  if (current) current.replaceWith(translatedPreview(r, scale));
+  if (current) {
+    const preview = translatedPreview(r, scale);
+    if (preview) current.replaceWith(preview);
+    else current.remove();
+  }
 }
 
 function renderOverlay() {
@@ -1379,7 +1385,8 @@ function renderOverlay() {
   if (showResultOnOrig) {
     for (const r of page.regions) {
       if (!r.text || r.style.keep) continue;
-      frag.appendChild(translatedPreview(r, s));
+      const preview = translatedPreview(r, s, page);
+      if (preview) frag.appendChild(preview);
     }
   }
   for (const r of page.regions) {
@@ -1574,9 +1581,10 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
   if (!r) return;
   if (r.id !== selectedId) select(r.id);
   lastClick = { id: null, t: 0 };
-  if (!r.style.keep) {
+  const placement = !r.style.keep && pageTranslationPlacement(r, activePage());
+  if (placement) {
     drag = { mode: "translationMove", region: r, pointerId: e.pointerId,
-      start: toImageCoords(e, els.resultStage), orig: translationCenter(r), moved: false };
+      start: toImageCoords(e, els.resultStage), orig: placement, moved: false };
     // Capture on the stable parent; guide children are rebuilt while dragging.
     try { els.resultRegions.setPointerCapture(e.pointerId); } catch { /* No active capture. */ }
   }
@@ -1585,11 +1593,11 @@ els.resultRegions.addEventListener("pointerdown", (e) => {
 
 const RESULT_ARROWS = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
 function placeTranslation(region, page, x, y) {
-  if (region.style.keep || !Number.isFinite(x) || !Number.isFinite(y) || page.width < 1 || page.height < 1) return false;
-  const next = {x:clamp(x,0.5,page.width-0.5), y:clamp(y,0.5,page.height-0.5)};
-  const prior = translationCenter(region);
-  if (prior.x === next.x && prior.y === next.y) return false;
-  region.translationPosition = next;
+  if (region.style.keep) return false;
+  const next = pageTranslationPlacement(region, page, { x, y });
+  const prior = pageTranslationPlacement(region, page);
+  if (!next || !prior || (prior.x === next.x && prior.y === next.y)) return false;
+  region.translationPosition = { x: next.x, y: next.y };
   return true;
 }
 
@@ -1601,8 +1609,8 @@ els.resultRegions.addEventListener("keydown", (e) => {
   if (!r) return;
   if (r.id !== selectedId) select(r.id);
   if (arrow && !r.style.keep) {
-    const p = translationCenter(r), step = e.shiftKey ? 10 : 1;
-    if (placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
+    const p = pageTranslationPlacement(r, activePage()), step = e.shiftKey ? 10 : 1;
+    if (p && placeTranslation(r, activePage(), p.x + arrow[0]*step, p.y + arrow[1]*step)) {
       renderOverlay();
       renderFields();
       persistSoon();

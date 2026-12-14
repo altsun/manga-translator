@@ -1,6 +1,7 @@
+import "../translation-placement/check.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { regionCenter, translationCenter, translationRegion, pinTranslationPosition } from "../../src/regions.js";
+import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function fitPreview("));
@@ -30,14 +31,14 @@ function run(code, model) {
   const body = new Function("document", "els", "state", "activePage", "SVGNS", "regionClass",
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
-    "regionAngleDeg", "CLASS_LABEL_VI", "translationRegion", "resultRasterMatches", code + "\nrenderOverlay();");
+    "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches", code + "\nrenderOverlay();");
   const { compare, boxes, labels, scale, shape, keep, rot, present, cls } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
   const before = JSON.stringify(r);
   body(document, els, { display: { compare, showBoxes: boxes, scale } },
     () => present ? { width: 200, height: 300, regions: [r] } : null,
     "svg", () => "", "r", labels, noop, noop, noop, preview,
-    shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, translationRegion, p => !!p);
+    shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion, pageTranslationPlacement, p => !!p);
   assert.equal(JSON.stringify(r), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
@@ -50,15 +51,17 @@ function run(code, model) {
   assert.equal(Boolean(guide), present && compare && boxes);
   if (!guide) return;
   const src = original.find(shape === "quad" ? isQuad : isBox);
+  const translated = pageTranslationRegion(r, {width:200,height:300});
   if (shape === "quad") {
-    assert.equal(guide.attrs.points, "20,11 60,12 58,29 19,28");
-    assert.equal(src.attrs.points, guide.attrs.points);
+    assert.equal(guide.attrs.points, translated.quad.map(([x,y])=>`${x},${y}`).join(" "));
+    assert.equal(src.attrs.points, "20,11 60,12 58,29 19,28");
     assert.equal(result.find(n => n.attrs.viewBox).attrs.width, String(scale * 200));
   } else {
-    for (const [field, val] of Object.entries({ left: 20, top: 11, width: 40, height: 18 })) {
+    for (const [field, val] of Object.entries({ left: translated.x, top: translated.y, width: translated.w, height: translated.h })) {
       assert.equal(guide.style[field], `${scale * val}px`);
-      assert.equal(src.style[field], guide.style[field]);
     }
+    assert.equal(src.style.left, `${scale * 20}px`);
+    assert.equal(src.style.top, `${scale * 11}px`);
     assert.equal(src.style.transform, guide.style.transform);
     assert.equal(guide.style.transform, rot ? `rotate(${rot}deg)` : undefined);
   }
@@ -154,8 +157,7 @@ console.log(`Region guides: ${gestures} bounded pointer-move states and 3 reject
 
 const placeStart = main.indexOf("function placeTranslation(");
 const placeSource = main.slice(placeStart, main.indexOf('els.resultRegions.addEventListener("keydown"', placeStart));
-const clamp = (v, min, max) => Math.min(max, Math.max(v,min));
-const placeTranslation = new Function("clamp","translationCenter", placeSource+"\nreturn placeTranslation;")(clamp,translationCenter);
+const placeTranslation = new Function("pageTranslationPlacement", placeSource+"\nreturn placeTranslation;")(pageTranslationPlacement);
 const resultGesture = (source, region, sample) => {
   const original = {...region};
   const stage = {};
@@ -170,12 +172,14 @@ const resultGesture = (source, region, sample) => {
     drag, {active:false}, null, null, {display:{scale:2}},
     (e, from) => { assert.equal(from, stage); return {x:e.dx, y:e.dy}; }, () => page,
     () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage}, noop, () => !sample.stale, placeTranslation);
+  const expected = pageTranslationPlacement(original, page,
+    {x:drag.orig.x + Math.round(sample.dx), y:drag.orig.y + Math.round(sample.dy)});
   const moved = !sample.stale && sample.pointerId === 1 &&
-    (Math.round(sample.dx) !== 0 || Math.round(sample.dy) !== 0);
+    (expected.x !== drag.orig.x || expected.y !== drag.orig.y);
   assert.equal(renders, Number(moved));
   assert.equal(paints, Number(moved));
   assert.deepEqual(translationCenter(region), moved ?
-    {x:Math.max(0.5,Math.min(199.5,drag.orig.x + Math.round(sample.dx))), y:Math.max(0.5,Math.min(299.5,drag.orig.y + Math.round(sample.dy)))} : drag.orig);
+    {x:expected.x, y:expected.y} : drag.orig);
   assert.deepEqual(regionCenter(region), regionCenter(original));
   assert.deepEqual(region.quad, original.quad);
 };
@@ -328,8 +332,11 @@ for(const width of [1,8,300]) for(const height of [1,10,200])
 for(const x of [-100,0,2,999]) for(const y of [-50,0,2,999]) {
   const region={...base,shape:"rect",style:{}};
   placeTranslation(region,{width,height},x,y);
-  const target=translationCenter(region);
-  assert.deepEqual(target,{x:Math.min(Math.max(0.5,x),width-0.5),y:Math.min(Math.max(0.5,y),height-0.5)});
+  const target=pageTranslationPlacement(region,{width,height});
+  const scale=Math.min(1,width/40,height/18);
+  const fit=(v,max,half)=>Math.max(half,Math.min(max-half,v));
+  assert.ok(Math.abs(target.x-fit(x,width,20*scale))<1e-9);
+  assert.ok(Math.abs(target.y-fit(y,height,9*scale))<1e-9);
   assert.equal(region.x,base.x);
   assert.equal(region.y,base.y);
   edgeStates++;

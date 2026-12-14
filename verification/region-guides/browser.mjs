@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 const mount = new URL("../../", import.meta.url);
-const fixture = `<body><output id="verdict">WAIT</output><script type="module">
-import { createState, restore, persist } from "/src/project.js";
+const zipAsset = process.env.MT_JSZIP_PATH ? await readFile(process.env.MT_JSZIP_PATH) : null;
+const zipScript = zipAsset ? '<script src="/fixture-jszip.js"></script>' : "";
+const fixture = `<body><output id="verdict">WAIT</output>${zipScript}<script type="module">
+import { createState, restore, persist, exportProject, importProject } from "/src/project.js";
 import { makeRegion } from "/src/regions.js";
 const check = (ok, description) => { if (!ok) throw new Error(description); };
 const until = async (f) => {
@@ -172,6 +174,65 @@ try {
     "saved and reloaded rectangle and polygon anchors match");
   check(right().style.left !== left().style.left, "independent rectangle survives reload");
   check(qRight().getAttribute("points") !== qLeft().getAttribute("points"), "independent polygon survives reload");
+  if (globalThis.JSZip) {
+    const props = await restore();
+    const [rectRegion, quadRegion] = props.pages[0].regions;
+    rectRegion.rot = 30;
+    quadRegion.rot = -25;
+    rectRegion.translationPosition = {x:-900,y:4};
+    quadRegion.translationPosition = {x:410,y:490};
+    const safe = await importProject(await exportProject(props));
+    const [importedRect, importedQuad] = safe.pages[0].regions;
+    check(importedRect.translationPosition.x === -900 && importedQuad.translationPosition.y === 490,
+      "archive persists requested anchor");
+    check(importedRect.x === rectRegion.x && JSON.stringify(importedQuad.quad) === JSON.stringify(quadRegion.quad),
+      "archive keeps OCR geometry");
+    await persist(safe);
+    frame.src = "/index.html?syntheticEdge=1";
+    await until(() => frame.contentWindow.location.search === "?syntheticEdge=1" && loaded());
+    const stage = get("#resultStage").getBoundingClientRect();
+    const projected = right().getBoundingClientRect();
+    check(projected.left >= stage.left-1 && projected.top >= stage.top-1 &&
+      projected.right <= stage.right+1 && projected.bottom <= stage.bottom+1, "rotated rectangle stays inside image");
+    const points = qRight().getAttribute("points").split(" ").map(s=>s.split(",").map(Number));
+    check(points.every(([x,y])=>x>=-0.01 && x<=320.01 && y>=-0.01 && y<=400.01), "quad stays inside image");
+    const edgeWin = frame.contentWindow;
+    const png = get("#resultCanvas");
+    const pixels = png.getContext("2d").getImageData(0,0,320,400).data;
+    const containsInk = (a,b,c,d) => {
+      for (let y=b;y<d;y++) for (let x=a;x<c;x++) if (pixels[(y*320+x)*4]<200) return true;
+      return false;
+    };
+    check(containsInk(0,0,100,100) && containsInk(220,290,320,400), "both edge translations paint visible text");
+    const blobs = new Map(), files = new Map();
+    const objectURL = edgeWin.URL.createObjectURL.bind(edgeWin.URL);
+    edgeWin.URL.createObjectURL = blob => {
+      const url=objectURL(blob);
+      blobs.set(url,blob);
+      return url;
+    };
+    edgeWin.HTMLAnchorElement.prototype.click = function () {files.set(this.download,blobs.get(this.href));};
+    get("#btnExportPng").click();
+    await until(()=>[...files.keys()].some(n=>n.endsWith(".translated.png")));
+    get("#btnExportZip").click();
+    await until(()=>[...files.keys()].some(n=>n.endsWith(".zip")));
+    const standalone=[...files].find(([n])=>n.endsWith(".translated.png"))[1];
+    const zip=await JSZip.loadAsync([...files].find(([n])=>n.endsWith(".zip"))[1]);
+    const names=Object.keys(zip.files);
+    check(names.length===1 && names[0].endsWith(".png"), "ZIP contains one page");
+    const packed=await zip.file(names[0]).async("blob");
+    const decode=async blob=>{
+      const image=await createImageBitmap(blob);
+      check(image.width===320 && image.height===400,"export preserves canvas size");
+      const c=document.createElement("canvas"); c.width=320; c.height=400;
+      const g=c.getContext("2d"); g.drawImage(image,0,0); image.close();
+      return g.getImageData(0,0,320,400).data;
+    };
+    for (const image of [standalone, packed]) {
+      const got=await decode(image);
+      check(got.every((byte,i)=>byte===pixels[i]), "export pixels match preview");
+    }
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + error.message;
@@ -181,10 +242,12 @@ try {
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'");
+  if (path === "/fixture-jszip.js" && zipAsset) return res.writeHead(200, {"Content-Type":"text/javascript"}).end(zipAsset);
   if (path === "/fixture") return res.writeHead(200, {"Content-Type": "text/html; charset=utf-8"}).end(fixture);
   if (!/^\/(?:index\.html|src\/[\w.-]+\.(?:js|css))$/.test(path)) return res.writeHead(404).end();
   try {
-    const content = await readFile(new URL(path.slice(1), mount));
+    let content = await readFile(new URL(path.slice(1), mount));
+    if (path === "/index.html" && zipAsset) content = content.toString("utf8").replace("</head>", zipScript + "</head>");
     res.writeHead(200, {"Content-Type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "text/html; charset=utf-8"}).end(content);
   } catch { res.writeHead(404).end(); }
 });
@@ -252,7 +315,7 @@ try {
     }
     assert.equal(verdict, "PASS", `${width}px fixture`);
   }
-  console.log("Chromium desktop and narrow-layout guide checks passed.");
+  console.log("Chromium desktop and narrow-layout guide checks passed." + (zipAsset ? " Includes rotated edge placements and real project, PNG and ZIP paths." : ""));
 } finally {
   browser.kill();
   server.closeAllConnections();
