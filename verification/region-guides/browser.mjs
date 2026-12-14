@@ -181,7 +181,20 @@ try {
     quadRegion.rot = -25;
     rectRegion.translationPosition = {x:-900,y:4};
     quadRegion.translationPosition = {x:410,y:490};
+    // Legacy v1 archives can legally carry a differently sized cleaned image.
+    const clean = document.createElement("canvas");
+    clean.width = 157; clean.height = 181;
+    const cleanCtx = clean.getContext("2d");
+    cleanCtx.fillStyle = "#fff"; cleanCtx.fillRect(0, 0, 157, 181);
+    cleanCtx.fillStyle = "#1c6fab"; cleanCtx.fillRect(66, 70, 24, 22);
+    props.pages[0].cleanBlob = await new Promise(resolve => clean.toBlob(resolve));
+    const kept = makeRegion({ cls: "manual", box: { x: 150, y: 165, w: 20, h: 16 }, text: "Do not draw" });
+    kept.style.keep = true;
+    props.pages[0].regions.push(kept);
     const safe = await importProject(await exportProject(props));
+    const decodedClean = await createImageBitmap(safe.pages[0].cleanBlob);
+    check(decodedClean.width===157 && decodedClean.height===181, "archive retains original cleaned raster");
+    decodedClean.close();
     const [importedRect, importedQuad] = safe.pages[0].regions;
     check(importedRect.translationPosition.x === -900 && importedQuad.translationPosition.y === 490,
       "archive persists requested anchor");
@@ -189,7 +202,7 @@ try {
       "archive keeps OCR geometry");
     await persist(safe);
     frame.src = "/index.html?syntheticEdge=1";
-    await until(() => frame.contentWindow.location.search === "?syntheticEdge=1" && loaded());
+    await until(() => frame.contentWindow.location.search === "?syntheticEdge=1" && get("#resultRegions .box"));
     const stage = get("#resultStage").getBoundingClientRect();
     const projected = right().getBoundingClientRect();
     check(projected.left >= stage.left-1 && projected.top >= stage.top-1 &&
@@ -198,7 +211,11 @@ try {
     check(points.every(([x,y])=>x>=-0.01 && x<=320.01 && y>=-0.01 && y<=400.01), "quad stays inside image");
     const edgeWin = frame.contentWindow;
     const png = get("#resultCanvas");
+    check(png.width===320 && png.height===400, "compare canvas uses original page dimensions");
     const pixels = png.getContext("2d").getImageData(0,0,320,400).data;
+    const rgbAt = (x,y) => [...pixels.slice((y*320+x)*4,(y*320+x)*4+3)].join(",");
+    check(rgbAt(160,188)==="28,111,171", "cleaned background fills original page coordinates");
+    check(rgbAt(160,172)==="255,255,255", "Keep restores original pixels over resampled background");
     const containsInk = (a,b,c,d) => {
       for (let y=b;y<d;y++) for (let x=a;x<c;x++) if (pixels[(y*320+x)*4]<200) return true;
       return false;

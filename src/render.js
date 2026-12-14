@@ -151,8 +151,11 @@ function restoreKept(ctx, r, originalImage) {
 }
 
 export function renderPage(image, regions, { skipErase = false, originalImage = null, preferredSize } = {}) {
-  const W = image.naturalWidth || image.width;
-  const H = image.naturalHeight || image.height;
+  // Region coordinates always refer to the decoded original page. A legacy
+  // archive can carry a full-page cleaned raster with a different resolution.
+  const pageImage = originalImage ?? image;
+  const W = pageImage.naturalWidth || pageImage.width;
+  const H = pageImage.naturalHeight || pageImage.height;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;

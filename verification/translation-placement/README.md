@@ -31,3 +31,21 @@ Containment is for the guide and nominal rotated layout frame up to numeric
 tolerance. It does not promise that manually oversized glyphs with Auto Fit
 disabled, or text that already overflows its own layout, will fit. It does not
 change source/erase geometry if the source itself extends off the image.
+
+## Legacy cleaned raster
+
+Both comparison and PNG/ZIP output use the decoded original page dimensions.
+If a v1 archive contains a differently sized cleaned raster, the renderer
+maps it to the whole original page before restoring Keep pixels and placing
+translations. It does not rewrite the archive or adjust OCR coordinates.
+This assumes the cleaned raster covers the same full page; no crop or offset
+can be inferred from v1.
+
+Run `node verification/translation-placement/check-render-space.mjs` for the
+bounded Canvas contract: 200 combinations of page and clean dimensions,
+intrinsic versus element sizes, and cleaned versus uncleaned paths. The
+renderer and PNG wrapper passed all states; using cleaned dimensions or
+drawing without resampling each failed the check. The region-guide CI invokes
+this verifier. It checks draw calls, not interpolation fidelity. The above
+Chromium fixture also round-trips a 157 × 181 cleaned raster on a 320 × 400
+original, verifies Keep and background samples, and checks PNG/ZIP pixels.

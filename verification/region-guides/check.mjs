@@ -1,4 +1,5 @@
 import "../translation-placement/check.mjs";
+import "../translation-placement/check-render-space.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
