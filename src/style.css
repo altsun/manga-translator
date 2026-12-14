@@ -20,6 +20,7 @@
   --shadow: 0 6px 24px rgba(20, 30, 50, .12);
   --select: #111827;
   --drop-bg: rgba(255, 255, 255, .85);
+  --control-h: 32px;
   --toolbar-h: 52px;
   --status-h: 28px;
   --filterbar-h: 34px;
@@ -137,7 +138,7 @@ select.compact { max-width: 110px; padding: 6px 6px; }
 .menu select,
 .menu input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }
 .menu input[type="checkbox"], .menu input[type="radio"] { width: auto; max-width: none; flex: 0 0 auto; margin: 0; }
-.menu button svg, .toolbar button svg { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; flex: 0 0 auto; }
+.menu button svg, .toolbar button svg, .chapterbar button svg { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; flex: 0 0 auto; }
 .menu-btn svg { margin-right: 0; }
 .menu-group-label svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
 .menu.hidden { display: none; }
@@ -178,6 +179,22 @@ select.compact { max-width: 110px; padding: 6px 6px; }
 .menu-note { color: var(--danger); }
 .menu-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin: 0; color: var(--text); font-size: 12px; text-transform: none; cursor: pointer; }
 .toolbar .group { display: flex; align-items: center; gap: 8px; position: relative; }
+.toolbar button,
+.toolbar select,
+.toolbar input[type="text"],
+.chapterbar button,
+.chapterbar select {
+  height: var(--control-h);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.toolbar button,
+.chapterbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
+}
 .toolbar .group::before {
   content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 1px; background: var(--line);
 }
@@ -741,7 +758,7 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 
 /* Nút icon góc phải (? và ⋯) đồng bộ kiểu toolbar macOS */
 .toolbar .group.right button {
-  width: 38px; height: 32px; padding: 0;
+  width: 38px; height: var(--control-h); padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
 .toolbar .group.right button svg { width: 17px; height: 17px; margin: 0; }

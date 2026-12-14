@@ -87,6 +87,14 @@ npm run verify:formal
 
 The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, and the preview-only high-quality downsample pipeline. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
+Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
+
+```bash
+npm run verify:controls
+```
+
+It checks every visible button, select, and text input in those rows across bounded viewport, theme, and interaction states. Specification, model assumptions, and the optional Chromium regression are in `verification/control-heights/SPEC.md`.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

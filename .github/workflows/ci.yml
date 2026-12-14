@@ -32,6 +32,8 @@ jobs:
         run: npm test
       - name: Verify formal models
         run: npm run verify:formal
+      - name: Verify control heights
+        run: npm run verify:controls
       - name: Verify ink masks
         run: node verification/ink-mask/check.mjs
       - name: Verify translation display

@@ -82,6 +82,14 @@ npm run verify:formal
 
 Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh và pipeline downsample riêng cho preview bản dịch. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
+Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
+
+```bash
+npm run verify:controls
+```
+
+Mô hình kiểm tra mọi nút, ô chọn và ô nhập chữ đang hiển thị ở hai hàng này trên các tổ hợp kích thước màn hình, theme và trạng thái tương tác hữu hạn. Đặc tả, giả định, kết quả và bước kiểm tra bổ sung trên Chromium nằm tại `verification/control-heights/SPEC.md`.
+
 ## Giấy phép
 
 MIT — xem [LICENSE](./LICENSE).

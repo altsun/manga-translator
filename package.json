@@ -9,6 +9,7 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "verify:formal": "node verification/formal/check-workspace.mjs",
+    "verify:controls": "node verification/control-heights/check.mjs",
     "test": "node --test"
   },
   "engines": {
