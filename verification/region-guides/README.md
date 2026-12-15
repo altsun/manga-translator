@@ -121,3 +121,14 @@ field for unrelated legacy data still open. The importer keeps finite anchors,
 otherwise ignores only the unsupported anchor and preserves the rest of the
 region. A 24-case model for rectangles and polygons rejects the prior archive
 rejection behavior; regression tests cover the full import path.
+
+### Dense table-of-contents regression
+
+The same offline Chromium smoke includes an authored three-column, eight-row
+image. Detector boxes are synthetic: one large block and overlapping chapter
+and page-number detections. Bypassing the row-ownership pass is the negative
+control and gives two owners for the same glyph. The production path must
+produce exactly one owner per authored column sample, preserve all rows, paint
+mock translations in each row, and leave row gutters unchanged. It exercises
+Canvas 2D and the production detection postprocessor/renderer, not the detector
+model, OCR, Gemini, LaMa, or native Safari.

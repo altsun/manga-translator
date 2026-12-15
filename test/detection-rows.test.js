@@ -140,3 +140,109 @@ test("browser adapter lazily reads cropped pixels through a canvas", () => {
     globalThis.document = originalDocument;
   }
 });
+
+const text = (x, y, w, h, score = 0.9) => ({ cls: "text_free", x, y, w, h, score });
+
+test("large table strips retain a crossing glyph and discard partial reads on failure", () => {
+  const W = 1024, H = 620;
+  const block = text(0, 0, W, H);
+  const rows = [42, 246, 310, 501, 567];
+  for (const dark of [true, false]) {
+    const { rgba, paint } = fixture(W, H, dark);
+    for (const y of rows) paint(4, y, 984, 22);
+    const crop = cropReader(rgba, W);
+    const reads = [];
+    const split = splitTextDetectionRows([block], W, H, (x, y, w, h) => {
+      reads.push([x, y, w, h]);
+      return crop(x, y, w, h);
+    }, { tileLarge: true });
+    assert.deepEqual(reads, [[0, 0, W, 256], [0, 256, W, 256], [0, 512, W, 108]]);
+    assert.deepEqual(split, rows.map(y => text(4, y, 984, 22)));
+    for (const bad of [() => null, () => { throw new Error("unreadable"); }]) {
+      const result = splitTextDetectionRows([block], W, H,
+        (x, y, w, h) => y === 512 ? bad() : crop(x, y, w, h), { tileLarge: true });
+      assert.deepEqual(result, [block], "never publish just the rows before an unreadable strip");
+    }
+  }
+});
+
+test("large-crop limits bound total work even for duplicate model outputs", () => {
+  const tooLarge = text(0, 0, 4096, 2049);
+  const tooWide = text(0, 0, 8193, 100);
+  const block = text(0, 0, 4096, 2048);
+  const dets = [tooLarge, tooWide, block, { ...block }, { ...block }];
+  const strip = new Uint8ClampedArray(4 * 262144).fill(255);
+  const calls = [];
+  const result = splitTextDetectionRows(dets, 8193, 2049, (x, y, w, h) => {
+    calls.push([w, h]);
+    return strip;
+  }, { tileLarge: true });
+  assert.equal(calls.length, 64);
+  assert.ok(calls.every(([w, h]) => w === 4096 && h === 64));
+  assert.deepEqual(result, dets);
+});
+
+test("overlapping column, row and title hypotheses become disjoint cells before NMS", () => {
+  const W = 500, H = 180;
+  const ys = [20, 50, 80, 110, 140];
+  for (const dark of [true, false]) {
+    const { rgba, paint } = fixture(W, H, dark);
+    const dets = [text(21, 15, 460, 150), text(25, 15, 76, 150)];
+    for (const y of ys) {
+      paint(30, y, 65, 12);
+      paint(114, y, 323, 12);
+      paint(452, y, 17, 12);
+      dets.push(text(29.5, y - 1.5, 442, 15, 0.7),
+        text(114, y, 323, 12, 0.99), text(450, y - 5, 25, 22));
+    }
+    const before = structuredClone(dets);
+    for (const input of [dets, [...dets].reverse()]) {
+      const split = splitTextDetectionRows(input, W, H, cropReader(rgba, W));
+      const actual = buildRegions(split).map(r => [r.x, r.y, r.w, r.h]);
+      assert.deepEqual(actual, ys.flatMap(y => [
+        [27, y - 3, 71, 18], [111, y - 3, 329, 18], [449, y - 3, 23, 18],
+      ]));
+    }
+    assert.deepEqual(dets, before);
+  }
+});
+
+test("a narrow word gap keeps a single owner without clipping a label or wrapping into neighbors", () => {
+  const W = 320, H = 110;
+  const ys = [15, 45, 75];
+  const { rgba, paint } = fixture(W, H);
+  const dets = [];
+  for (const y of ys) {
+    for (const [x, w] of [[10, 50], [66, 215], [291, 18]]) paint(x, y, w, 12);
+    dets.push(text(10, y, 299, 12), text(10, y - 6, 50, 24), text(291, y - 6, 18, 24));
+  }
+  const split = splitTextDetectionRows(dets, W, H, cropReader(rgba, W));
+  assert.deepEqual(split, ys.map(y => text(10, y, 299, 12)));
+});
+
+test("ambiguous pixels, isolated captions, inset notes and protected regions retain raw detections", () => {
+  const W = 350, H = 140;
+  const ys = [15, 55, 95];
+  const rows = ys.flatMap(y => [text(10, y, 310, 12), text(10, y, 50, 12), text(300, y, 20, 12)]);
+  const { rgba, paint } = fixture(W, H);
+  const read = cropReader(rgba, W);
+  for (const bad of [read, () => null, () => { throw new Error("blocked"); }]) {
+    assert.deepEqual(splitTextDetectionRows(rows, W, H, bad), rows);
+  }
+  for (const y of ys) {
+    paint(10, y, 50, 12);
+    paint(95, y, 190, 12);
+    paint(300, y, 20, 12);
+  }
+  for (const dets of [
+    rows.slice(0, 6),
+    ys.flatMap(y => [text(10, y, 310, 12), text(79, y, 40, 12)]),
+    ...["bubble", "text_bubble", "manual"].map(cls => [...rows, { ...text(5, 9, 330, 120), cls }]),
+  ]) assert.deepEqual(splitTextDetectionRows(dets, W, H, read), dets);
+
+  // One taller cell now also covers another line. Its pixels must not be
+  // absorbed into a newly synthesized table cell.
+  const overlapping = rows.map(d => ({ ...d, y: d.y - 6, h: 24 }));
+  for (const y of ys) paint(15, y - 6, 300, 2);
+  assert.deepEqual(splitTextDetectionRows(overlapping, W, H, read), overlapping);
+});

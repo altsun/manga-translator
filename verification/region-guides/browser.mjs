@@ -16,7 +16,9 @@ import {
 } from "/src/workspace-model.js";
 import { restoreWorkspace as restore, persistProject as persist, exportWorkspaceProject } from "/src/workspace.js";
 import { exportProject, importProject } from "/src/project.js";
-import { makeRegion } from "/src/regions.js";
+import { makeRegion, buildRegions } from "/src/regions.js";
+import { splitImageTextDetectionRows } from "/src/detection-rows.js";
+import { renderPage } from "/src/render.js";
 const check = (ok, description) => { if (!ok) throw new Error(description); };
 const until = async (f) => {
   for (let i = 0; i < 100; i++) {
@@ -531,6 +533,51 @@ try {
     check(await pageSnapshot(first) === expectedReset && await pageSnapshot(second) === untouched,
       "reader page reset and untouched neighbor survive reload");
   }
+  // Dense, three-column synthetic TOC; no detector, OCR or network provider.
+  {
+    const toc = document.createElement("canvas");
+    toc.width = 1600; toc.height = 1000;
+    const paint = toc.getContext("2d");
+    const rows = Array.from({ length: 8 }, (_, i) => 160 + 100 * i);
+    const cells = [[130, 190, "CH"], [370, 780, "Translated title"], [1330, 90, "12"]];
+    const detections = [{ x: 100, y: 120, w: 1400, h: 800, cls: "text_free", score: .95 }];
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, toc.width, toc.height);
+    paint.fillStyle = "#000";
+    for (const y of rows) for (const [x, w] of cells) {
+      for (let i = x; i < x + w; i += 24) paint.fillRect(i, y, Math.min(12, x + w - i), 22);
+      if (x !== 370) detections.push({ x: x - 6, y: y - 2, w: w + 12, h: 26, cls: "text_free", score: .88 });
+    }
+    const ownersAt = (regions, x, y) => regions.filter(r =>
+      r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h);
+    const withoutOwnership = buildRegions(detections);
+    check(ownersAt(withoutOwnership, 135, rows[0] + 6).length === 2,
+      "negative control must reproduce the overlapping TOC owners");
+    const layout = buildRegions(splitImageTextDetectionRows(toc, detections));
+    const expectedCells = new Set();
+    for (const y of rows) for (const [x, , translation] of cells) {
+      const owners = ownersAt(layout, x + 5, y + 6);
+      check(owners.length === 1 && owners[0].h < 40, "one tight TOC owner per cell and visual row");
+      const region = owners[0];
+      check(!expectedCells.has(region), "synthetic column gutters keep cell ownership distinct");
+      expectedCells.add(region);
+      region.text = translation;
+    }
+    check(expectedCells.size === layout.length, "no extra TOC regions");
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, toc.width, toc.height);
+    const exported = renderPage(toc, layout, { preferredSize: 24, skipErase: true });
+    const pixels = exported.getContext("2d").getImageData(0, 0, exported.width, exported.height).data;
+    for (let y = 0; y < exported.height; y++) {
+      if (rows.some(top => y >= top - 4 && y <= top + 26)) continue;
+      const stripe = pixels.subarray(y * exported.width * 4, (y + 1) * exported.width * 4);
+      check(stripe.every(value => value === 255), "TOC translation must not paint in row gutters");
+    }
+    for (const y of rows) {
+      const regionInk = pixels.subarray(y * exported.width * 4, (y + 22) * exported.width * 4);
+      check(regionInk.some(value => value < 250), "each TOC row draws translated glyphs");
+    }
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);
@@ -614,7 +661,7 @@ try {
     }
     assert.equal(verdict, "PASS", `${width}px fixture`);
   }
-  console.log("Chromium desktop and narrow-layout guide and page-reset checks passed." + (zipAsset ? " Includes v2 project open, text edit, save, fresh reload, rotated edges, PNG and ZIP." : ""));
+  console.log("Chromium desktop and narrow-layout guide, page-reset and dense TOC checks passed." + (zipAsset ? " Includes v2 project open, text edit, save, fresh reload, rotated edges, PNG and ZIP." : ""));
 } finally {
   browser.kill();
   server.closeAllConnections();

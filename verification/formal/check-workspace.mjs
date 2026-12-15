@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import "./check-page-reset.mjs";
+import "./check-table-rows.mjs";
 import { readFileSync } from "node:fs";
 import {
   downsamplePreview,
