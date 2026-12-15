@@ -1,10 +1,10 @@
 # AGENTS.md
 
-## Quy tắc bắt buộc
+## Mandatory rules
 
-### Bump version mỗi lần sửa
+### Bump the version on every change
 
-- Mỗi lần thay đổi bất kỳ file nào trong repo (mã nguồn, tài liệu, cấu hình, kiểm thử), phải bump phiên bản trong cùng commit với thay đổi đó.
-- Mặc định tăng phiên bản PATCH (ví dụ `0.13.0` -> `0.13.1`); chỉ tăng MINOR hoặc MAJOR khi thay đổi hoặc yêu cầu của người dùng tương ứng.
-- Cập nhật đồng bộ cả `package.json` (`version`) và `src/version.js` (`APP_VERSION`) theo cùng một giá trị SemVer.
-- Không commit thay đổi nào mà thiếu bump version.
+- Every change to any file in this repository (source code, documentation, configuration, or tests) must include a version bump in the same commit.
+- Increase the PATCH version by default (for example, `0.13.1` -> `0.13.2`). Increase MINOR or MAJOR only when the change or the user's request warrants it.
+- Keep `package.json` (`version`) and `src/version.js` (`APP_VERSION`) synchronized to the same SemVer value.
+- Never commit a change without a version bump.
