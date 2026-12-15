@@ -45,7 +45,7 @@ import {
 } from "./regions.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
-import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
@@ -1932,7 +1932,8 @@ function scheduleOverlayFills() {
   });
 }
 
-function makePreview(r, w, h, c, ang, s, fitScale = 1) {
+function makePreview(r, w, h, c, ang, s, layout) {
+  const fitScale = c.scale;
   const pv = document.createElement("div");
   pv.className = "preview";
   pv.style.position = "absolute";
@@ -1950,7 +1951,6 @@ function makePreview(r, w, h, c, ang, s, fitScale = 1) {
   pv.style.alignItems = r.style.valign === "top" ? "flex-start" : r.style.valign === "bottom" ? "flex-end" : "center";
   pv.style.justifyContent = r.style.align === "left" ? "flex-start" : r.style.align === "right" ? "flex-end" : "center";
   pv.style.textAlign = r.style.align;
-  const layout = fitPreview(r);
   const fs = layout.size * s;
   pv.style.font = `${r.style.italic ? "italic " : ""}${r.style.weight} ${fs}px ${r.style.family}`;
   pv.style.lineHeight = `${layout.lh * s}px`;
@@ -2042,31 +2042,48 @@ function renderResultRegions(page, scale) {
   if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
 }
 
-function translatedPreview(r, scale, page = activePage()) {
-  if (keepOriginalEnabled(page)) return null;
-  const placement = pageTranslationPlacement(r, page);
+function translatedPreview(r, scale, page, title) {
+  if (!r.text || r.style?.keep || keepOriginalEnabled(page)) return null;
+  const placement = title?.placement ?? pageTranslationPlacement(r, page);
   if (!placement) return null;
-  const { w, h } = regionSize(r);
-  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, placement.scale);
+  const { w, h } = title ?? regionSize(r);
+  const layout = title?.layout ?? computeLayout(r, globalTextStyle().size);
+  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout);
   preview.dataset.previewFor = r.id;
+  if (title) {
+    preview.dataset.tableTitle = "";
+    // Match the Canvas's 2px inset without moving the clipping frame.
+    preview.style.boxSizing = "border-box";
+    preview.style.paddingInline = `${2 * scale}px`;
+  }
   return preview;
 }
 
 function refreshSinglePanePreview(r, scale) {
-  if (state.display.compare || !r.text || r.style.keep || keepOriginalEnabled(activePage())) return;
-  // Do not rebuild the original overlay: the in-progress resize owns its box.
-  const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
-  if (current) {
-    const preview = translatedPreview(r, scale);
+  const page = activePage();
+  if (state.display.compare || !page || keepOriginalEnabled(page)) return;
+  // An in-progress resize owns its guide; update only text nodes, including
+  // former and current table titles affected by the shared size decision.
+  const titles = tableTitleLayouts(page.regions, page, globalTextStyle().size);
+  const changed = new Map([[r.id, r], ...[...titles.keys()].map(title => [title.id, title])]);
+  for (const current of els.overlay.querySelectorAll("[data-preview-for]")) {
+    const { previewFor } = current.dataset;
+    const item = changed.get(previewFor) ??
+      (current.hasAttribute("data-table-title") ? page.regions.find(region => region.id === previewFor) : undefined);
+    if (!item) continue;
+    const preview = translatedPreview(item, scale, page, titles.get(item));
     if (preview) current.replaceWith(preview);
     else current.remove();
   }
+  syncOverflowWarning(r, titles);
 }
 
 function renderOverlay() {
-  syncOverflowWarning();
   const page = activePage();
   const s = state.display.scale;
+  const showResultOnOrig = !!page && !state.display.compare && !keepOriginalEnabled(page);
+  const titles = showResultOnOrig ? tableTitleLayouts(page.regions, page, globalTextStyle().size) : undefined;
+  syncOverflowWarning(activeRegion(), titles);
   scheduleResult();
   renderResultRegions(page, s);
   if (!page || (!state.display.showBoxes && state.display.compare)) {
@@ -2076,7 +2093,6 @@ function renderOverlay() {
   const W = page.width;
   const H = page.height;
   const frag = document.createDocumentFragment();
-  const showResultOnOrig = !state.display.compare && !keepOriginalEnabled(page);
 
   const svg = regionSvg(W, H, s, showResultOnOrig);
 
@@ -2109,7 +2125,7 @@ function renderOverlay() {
   if (showResultOnOrig) {
     for (const r of page.regions) {
       if (!r.text || r.style.keep) continue;
-      const preview = translatedPreview(r, s, page);
+      const preview = translatedPreview(r, s, page, titles.get(r));
       if (preview) frag.appendChild(preview);
     }
   }
@@ -2144,14 +2160,16 @@ function renderOverlay() {
   if (showResultOnOrig) scheduleOverlayFills();
 }
 
-function fitPreview(r) {
-  return computeLayout(r, globalTextStyle().size);
-}
-
-function syncOverflowWarning(r = activeRegion()) {
+function syncOverflowWarning(r = activeRegion(), titles) {
   const notice = els.fields.querySelector("#fldOverflow");
   if (!notice) return;
-  const overflows = r?.text?.trim() && r.style.autoFit && fitPreview(r).overflow;
+  let overflows = false;
+  const page = activePage();
+  if (page && !keepOriginalEnabled(page) && r?.text?.trim() && r.style.autoFit) {
+    const preferred = globalTextStyle().size;
+    titles ??= tableTitleLayouts(page.regions, page, preferred);
+    overflows = !titles.has(r) && computeLayout(r, preferred).overflow;
+  }
   const message = overflows ? "Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ." : "";
   if (notice.textContent !== message) notice.textContent = message;
 }

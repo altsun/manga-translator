@@ -578,6 +578,112 @@ try {
       check(regionInk.some(value => value < 250), "each TOC row draws translated glyphs");
     }
   }
+  // TOC typography: visually aligned title cells with unequal detector heights.
+  // Use identical glyphs for the first two titles to measure real Canvas ink
+  // independently of either renderer's fit implementation.
+  {
+    const art = document.createElement("canvas");
+    art.width = 500; art.height = 400;
+    const white = art.getContext("2d");
+    white.fillStyle = "#fff";
+    white.fillRect(0, 0, art.width, art.height);
+    const paper = await new Promise(resolve => art.toBlob(resolve));
+    const rows = [72, 132, 192, 252];
+    function cell(box, text, source, cls = "text_free") {
+      const region = makeRegion({ cls, box, text, source });
+      region.style.family = "monospace";
+      return region;
+    }
+    const title = [];
+    const textRegions = rows.flatMap((center, i) => {
+      const h = [22, 30, 28, 30][i];
+      const mid = cell({ x: 116, y: center - h/2, w: [192, 210, 188, 210][i], h },
+        i === 2 ? "THE LONGER CHAPTER TITLE" : "H", "Title " + (i + 1));
+      if (i === 3) {
+        mid.custom = true;
+        mid.style.size = 11;
+      }
+      title.push(mid);
+      return [
+        cell({ x: 24, y: center - 13, w: 74, h: 26 }, "CH " + (i + 1), "Chapter " + (i + 1)),
+        mid,
+        cell({ x: 436, y: center - 13, w: 36, h: 26 }, String(12 + 7*i), String(12 + 7*i)),
+      ];
+    });
+    const heading = cell({ x: 116, y: 8, w: 296, h: 36 }, "CONTENTS", "CONTENTS");
+    const dialogue = cell({ x: 116, y: 322, w: 220, h: 40 }, "H", "H", "text_bubble");
+    const book = makeProject({ name: "TOC type fixture" });
+    book.display.fit = false;
+    book.display.scale = 1;
+    book.pages = [{
+      id: "toc-typography", name: "toc.png", width: 500, height: 400,
+      imageBlob: paper, cleanBlob: paper, regions: [heading, ...textRegions, dialogue],
+    }];
+    book.activeId = book.pages[0].id;
+    await persist(book);
+    frame.src = "/index.html?tocFonts=1";
+    await until(() => frame.contentWindow.location.search === "?tocFonts=1" && loaded() &&
+      get("#resultCanvas").width === art.width && get("#resultCanvas").height === art.height);
+    const tocWin = frame.contentWindow;
+    const compare = () => get("#resultCanvas").getContext("2d").getImageData(0, 0, art.width, art.height).data;
+    const pixels = compare();
+    const glyphHeight = (x, y, w, h) => {
+      let top = h, bottom = -1;
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
+        if (pixels[((y+dy)*art.width+x+dx)*4] < 128) {
+          top = Math.min(top, dy);
+          bottom = Math.max(bottom, dy);
+        }
+      }
+      return bottom < top ? 0 : bottom - top + 1;
+    };
+    get("#compareToggle").click();
+    const sizeOf = (region) => {
+      const preview = get('#overlay [data-preview-for="' + region.id + '"]');
+      check(preview, "single-pane translation has a text preview");
+      return parseFloat(tocWin.getComputedStyle(preview).fontSize);
+    };
+    const autoSizes = title.slice(0, 3).map(sizeOf);
+    check(autoSizes[0] > 7 && autoSizes.every(size => size === autoSizes[0]),
+      "one non-fallback font size for automatic TOC titles; got " + autoSizes);
+    check(sizeOf(title[3]) === 11 && sizeOf(heading) === 24 && sizeOf(dialogue) === 24,
+      "custom title, heading and dialogue keep their own font sizes");
+    const firstInk = glyphHeight(110, 54, 308, 36);
+    const secondInk = glyphHeight(110, 114, 308, 36);
+    check(firstInk > 5 && Math.abs(firstInk - secondInk) <= 1,
+      "real Canvas glyphs share height across TOC rows");
+    check(glyphHeight(110, 289, 318, 24) === 0 && glyphHeight(426, 44, 6, 258) === 0,
+      "TOC typography leaves row and number-column gutters clear");
+    get("#compareToggle").click();
+    await until(() => loaded() && get("#resultCanvas").width === art.width);
+    if (globalThis.JSZip) {
+      const blobs = new Map(), downloads = new Map();
+      const objectURL = tocWin.URL.createObjectURL.bind(tocWin.URL);
+      tocWin.URL.createObjectURL = blob => {
+        const url = objectURL(blob);
+        blobs.set(url, blob);
+        return url;
+      };
+      tocWin.HTMLAnchorElement.prototype.click = function () { downloads.set(this.download, blobs.get(this.href)); };
+      const file = suffix => [...downloads].find(([name]) => name.endsWith(suffix))?.[1];
+      get("#btnExportPng").click();
+      await until(() => file(".translated.png"));
+      get("#btnExportZip").click();
+      await until(() => file(".zip"));
+      const zip = await JSZip.loadAsync(file(".zip"));
+      const [name, extra] = Object.keys(zip.files);
+      check(!extra && name === "001_toc.png", "TOC ZIP includes exactly its translated page");
+      for (const blob of [file(".translated.png"), await zip.file(name).async("blob")]) {
+        const image = await createImageBitmap(blob);
+        check(image.width === art.width && image.height === art.height, "TOC export preserves image dimensions");
+        white.clearRect(0, 0, art.width, art.height);
+        white.drawImage(image, 0, 0);
+        image.close();
+        const got = white.getImageData(0, 0, art.width, art.height).data;
+        check(got.every((value, i) => value === pixels[i]), "TOC PNG and ZIP are pixel-identical to compare");
+      }
+    }
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);

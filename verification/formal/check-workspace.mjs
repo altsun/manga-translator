@@ -4,6 +4,7 @@
  * Specifications and implementation mapping are documented in SPEC.md next to this file.
  */
 import assert from "node:assert/strict";
+import { verifyTableTypography } from "./check-table-typography.mjs";
 import "./check-page-reset.mjs";
 import "./check-table-rows.mjs";
 import { readFileSync } from "node:fs";
@@ -994,7 +995,7 @@ function verifyPageKeepPolicy() {
   assert.match(main, /return processAutomaticPage\(page,/);
   assert.match(automation, /if \(keepOriginalEnabled\(page\)\) return \{ status: "kept" \};/);
   assert.match(main, /pageMatchesFilter\(page, filter\)/);
-  assert.match(main, /const showResultOnOrig = !state\.display\.compare && !keepOriginalEnabled\(page\)/);
+  assert.match(main, /const showResultOnOrig = !!page && !state\.display\.compare && !keepOriginalEnabled\(page\)/);
   assert.match(main, /page\.keepOriginal = !keepOriginalEnabled\(page\)/);
   assert.match(main, /pageRenderPolicy\(page\)\.keepOriginal \? "original" : "translated"/);
   assert.match(project, /normalizeKeepOriginal\(page\.keepOriginal\)/);
@@ -1459,6 +1460,7 @@ const results = {
   focusInkPolicy: verifyFocusInkPolicy(),
   pageKeepPolicy: verifyPageKeepPolicy(),
   detectionRowsPolicy: await verifyDetectionRowsPolicy(),
+  tableTypography: await verifyTableTypography(),
   geminiCompletionPolicy: await verifyGeminiCompletionPolicy(),
 };
 console.log(JSON.stringify({

@@ -9,7 +9,7 @@ import { regionCenter, translationCenter, translationRegion, pageTranslationRegi
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function fitPreview("));
+const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function syncOverflowWarning("));
 assert.ok(block.includes("function renderOverlay("));
 class Node {
   constructor() { this.style = {}; this.attrs = {}; this.dataset = {}; this.children = []; }
@@ -37,7 +37,7 @@ function run(code, model) {
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
     "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches",
-    "keepOriginalEnabled", code + "\nrenderOverlay();");
+    "keepOriginalEnabled", "globalTextStyle", "tableTitleLayouts", "activeRegion", "computeLayout", code + "\nrenderOverlay();");
   const { compare, boxes, labels, scale, shape, keep, rot, present, cls } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
   const before = JSON.stringify(r);
@@ -45,7 +45,8 @@ function run(code, model) {
     () => present ? { width: 200, height: 300, regions: [r] } : null,
     "svg", () => "", "r", labels, noop, noop, noop, preview,
     shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion,
-    pageTranslationPlacement, p => !!p, keepOriginalEnabled);
+    pageTranslationPlacement, p => !!p, keepOriginalEnabled, () => ({size: 24}),
+    () => new Map(), () => r, () => ({size: 24}));
   assert.equal(JSON.stringify(r), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
@@ -283,18 +284,26 @@ let refreshStates = 0;
 function checkRefresh(code, compare, hasText, keep, hasNode) {
   const region = {...base, text: hasText ? base.text : "", style: {keep}};
   const expected = !compare && hasText && !keep && hasNode;
-  let replaced = false;
+  let replaced = false, removed = false;
   const replacement = {};
-  const current = {replaceWith(node) {assert.equal(node, replacement); replaced = true;}};
-  const get = new Function("state", "els", "CSS", "translatedPreview", "activePage", "keepOriginalEnabled",
+  const current = {
+    dataset: {previewFor: "r"},
+    replaceWith(node) {assert.equal(node, replacement); replaced = true;},
+    remove() {removed = true;},
+  };
+  const get = new Function("state", "els", "translatedPreview", "activePage", "keepOriginalEnabled",
+    "tableTitleLayouts", "globalTextStyle", "syncOverflowWarning",
     code + "\nreturn refreshSinglePanePreview;");
-  get({display:{compare}}, {overlay:{querySelector(selector) {
-    assert.equal(selector, '[data-preview-for="r"]');
-    return hasNode ? current : null;
-  }}}, {escape:s => s}, (r,s) => {
-    assert.equal(r,region); assert.equal(s,2); return replacement;
-  }, () => ({ keepOriginal: false }), keepOriginalEnabled)(region, 2);
+  get({display:{compare}}, {overlay:{querySelectorAll(selector) {
+    assert.equal(selector, "[data-preview-for]");
+    return hasNode ? [current] : [];
+  }}}, (r,s) => {
+    assert.equal(r,region); assert.equal(s,2);
+    return r.text && !r.style.keep ? replacement : null;
+  }, () => ({ keepOriginal: false, regions: [region] }), keepOriginalEnabled,
+  () => new Map(), () => ({size: 24}), noop)(region, 2);
   assert.equal(replaced, expected);
+  assert.equal(removed, !compare && hasNode && (!hasText || keep));
 }
 for (const compare of [true,false])
 for (const hasText of [true,false])

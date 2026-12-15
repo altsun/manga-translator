@@ -12,6 +12,7 @@ import {
 } from "./regions.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
+import { planTableTitleLayouts } from "./table-title-layout.js";
 
 let measureCtx = null;
 function getMeasureCtx() {
@@ -33,6 +34,10 @@ export function computeLayout(region, preferredSize) {
   const textTransform = regionTextTransform(region);
   const style = { ...s, textTransform, ...(size === s.size ? {} : { size }) };
   return fitText(ctx, text, w, h, style);
+}
+
+export function tableTitleLayouts(regions, page, preferredSize) {
+  return planTableTitleLayouts(getMeasureCtx, regions, page, preferredSize);
 }
 
 function regionFills(regions, width, height, readPixels) {
@@ -105,11 +110,11 @@ export function paintOverlayFills(layer, image, regions) {
   layer.replaceChildren(...shapes);
 }
 
-function drawRegionText(ctx, region, layout, c) {
+function drawRegionText(ctx, region, layout, c, frame = regionSize(region)) {
   if (!c || !region.text || region.style.keep) return;
   const { size, lines, lh } = layout;
   const style = region.style;
-  const { w, h } = regionSize(region);
+  const { w, h } = frame;
   const ang = (regionAngleDeg(region) * Math.PI) / 180;
 
   ctx.save();
@@ -206,9 +211,13 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
   }
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
-  const layouts = regions.map((r) => ({ r, layout: computeLayout(r, preferredSize) }));
-  for (const { r, layout } of layouts) {
-    drawRegionText(ctx, r, layout, pageTranslationPlacement(r, { width: W, height: H }));
+  const page = { width: W, height: H };
+  const titles = tableTitleLayouts(regions, page, preferredSize);
+  for (const r of regions) {
+    if (!r.text || r.style.keep) continue;
+    const title = titles.get(r);
+    drawRegionText(ctx, r, title?.layout ?? computeLayout(r, preferredSize),
+      title?.placement ?? pageTranslationPlacement(r, page), title);
   }
   assertPageCanvasAlive(ctx, W, H);
   return canvas;

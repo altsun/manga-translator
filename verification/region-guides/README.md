@@ -132,3 +132,13 @@ produce exactly one owner per authored column sample, preserve all rows, paint
 mock translations in each row, and leave row gutters unchanged. It exercises
 Canvas 2D and the production detection postprocessor/renderer, not the detector
 model, OCR, Gemini, LaMa, or native Safari.
+
+### Consistent TOC body title size
+
+The browser smoke additionally opens an editable TOC with short and long
+titles, a manually styled title, and unrelated text. Independent per-box
+sizing on the old version draws the default TOC titles at different sizes.
+The production path must give the default titles one measured size, preserve
+manual and non-TOC styles, leave the row gutters clear, and produce matching
+comparison, PNG and ZIP pixels. All inputs are synthetic; there is no OCR,
+external font download, translation service, or native Safari in this check.

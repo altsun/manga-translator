@@ -107,7 +107,7 @@ console.log(`${states} layout cases, 8 terminal states, 1 historical spinner mut
 
 const warningCode = source.slice(source.indexOf("function syncOverflowWarning("),
   source.indexOf("/* ---------------- Overlay interaction"));
-function warningFixture(body) {
+function warningFixture(body, projected = false, kept = false) {
   const r = { text: "Hi", style: { autoFit: true }, width: 3, glyphWidth: 1 };
   const field = { value: "Hi", selectionStart: 1, selectionEnd: 1 };
   let message = "";
@@ -120,8 +120,12 @@ function warningFixture(body) {
     querySelector(selector) { return selector === "#fldOverflow" ? notice : field; },
     set innerHTML(_) { throw new Error("Warning must not replace the focused input"); },
   };
-  const sync = new Function("activeRegion", "els", "fitPreview", body + "\nreturn syncOverflowWarning;")(
-    () => r, { fields: pane }, (item) => ({ overflow: item.text.length * item.glyphWidth > item.width }),
+  const page = { regions: [r], keepOriginal: kept };
+  const sync = new Function("activeRegion", "els", "activePage", "keepOriginalEnabled",
+    "globalTextStyle", "tableTitleLayouts", "computeLayout", body + "\nreturn syncOverflowWarning;")(
+    () => r, { fields: pane }, () => page, keepOriginalEnabled, () => ({ size: 24 }),
+    () => projected ? new Map([[r, { layout: { overflow: false } }]]) : new Map(),
+    (item) => ({ overflow: item.text.length * item.glyphWidth > item.width }),
   );
   return { r, sync, field, pane, notice, writes: () => writes };
 }
@@ -144,6 +148,13 @@ for (const text of ["", "Hi", "Too long"]) for (const width of [1, 3, 20])
       warningStates++;
     }
   }
+for (const projected of [true, false]) for (const kept of [true, false]) {
+  const fixture = warningFixture(warningCode, projected, kept);
+  fixture.r.text = "Long title";
+  fixture.sync();
+  assert.equal(Boolean(fixture.notice.textContent), !projected && !kept,
+    "the warning follows the effective projected title frame");
+}
 const stale = warningFixture(warningCode.replace('if (notice.textContent !== message)', 'if (message)'));
 stale.r.text = "Too long";
 stale.sync();
@@ -152,8 +163,8 @@ stale.r.text = "";
 stale.sync();
 assert.ok(stale.notice.textContent, "Negative control demonstrates the stale notice");
 
-const overlay = source.slice(source.indexOf("function renderOverlay("), source.indexOf("function fitPreview("));
-assert.match(overlay, /^function renderOverlay\(\) \{\s*syncOverflowWarning\(\);/);
+const overlay = source.slice(source.indexOf("function renderOverlay("), source.indexOf("function syncOverflowWarning("));
+assert.match(overlay, /syncOverflowWarning\(activeRegion\(\), titles\);/);
 for (const [start, end] of [['on("#fldText"', 'on("#fldSource"'], ['const refresh = debounce', '/* ----------------']]) {
   const startIndex = source.indexOf(start);
   assert.ok(startIndex >= 0);
