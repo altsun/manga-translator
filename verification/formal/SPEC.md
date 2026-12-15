@@ -113,3 +113,36 @@ overwriting applied work.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 
+
+## Single-page reset (L4: destructive editing)
+
+Run `npm run verify:formal` (or `node verification/formal/check-page-reset.mjs`)
+and `node --test test/page-reset.test.js` from the project root.
+
+- **Specification.** Reset is admitted only on confirmation, for the selected
+  loaded, edited page with no open/import, automation, busy or gesture guard.
+  It restores the initial four edit fields, keeps the same original image and
+  provenance, and leaves the other pages and project settings alone. The new
+  empty page renders from the original and is ineligible for another reset.
+- **Bound and oracle.** The finite checker exhausts two distinguishable reader
+  slots × 16 edit subsets per slot × 32 combinations of pending, missing
+  source, stale selection, blocked and confirmation bits. The bounds use one
+  representative per present field. It executes the production eligibility and
+  reset functions. The expected value is a separately constructed pristine
+  reader slot, before overlays; it shares the page schema, not the reset
+  implementation. The selected index, aggregate blocked bit and confirmation
+  are modeled inputs, not a proof of event wiring.
+- **Witnesses.** PASS: 16,384 states, 480 resets and 480 eligible cancellations;
+  8/8 mutants rejected (always allow/deny, wrong image, four retained edits,
+  mutated preimage). The two-slot frame condition assumes ordinary, unaliased
+  page records; the actual handler's slot selection is tested separately.
+- **Recovery.** PASS: four handler tests using synthetic storage/UI ports,
+  including a mixed pending reader/manual project, actual metadata and asset
+  serialization, Undo/Redo and stroke isolation, cancellation and stale
+  selection, 200 reset/undo iterations, quota and revision-conflict injection.
+  Save failure leaves the session editable and recoverable through Undo; it
+  does not override a newer revision. History is in-memory only, bounded to
+  60 snapshots, and cleared on chapter or project switch.
+- **Limits.** No proof of DOM layout, arbitrary browser schedules, storage
+  durability, pixel decoding or cloud services. Run `npm run smoke:browser`
+  separately for browser behavior. No AI or network service is needed for reset.

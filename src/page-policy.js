@@ -8,6 +8,19 @@ export function keepOriginalEnabled(page) {
   return normalizeKeepOriginal(page?.keepOriginal);
 }
 
+// Reset only a selected, loaded original. Never fall back to another page
+// if the selected reader slot is missing or the project just changed.
+export function canResetPage(page, activeId, blocked) {
+  return !blocked && !!page && page.id === activeId && !page.pending && page.imageBlob?.size > 0 &&
+    !!(page.regions?.length || page.cleanBlob || page.brushMask?.strokes?.length || keepOriginalEnabled(page));
+}
+
+// Replace the page, not the source image. Existing preview/export jobs and
+// automatic retry state are tied to the old page object.
+export function originalPage(page) {
+  return { ...page, regions: [], cleanBlob: null, brushMask: null, keepOriginal: false };
+}
+
 export function pageAutomationEligible(page) {
   return !!page && !page.pending && !keepOriginalEnabled(page);
 }

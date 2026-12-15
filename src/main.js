@@ -50,6 +50,8 @@ import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
+  canResetPage,
+  originalPage,
   keepOriginalEnabled,
   pageMatchesFilter,
   pageRenderPolicy,
@@ -112,6 +114,7 @@ const els = {
   btnDeleteChapter: $("btnDeleteChapter"),
   chapterStatus: $("chapterStatus"),
   btnKeepPage: $("btnKeepPage"),
+  btnResetPage: $("btnResetPage"),
   btnKeepPageLabel: $("btnKeepPageLabel"),
   transferModal: $("transferModal"),
   transferTitle: $("transferTitle"),
@@ -812,14 +815,7 @@ function cloneModel(s) {
     styles: structuredClone(s.styles || []),
     palette: structuredClone(s.palette || []),
     pages: s.pages.map((p) => ({
-      id: p.id,
-      name: p.name,
-      width: p.width,
-      height: p.height,
-      mime: p.mime,
-      imageBlob: p.imageBlob,
-      cleanBlob: p.cleanBlob || null,
-      sourceUrl: p.sourceUrl || null,
+      ...p, // Includes pending reader slots, stable source IDs and indices.
       brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
       keepOriginal: keepOriginalEnabled(p),
       thumb: null,
@@ -836,8 +832,11 @@ function resetHistory() {
 function commitHistory() {
   if (projectOpen.defer("history")) return;
   if (hIndex < 0) return resetHistory();
+  recordSnapshot(cloneModel(state));
+}
+function recordSnapshot(snapshot) {
   history = history.slice(0, hIndex + 1);
-  history.push(cloneModel(state));
+  history.push(snapshot);
   if (history.length > HISTORY_LIMIT) history.shift();
   hIndex = history.length - 1;
   updateUndoUI();
@@ -855,6 +854,7 @@ function renderAll() {
   if (state.display.compare) renderResult();
 }
 function applySnapshot(snap) {
+  updateUndoUI();
   const previousActive = activePage();
   const nextPages = new Map(snap.pages.map((p) => [p.id, p]));
   for (const p of state.pages) {
@@ -870,9 +870,13 @@ function applySnapshot(snap) {
   state.tm = structuredClone(snap.tm || []);
   state.styles = structuredClone(snap.styles || []);
   state.palette = structuredClone(snap.palette || []);
-  state.pages = snap.pages.map((p) => ({ ...p, thumb: oldThumbs.get(p.id) || null, regions: structuredClone(p.regions) }));
+  state.pages = snap.pages.map((p) => ({
+    ...p, thumb: oldThumbs.get(p.id) || null,
+    regions: structuredClone(p.regions),
+    brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
+  }));
   els.projectName.value = state.name || "";
-  if (!state.pages.some((p) => p.id === selectedId)) selectedId = null;
+  if (!activeRegion()) selectedId = null;
   initTransUI();
   initGeminiLimitsUI();
   if (!imageDisplay.rebind(previousActive, activePage(), els.pageImg)) {
@@ -1545,11 +1549,16 @@ function updatePageBadge(pageId) {
   }
 }
 
+function pageActionsBlocked() {
+  return busy || projectOpen.active || queueRunning || autoRunning;
+}
+
 function syncPageKeepUI() {
   const page = activePage();
   const kept = keepOriginalEnabled(page);
+  els.btnResetPage.disabled = !canResetPage(page, state.activeId, pageActionsBlocked());
   if (els.btnKeepPage) {
-    els.btnKeepPage.disabled = !page || busy || projectOpen.active || queueRunning || autoRunning;
+    els.btnKeepPage.disabled = !page || pageActionsBlocked();
     els.btnKeepPage.setAttribute("aria-pressed", String(kept));
     els.btnKeepPage.classList.toggle("active", kept);
     els.btnKeepPage.title = kept
@@ -1557,6 +1566,57 @@ function syncPageKeepUI() {
       : "Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc";
   }
   if (els.btnKeepPageLabel) els.btnKeepPageLabel.textContent = kept ? "Đang giữ gốc" : "Giữ nguyên trang";
+}
+
+function leavePageEditModes() {
+  if (brushMode) setBrushMode(false);
+  if (drawMode) {
+    drawMode = false;
+    $("btnAddRegion").classList.remove("primary");
+    ghostEl?.remove();
+    ghostEl = null;
+  }
+}
+
+function resetActivePage() {
+  const project = state;
+  const page = activePage();
+  const ready = () => state === project && activePage() === page &&
+    canResetPage(page, state.activeId, pageActionsBlocked()) && !drag && !drawStart && !currentStroke;
+  if (!ready()) return;
+  const index = state.pages.indexOf(page);
+  const n = index + 1;
+  if (!confirm(`Đặt lại trang ${n} “${page.name}” về ảnh gốc?\n\n` +
+      "Xoá toàn bộ vùng chữ, OCR, bản dịch, nền đã xử lý và nét cọ; tắt Giữ nguyên trang. " +
+      "Không ảnh hưởng đến các trang khác, bảng thuật ngữ hay bộ nhớ dịch.")) return;
+  if (!ready() || state.pages[index] !== page) return;
+
+  // Capture even the last keystroke. A delayed duplicate checkpoint would
+  // swallow the first Undo or clear Redo after an immediate Undo.
+  settlePendingTm(project);
+  const before = cloneModel(project);
+  const after = { ...before, pages: [...before.pages] };
+  after.pages[index] = originalPage(before.pages[index]);
+  refresh.cancel();
+  persistSoon.cancel();
+  commitSoon.cancel();
+  recordSnapshot(before);
+  const restored = originalPage(page);
+  state.pages[index] = restored;
+  recordSnapshot(after);
+  projectDirty = true;
+  selectedId = null;
+  dropCleanImage(page.id);
+  clearResultRaster();
+  leavePageEditModes();
+  if (!imageDisplay.rebind(page, restored, els.pageImg)) void renderActive();
+  renderAll();
+  setStatus(`Đã đặt lại trang ${n}. Chọn Hoàn tác để khôi phục chỉnh sửa.`, false, true);
+  persistProject(project).catch((err) => {
+    if (state !== project || !project.pages.includes(restored)) return;
+    setStatus(err?.name === "ProjectRevisionConflict" ? err.message
+      : "Chưa lưu được thay đổi. Hãy xuất project trước khi đóng hoặc chọn Hoàn tác.");
+  });
 }
 
 function togglePageKeep() {
@@ -1567,15 +1627,7 @@ function togglePageKeep() {
     return;
   }
   page.keepOriginal = !keepOriginalEnabled(page);
-  if (page.keepOriginal) {
-    if (brushMode) setBrushMode(false);
-    if (drawMode) {
-      drawMode = false;
-      $("btnAddRegion").classList.remove("primary");
-      ghostEl?.remove();
-      ghostEl = null;
-    }
-  }
+  if (page.keepOriginal) leavePageEditModes();
   schedulePersist();
   renderPages();
   renderOverlay();
@@ -2202,6 +2254,7 @@ function extendStroke(e) {
 function endStroke() {
   if (!currentStroke) return;
   currentStroke = null;
+  syncPageKeepUI();
   schedulePersist();
 }
 async function applyBrush() {
@@ -2706,6 +2759,7 @@ function deleteRegion(id) {
 }
 
 function renderRegionsList() {
+  syncPageKeepUI();
   const page = activePage();
   els.regionList.innerHTML = "";
   if (!page || !page.regions.length) {
@@ -5037,6 +5091,7 @@ function wire() {
   els.brushClear.addEventListener("click", () => {
     const page = activePage();
     if (page) page.brushMask = null;
+    syncPageKeepUI();
     renderBrush();
     schedulePersist();
   });
@@ -5045,6 +5100,7 @@ function wire() {
     const strokes = page && page.brushMask && page.brushMask.strokes;
     if (strokes && strokes.length) {
       strokes.pop();
+      syncPageKeepUI();
       renderBrush();
       schedulePersist();
     }
@@ -5070,6 +5126,7 @@ function wire() {
   els.btnRenameChapter.addEventListener("click", renameChapterInteractive);
   els.btnDeleteChapter.addEventListener("click", deleteChapterInteractive);
   els.btnKeepPage?.addEventListener("click", togglePageKeep);
+  els.btnResetPage.addEventListener("click", resetActivePage);
   els.transferClose.addEventListener("click", closeTransferModal);
   els.transferCancel.addEventListener("click", closeTransferModal);
   els.transferModal.addEventListener("click", (e) => { if (e.target === els.transferModal) closeTransferModal(); });

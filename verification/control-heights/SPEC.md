@@ -28,9 +28,9 @@ The bounding state space is:
 - **Themes:** light and dark.
 - **Interaction flags:** all 16 combinations of hover, focus-visible, active,
   and disabled.
-- **Controls:** all 17 production controls parsed from `index.html`
+- **Controls:** all 18 production controls parsed from `index.html`
   (9 toolbar buttons, 2 toolbar selects, 1 toolbar text input, 1 chapter-bar
-  select, and 4 chapter-bar buttons).
+  select, and 5 chapter-bar buttons).
 
 ## Model and implementation mapping
 
@@ -42,14 +42,14 @@ to the winning declarations. It does not hard-code each control's height.
 
 | Model component | Production input checked | Required property |
 | --- | --- | --- |
-| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 17 target controls are present and modeled. |
+| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 18 target controls are present and modeled. |
 | Finite cascade | `src/style.css`, including `@media` and `:hover` / `:focus-visible` / `:active` / `:disabled` | Winning `height`, `box-sizing`, padding, borders, button flex alignment, and SVG dimensions match the specification in every bounded state. |
 | Custom-property resolver | `:root`, `[data-theme="dark"]`, and `var(...)` references | `--control-h` resolves to a concrete 32px length in both themes. |
 | Box-model checker | Computed declarations | Every visible target control has outer height 32px and a non-negative content height; buttons and icons meet the alignment and fit properties. |
 
 The model is an exhaustive breadth-first/enumerative check over the finite
 state product: **18 viewports × 2 themes × 16 interaction masks = 576 states**,
-with **8,928 visible control checks** and **5,568 icon checks** on the current
+with **9,504 visible control checks** and **6,144 icon checks** on the current
 production files. The checker also runs three negative controls (mutating the
 shared height, removing the chapter-bar icon rule, and changing the global box
 sizing) and requires each mutant to fail.
@@ -62,7 +62,7 @@ npm run verify:controls
 ```
 
 Expected result: JSON with `"verdict": "PASS"`, `states: 576`,
-`controlStates: 8352`, `iconStates: 4992`, and `rejectedMutants: 3`.
+`controlStates: 9504`, `iconStates: 6144`, and `rejectedMutants: 3`.
 
 The engine-level bounded regression is optional because it needs a local
 Chromium binary:

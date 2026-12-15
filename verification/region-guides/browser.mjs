@@ -11,14 +11,16 @@ const zipAsset = process.env.MT_JSZIP_PATH ? await readFile(process.env.MT_JSZIP
 if (process.argv.includes("--smoke") && !zipAsset) throw new Error("Set MT_JSZIP_PATH to an offline JSZip browser bundle for PNG/ZIP smoke checks.");
 const zipScript = zipAsset ? '<script src="/fixture-jszip.js"></script>' : "";
 const fixture = `<body><output id="verdict">WAIT</output>${zipScript}<script type="module">
-import { makeProject, migrateLegacyProject } from "/src/workspace-model.js";
+import {
+  makeProject, migrateLegacyProject, createReaderProject, createOrAppendReaderChapter, fillReaderPage, switchChapter,
+} from "/src/workspace-model.js";
 import { restoreWorkspace as restore, persistProject as persist, exportWorkspaceProject } from "/src/workspace.js";
 import { exportProject, importProject } from "/src/project.js";
 import { makeRegion } from "/src/regions.js";
 const check = (ok, description) => { if (!ok) throw new Error(description); };
 const until = async (f) => {
   for (let i = 0; i < 100; i++) {
-    if (f()) return;
+    if (await f()) return;
     await new Promise(r => setTimeout(r, 35));
   }
   throw new Error("Timed out waiting for editor: " + String(f).slice(0, 160));
@@ -47,14 +49,14 @@ try {
   frame.height = 720;
   frame.src = "/index.html";
   document.body.append(frame);
-  const get = (q) => frame.contentDocument.querySelector(q);
+  const get = (q) => frame.contentDocument?.querySelector(q);
   const loaded = () => get("#resultRegions .box") && get("#resultCanvas")?.width > 0;
   const reload = async () => {
     const prior = frame.contentDocument;
     frame.contentWindow.location.reload();
     await until(() => frame.contentDocument !== prior && loaded());
   };
-  const status = () => get("#status").title;
+  const status = () => get("#status")?.title ?? "";
   const save = async () => {
     get("#btnSave").click();
     await until(() => status() === "Đã lưu vào trình duyệt.");
@@ -426,6 +428,109 @@ try {
       check(replacement && replacement.id !== seed.id && replacement.pages.length === 0, "replacement state remains saved");
     }
   }
+  // Reset is distinct from hiding the translation or restoring only the background.
+  // Deliberately give both pages the same region IDs but distinct translations.
+  {
+    ctx.fillStyle = "#1c6fab";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const cleaned = await new Promise(resolve => canvas.toBlob(resolve));
+    const resetProject = createReaderProject({
+      readerUrl: "https://synthetic.invalid", mangaSlug: "reset-" + frame.width, language: "en", name: "Page reset fixture",
+    });
+    const chapter = createOrAppendReaderChapter(resetProject, {
+      chapter: { id: "test-chapter", number: 1 },
+      readerPages: ["target", "neighbor", "missing"].map(id => ({ id, width: 320, height: 400, mime: "image/png" })),
+    });
+    const edited = {
+      ...state.pages[0], cleanBlob: cleaned,
+      brushMask: { strokes: [{ size: 10, pts: [[24, 24], [32, 44]] }] },
+      sourceUrl: "https://synthetic.invalid/page1.png",
+    };
+    fillReaderPage(chapter, 0, edited);
+    fillReaderPage(chapter, 1, {
+      ...edited, name: "neighbor.png",
+      sourceUrl: "https://synthetic.invalid/page2.png",
+      regions: [{ ...a, text: "Neighbor translation" }],
+    });
+    switchChapter(resetProject, chapter.id);
+    const [editedPage, neighbor, pending] = chapter.pages;
+    await persist(resetProject);
+    frame.src = "/index.html?pageReset=1";
+    await until(() => frame.contentWindow.location.search === "?pageReset=1" && loaded());
+    const reset = () => get("#btnResetPage");
+    const resetEnabled = () => reset() && !reset().disabled;
+    check(resetEnabled(), "edited page can be reset");
+    const px = () => {
+      const raster = get("#resultCanvas");
+      return raster?.width ? [...raster.getContext("2d").getImageData(0,0,1,1).data].join(",") : null;
+    };
+    const cleanPixel = "28,111,171,255", originalPixel = "255,255,255,255";
+    check(px() === cleanPixel, "edited page displays the cleaned raster");
+    const bytes = async blob => blob ? [...new Uint8Array(await blob.arrayBuffer())] : null;
+    const pageSnapshot = async page => {
+      // Thumbnails are regenerated; include all stored page metadata and both actual image payloads.
+      const { imageBlob, cleanBlob, thumb, ...meta } = page;
+      const sorted = Object.fromEntries(Object.keys(meta).sort().map(key => [key, meta[key]]));
+      return JSON.stringify({ meta: sorted, image: await bytes(imageBlob), clean: await bytes(cleanBlob) });
+    };
+    const originalEdits = await pageSnapshot(editedPage), untouched = await pageSnapshot(neighbor);
+    const missing = await pageSnapshot(pending);
+    const expectedReset = await pageSnapshot({ ...editedPage, regions: [], cleanBlob: null, brushMask: null });
+    const persistedPages = async () => {
+      const restored = await restore();
+      check(restored.id === resetProject.id && restored.activeId === editedPage.id &&
+        restored.activeChapterId === chapter.id && restored.pages.length === 3,
+        "reset preserves project, chapter, active page and page count");
+      check(await pageSnapshot(restored.pages[2]) === missing, "pending reader page and resume metadata are unchanged");
+      return restored.pages;
+    };
+    let confirms = 0, accept = false;
+    frame.contentWindow.confirm = () => { confirms++; return accept; };
+    reset().click();
+    check(confirms === 1 && resetEnabled() && right() && px() === cleanPixel, "cancel leaves the edited preview visible");
+    await save();
+    {
+      const [first, second] = await persistedPages();
+      check(await pageSnapshot(first) === originalEdits && await pageSnapshot(second) === untouched,
+        "cancel preserves both stored pages");
+    }
+
+    accept = true;
+    reset().click();
+    await until(() => px() === originalPixel && !get("#overlay .box, #resultRegions .box") && reset()?.disabled);
+    check(confirms === 2, "reset requires explicit confirmation");
+    await until(async () => (await persistedPages())[0].regions.length === 0);
+    {
+      const [first, second] = await persistedPages();
+      check(await pageSnapshot(first) === expectedReset, "reset clears OCR, translation, brush and clean raster only");
+      check(await pageSnapshot(second) === untouched, "reset does not modify the neighboring page");
+    }
+
+    // Undo must restore both edited material and the exact cleaned raster.
+    await until(() => !get("#btnUndo").disabled);
+    get("#btnUndo").click();
+    await until(() => px() === cleanPixel && resetEnabled() && right());
+    await until(async () => (await persistedPages())[0].regions.length > 0);
+    {
+      const [first, second] = await persistedPages();
+      check(await pageSnapshot(first) === originalEdits && await pageSnapshot(second) === untouched,
+        "undo restores edits without touching the neighbor");
+    }
+    check(!get("#btnRedo").disabled, "redo available after undo");
+    get("#btnRedo").click();
+    await until(() => px() === originalPixel && !right());
+    await until(async () => (await persistedPages())[0].regions.length === 0);
+
+    const previous = frame.contentDocument;
+    frame.contentWindow.location.reload();
+    await until(() => frame.contentDocument !== previous &&
+      status().startsWith("Đã khôi phục 2 trang") && px() === originalPixel);
+    check(!get("#overlay .box, #resultRegions .box") && reset()?.disabled,
+      "fresh reload still shows the unedited original");
+    const [first, second] = await persistedPages();
+    check(await pageSnapshot(first) === expectedReset && await pageSnapshot(second) === untouched,
+      "reader page reset and untouched neighbor survive reload");
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);
@@ -509,7 +614,7 @@ try {
     }
     assert.equal(verdict, "PASS", `${width}px fixture`);
   }
-  console.log("Chromium desktop and narrow-layout guide checks passed." + (zipAsset ? " Includes v2 project open, text edit, save, fresh reload, rotated edges, PNG and ZIP." : ""));
+  console.log("Chromium desktop and narrow-layout guide and page-reset checks passed." + (zipAsset ? " Includes v2 project open, text edit, save, fresh reload, rotated edges, PNG and ZIP." : ""));
 } finally {
   browser.kill();
   server.closeAllConnections();

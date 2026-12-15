@@ -4,6 +4,7 @@
  * Specifications and implementation mapping are documented in SPEC.md next to this file.
  */
 import assert from "node:assert/strict";
+import "./check-page-reset.mjs";
 import { readFileSync } from "node:fs";
 import {
   downsamplePreview,
