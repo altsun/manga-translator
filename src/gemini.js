@@ -20,8 +20,9 @@ export async function geminiTranslatePage({ apiKey, model, imageDataUrl, count, 
     .join("\n");
   const prompt = [
     "You are a professional manga/comic translator.",
-    `The image is a comic page. Red numbered boxes mark the text regions (numbers 1..${count}).`,
+    `The image is a comic page. Red numbered boxes mark exactly ${count} text regions (numbers 1..${count}).`,
     `For EACH number, read the ORIGINAL text inside that box, then translate it into natural, colloquial ${targetLang}.`,
+    `Return exactly ${count} entries with string keys "1" through "${count}". Each box has its own entry: never merge nearby boxes, skip an entry, or leave a translation blank.`,
     srcLang && srcLang !== "auto" ? `The source language is ${srcLang}.` : "",
     context ? `Context/series: ${context}` : "",
     gloss ? `Glossary — use these EXACT translations when the term appears:\n${gloss}` : "",

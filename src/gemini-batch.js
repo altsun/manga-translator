@@ -1,0 +1,104 @@
+export const GEMINI_BATCH_SIZE = 24;
+export const GEMINI_MAX_PASSES = 4;
+
+function eligibleTarget(target) {
+  return !!target && !target.style?.keep && !(String(target.text ?? "").trim());
+}
+
+export function parseGeminiEntry(entry) {
+  if (typeof entry === "string") {
+    const text = entry.trim();
+    return text ? { source: "", text } : null;
+  }
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const text = typeof entry.vi === "string" ? entry.vi.trim() : "";
+  if (!text) return null;
+  const source = typeof entry.src === "string" ? entry.src.trim() : "";
+  return { source, text };
+}
+
+export function geminiTargets(regions) {
+  const seen = new Set();
+  return (Array.isArray(regions) ? regions : []).filter((region) => {
+    if (!eligibleTarget(region) || !region.id || seen.has(region.id)) return false;
+    seen.add(region.id);
+    return true;
+  });
+}
+
+export function geminiBatches(targets, batchSize = GEMINI_BATCH_SIZE) {
+  if (!Array.isArray(targets)) return [];
+  const size = Number.isInteger(batchSize) && batchSize > 0 ? batchSize : GEMINI_BATCH_SIZE;
+  const batches = [];
+  for (let start = 0; start < targets.length; start += size) {
+    batches.push(targets.slice(start, start + size));
+  }
+  return batches;
+}
+
+// Gemini JSON keys are local to the current request (1..batch.length). A
+// malformed, blank or shifted entry never aliases another region.
+export function mergeGeminiResults(targets, map) {
+  const updates = [];
+  const missing = [];
+  if (!Array.isArray(targets)) return { updates, missing };
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    if (!eligibleTarget(target)) continue;
+    const raw = map?.[String(i + 1)] ?? map?.[i + 1];
+    const parsed = parseGeminiEntry(raw);
+    if (parsed) {
+      updates.push({ target, index: i, source: parsed.source, text: parsed.text });
+    } else {
+      missing.push(target);
+    }
+  }
+  return { updates, missing };
+}
+
+// Translate missing regions in bounded chunks. Successful entries are applied
+// immediately; later passes contain only the regions still missing.
+export async function translateGeminiTargets({
+  targets,
+  runBatch,
+  applyUpdates,
+  onUsage,
+  onPass,
+  batchSize = GEMINI_BATCH_SIZE,
+  maxPasses = GEMINI_MAX_PASSES,
+}) {
+  if (typeof runBatch !== "function" || typeof applyUpdates !== "function") {
+    throw new TypeError("runBatch và applyUpdates phải là hàm.");
+  }
+  if (!Number.isInteger(batchSize) || batchSize <= 0 ||
+      !Number.isInteger(maxPasses) || maxPasses <= 0) {
+    throw new RangeError("batchSize và maxPasses phải là số nguyên dương.");
+  }
+  let pending = geminiTargets(targets);
+  let translated = 0;
+  let passes = 0;
+  let calls = 0;
+  while (pending.length && passes < maxPasses) {
+    passes++;
+    const batches = geminiBatches(pending, batchSize);
+    const nextPending = [];
+    let passApplied = 0;
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+      const batch = batches[batchIndex];
+      const result = await runBatch(batch, { pass: passes, batchIndex, batchCount: batches.length });
+      calls++;
+      onUsage?.(result?.usage || null);
+      const merged = mergeGeminiResults(batch, result?.map);
+      if (merged.updates.length) {
+        applyUpdates(merged.updates);
+        translated += merged.updates.length;
+        passApplied += merged.updates.length;
+      }
+      nextPending.push(...merged.missing);
+    }
+    pending = nextPending;
+    onPass?.({ pass: passes, translated, missing: pending.length, calls });
+    if (!passApplied) break;
+  }
+  return { translated, remaining: pending, passes, calls };
+}

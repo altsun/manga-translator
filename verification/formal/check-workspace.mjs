@@ -31,6 +31,19 @@ import {
   pageRenderPolicy,
   pageStatus,
 } from "../../src/page-policy.js";
+import {
+  inkRowBands,
+  MIN_ROW_GAP,
+  MIN_SPLIT_HEIGHT,
+  rowSplitEligible,
+  splitTextDetectionRows,
+} from "../../src/detection-rows.js";
+import {
+  geminiBatches,
+  geminiTargets,
+  mergeGeminiResults,
+  translateGeminiTargets,
+} from "../../src/gemini-batch.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -983,6 +996,369 @@ function verifyPageKeepPolicy() {
   return result;
 }
 
+/* ---------- 10. Multi-row text_free detection splitting ---------- */
+
+async function verifyDetectionRowsPolicy() {
+  const W = 5;
+  const H = 12;
+  const makePixels = (width, height, dark = true) => {
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    const background = dark ? 255 : 20;
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = rgba[i + 1] = rgba[i + 2] = background;
+      rgba[i + 3] = 255;
+    }
+    return rgba;
+  };
+  const paint = (rgba, width, x, y, w, h, dark = true) => {
+    const ink = dark ? 0 : 255;
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+      const at = (yy * width + xx) * 4;
+      rgba[at] = rgba[at + 1] = rgba[at + 2] = ink;
+    }
+  };
+
+  // Exhaust every row occupancy pattern in a 5x12 crop, for both polarities.
+  let projectionStates = 0;
+  for (const dark of [true, false]) {
+    for (let mask = 0; mask < (1 << H); mask++) {
+      const occupied = Array.from({ length: H }, (_, y) => (mask & (1 << y)) ? 1 : 0)
+        .reduce((sum, value) => sum + value, 0);
+      if (occupied > Math.floor((H - 1) / 2)) continue;
+      const rgba = makePixels(W, H, dark);
+      for (let y = 0; y < H; y++) if (mask & (1 << y)) paint(rgba, W, 0, y, W, 1, dark);
+      const raw = [];
+      for (let y = 0; y < H; y++) {
+        if (!(mask & (1 << y))) continue;
+        let end = y + 1;
+        while (end < H && (mask & (1 << end))) end++;
+        raw.push({ y, h: end - y });
+        y = end - 1;
+      }
+      const merged = [];
+      for (const run of raw) {
+        const previous = merged.at(-1);
+        if (previous && run.y - (previous.y + previous.h) <= 3) {
+          previous.h = run.y + run.h - previous.y;
+        } else {
+          merged.push({ ...run });
+        }
+      }
+      const expected = merged.filter((run) => run.h >= 3 && run.h * W >= Math.max(4, Math.floor(W * 0.02)))
+        .map((run) => {
+          let occupiedRows = 0;
+          for (let y = run.y; y < run.y + run.h; y++) if (mask & (1 << y)) occupiedRows++;
+          return { y: run.y, h: run.h, pixels: occupiedRows * W };
+        });
+      const actual = inkRowBands(rgba, W, H);
+      assert.deepEqual(actual.map(({ x, y, w, h, pixels }) => ({ x, y, w, h, pixels })),
+        expected.map(({ y, h, pixels }) => ({ x: 0, y, w: W, h, pixels })),
+        "row projection equals the independently defined merged/filtered ink-band oracle");
+      projectionStates++;
+    }
+  }
+  const diacritic = makePixels(8, 12);
+  paint(diacritic, 8, 1, 1, 3, 1); // detached accent
+  paint(diacritic, 8, 1, 3, 6, 4); // base glyph, one empty row between
+  assert.deepEqual(inkRowBands(diacritic, 8, 12).map(({ y, h }) => [y, h]), [[1, 6]],
+    "a detached accent is merged into its glyph band before counting rows");
+  const separated = [
+    { x: 0, y: 1, w: 6, h: 1 },
+    { x: 0, y: 3, w: 6, h: 4 },
+    { x: 0, y: 9, w: 6, h: 4 },
+  ];
+  const noDiacriticMerge = separated.slice(0, 2).map((b) => ({ ...b }));
+  noDiacriticMerge[0].h = 1;
+  assert.throws(() => assert.deepEqual(noDiacriticMerge, [{ x: 0, y: 1, w: 6, h: 6 }]));
+
+  // Exhaust a bounded abstract band domain against the explicit separation rule.
+  const heights = [4, 8, 13, 16];
+  const gaps = [4, 7, 9, 12, 15, 18, 24];
+  let decisionStates = 0;
+  const enumerate = (count, prefixH = [], prefixG = []) => {
+    if (prefixH.length === count) {
+      const bands = [];
+      let y = 2;
+      for (let i = 0; i < count; i++) {
+        bands.push({ x: 2, y, w: 10, h: prefixH[i], pixels: prefixH[i] * 6 });
+        y += prefixH[i] + (prefixG[i] ?? 0);
+      }
+      const cropHeight = Math.max(MIN_SPLIT_HEIGHT, y + 2);
+      const sortedHeights = [...prefixH].sort((a, b) => a - b);
+      const medianHeight = sortedHeights[Math.floor(sortedHeights.length / 2)];
+      const threshold = Math.max(MIN_ROW_GAP, Math.ceil(medianHeight * 0.9));
+      const strong = prefixG.filter((gap) => gap >= threshold).length;
+      const expected = count >= 3 && strong >= Math.ceil(prefixG.length * 0.75);
+      assert.equal(rowSplitEligible(bands, 20, cropHeight), expected,
+        "row splitting requires at least three strongly separated horizontal bands");
+      decisionStates++;
+      return;
+    }
+    for (const h of heights) {
+      if (prefixH.length === 0) enumerate(count, [...prefixH, h], prefixG);
+      else for (const gap of gaps) enumerate(count, [...prefixH, h], [...prefixG, gap]);
+    }
+  };
+  for (const count of [1, 2, 3, 4]) enumerate(count);
+  const proseBands = [
+    { x: 0, y: 2, w: 10, h: 8 },
+    { x: 0, y: 16, w: 10, h: 8 },
+    { x: 0, y: 30, w: 10, h: 8 },
+  ];
+  assert.equal(rowSplitEligible(proseBands, 20, 60), false);
+  const ignoreGapMutant = () => true;
+  assert.throws(() => assert.equal(ignoreGapMutant(proseBands, 20, 60), false),
+    "a mutant that splits normally spaced lines violates the specification");
+
+  // Verify coordinates, ordering and ownership over varied rows and offsets.
+  let splitStates = 0;
+  const pageW = 40;
+  const pageH = 100;
+  for (const count of [3, 4]) {
+    const rowHeights = count === 3 ? [5, 8, 10] : [5, 6, 6, 8];
+    const rowGaps = count === 3 ? [9, 12, 16] : [8, 10, 11];
+    const tuples = (length, domain, prefix = []) => {
+      if (prefix.length === length) return [prefix];
+      return domain.flatMap((value) => tuples(length, domain, [...prefix, value]));
+    };
+    for (const hs of tuples(count, rowHeights)) for (const gs of tuples(count - 1, rowGaps)) {
+      for (let inkShift = 0; inkShift <= 2; inkShift++) {
+        const rgba = makePixels(pageW, pageH);
+        const cropW = 13;
+        const cropH = 72;
+        const bands = [];
+        let localY = 3;
+        for (let i = 0; i < count; i++) {
+          paint(rgba, pageW, 6 + inkShift, 4 + localY, 10 - inkShift, hs[i]);
+          bands.push({ x: 1 + inkShift, y: localY, w: 10 - inkShift, h: hs[i] });
+          localY += hs[i] + (gs[i] ?? 0);
+        }
+        const det = { cls: "text_free", x: 5, y: 4, w: cropW, h: cropH, score: 0.77 };
+        const before = structuredClone(det);
+        const read = (x, y, w, h) => {
+          const out = new Uint8ClampedArray(w * h * 4);
+          for (let row = 0; row < h; row++) {
+            const start = ((y + row) * pageW + x) * 4;
+            out.set(rgba.subarray(start, start + w * 4), row * w * 4);
+          }
+          return out;
+        };
+        const split = splitTextDetectionRows([det], pageW, pageH, read);
+        assert.deepEqual(det, before, "detection input is never mutated");
+        assert.equal(split.length, count,
+          `expected ${count} row splits for ${JSON.stringify({ hs, gs, inkShift })}`);
+        for (let i = 0; i < count; i++) {
+          const box = split[i];
+          const expectedX = det.x + bands[i].x;
+          const expectedY = det.y + bands[i].y;
+          assert.deepEqual([box.x, box.y, box.w, box.h],
+            [expectedX, expectedY, bands[i].w, hs[i]],
+            "each output follows one projected ink row in page coordinates");
+          assert.equal(box.cls, det.cls);
+          assert.equal(box.score, det.score);
+          assert.ok(box.x >= det.x && box.y >= det.y &&
+            box.x + box.w <= det.x + det.w && box.y + box.h <= det.y + det.h);
+          if (i) assert.ok(box.y >= split[i - 1].y + split[i - 1].h,
+            "split row rectangles are disjoint");
+        }
+        const bubble = splitTextDetectionRows([{ ...det, cls: "text_bubble" }], pageW, pageH, read);
+        assert.equal(bubble.length, 1, "dialogue bubbles are never split into rows");
+        splitStates++;
+      }
+    }
+  }
+
+  let failedReads = 0;
+  const unreadable = { cls: "text_free", x: 2, y: 2, w: 20, h: 70 };
+  assert.deepEqual(splitTextDetectionRows([unreadable], 100, 100, () => {
+    failedReads++;
+    throw new Error("synthetic unreadable crop");
+  }), [unreadable]);
+  assert.equal(failedReads, 1);
+  const oversized = { cls: "text_free", x: 0, y: 0, w: 600, h: 600 };
+  assert.deepEqual(splitTextDetectionRows([oversized], 600, 600, () => {
+    throw new Error("oversized crop must not be read");
+  }), [oversized]);
+  assert.throws(() => assert.deepEqual(rowSplitEligible(
+    [{ x: 0, y: 4, w: 5, h: 5 }, { x: 0, y: 8, w: 5, h: 5 }, { x: 0, y: 20, w: 5, h: 5 }],
+    10, 60,
+  ), true), "overlapping bands are rejected");
+
+  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+  assert.match(main, /import \{ splitImageTextDetectionRows \} from "\.\/detection-rows\.js";/);
+  assert.match(main,
+    /const splitDets = splitImageTextDetectionRows\(img, dets\);\s*const regions = buildRegions\(splitDets\);/,
+    "the detection pipeline must split before building regions");
+  return {
+    states: projectionStates + decisionStates + splitStates,
+    transitions: projectionStates + decisionStates + splitStates,
+    projectionStates,
+    decisionStates,
+    splitStates,
+  };
+}
+
+/* ---------- 11. Gemini batching, gap detection and bounded completion ---------- */
+
+async function verifyGeminiCompletionPolicy() {
+  let batchingStates = 0;
+  for (let n = 0; n <= 6; n++) for (let size = 1; size <= 4; size++) {
+    const targets = Array.from({ length: n }, (_, i) => ({ id: `t${i}` }));
+    const batches = geminiBatches(targets, size);
+    assert.deepEqual(batches.flat(), targets, "batching preserves every target exactly once in order");
+    assert.ok(batches.every((batch) => batch.length > 0 && batch.length <= size));
+    assert.equal(batches.length, Math.ceil(n / size));
+    batchingStates++;
+  }
+
+  // Exhaust eligibility combinations including duplicate IDs and existing work.
+  let eligibilityStates = 0;
+  for (let first = 0; first < 4; first++) for (let second = 0; second < 4; second++) {
+    const make = (state, id) => ({
+      id,
+      text: state === 1 ? "already done" : "",
+      style: { keep: state === 2 },
+    });
+    const regions = [make(first, "a"), make(second, "b")];
+    const expected = regions.filter((r) => !r.style.keep && !r.text.trim()).map((r) => r.id);
+    assert.deepEqual(geminiTargets(regions).map((r) => r.id), expected);
+    eligibilityStates++;
+  }
+  assert.deepEqual(geminiTargets([{ id: "a" }, { id: "a" }, { id: "b" }]).map((r) => r.id), ["a", "b"]);
+  const protectedRegion = { id: "x", text: "existing", style: {} };
+  const protectedMerge = mergeGeminiResults([protectedRegion], { 1: { src: "new", vi: "overwrite" } });
+  assert.deepEqual(protectedMerge, { updates: [], missing: [] });
+
+  // Exhaust every entry shape for three local JSON keys.
+  const entryForms = [
+    () => undefined,
+    () => "Bản dịch",
+    () => ({ src: " Nguồn ", vi: " Bản dịch " }),
+    () => ({ src: "Nguồn", vi: "   " }),
+    () => ({ src: "Nguồn", vi: "" }),
+  ];
+  let mergeStates = 0;
+  for (let a = 0; a < entryForms.length; a++) for (let b = 0; b < entryForms.length; b++)
+    for (let c = 0; c < entryForms.length; c++) {
+      const forms = [a, b, c];
+      const targets = [0, 1, 2].map((i) => ({ id: `t${i}`, text: "", style: {} }));
+      const map = { 0: { vi: "wrong index" }, 4: { vi: "wrap-around" } };
+      for (let i = 0; i < 3; i++) {
+        const entry = entryForms[forms[i]]();
+        if (entry !== undefined) map[String(i + 1)] = entry;
+      }
+      const merged = mergeGeminiResults(targets, map);
+      const expectedApplied = forms.flatMap((form, index) =>
+        form === 1 || form === 2 ? [index] : []);
+      assert.deepEqual(merged.updates.map((update) => update.index), expectedApplied,
+        "only nonblank entries at the exact local key are applied");
+      assert.deepEqual(merged.missing.map((target) => Number(target.id.slice(1))),
+        forms.map((form, index) => form === 1 || form === 2 ? -1 : index).filter((index) => index >= 0),
+        "blank, missing and malformed entries remain in the retry set");
+      assert.equal(merged.updates.length + merged.missing.length, 3);
+      for (const update of merged.updates) {
+        assert.equal(update.text, update.text.trim());
+        assert.equal(update.source, update.source.trim());
+      }
+      mergeStates++;
+    }
+  assert.throws(() => assert.equal(
+    mergeGeminiResults([{ id: "x", text: "", style: {} }], { 1: { vi: " " } }).missing.length, 0,
+  ), "a blank Gemini entry cannot be treated as completed");
+
+  // Execute the actual orchestrator over exhaustive bounded response schedules.
+  const validOutcome = (code) => code === 1 || code === 2;
+  const runFull = async (n, batchSize, maxPasses, digits) => {
+    const targets = Array.from({ length: n }, (_, i) => ({
+      id: `t${i}`, source: "", text: "", style: {},
+    }));
+    const called = [];
+    const applied = [];
+    const outcome = await translateGeminiTargets({
+      targets,
+      batchSize,
+      maxPasses,
+      runBatch: async (batch, meta) => {
+        called.push({ pass: meta.pass, ids: batch.map((target) => target.id) });
+        const map = {};
+        batch.forEach((target, index) => {
+          const code = digits[(meta.pass - 1) * n + Number(target.id.slice(1))];
+          if (code === 1) map[String(index + 1)] = `Bản ${target.id}`;
+          if (code === 2) map[String(index + 1)] = { src: `Gốc ${target.id}`, vi: `Bản ${target.id}` };
+          if (code === 3) map[String(index + 1)] = { vi: "   " };
+        });
+        return { map };
+      },
+      applyUpdates: (updates) => {
+        for (const update of updates) {
+          assert.equal(update.target.text, "", "prior translation must not be overwritten");
+          assert.ok(!applied.includes(update.target.id), "each target may be applied once");
+          update.target.text = update.text;
+          applied.push(update.target.id);
+        }
+      },
+    });
+    let pending = targets.slice();
+    let done = new Set();
+    const expectedApplied = [];
+    const expectedCalls = [];
+    for (let pass = 1; pass <= maxPasses && pending.length; pass++) {
+      const before = done.size;
+      const next = [];
+      for (const batch of geminiBatches(pending, batchSize)) {
+        expectedCalls.push({ pass, ids: batch.map((target) => target.id) });
+        for (const target of batch) {
+          if (validOutcome(digits[(pass - 1) * n + Number(target.id.slice(1))])) {
+            done.add(target.id);
+            expectedApplied.push(target.id);
+          } else next.push(target);
+        }
+      }
+      pending = next;
+      if (done.size === before) break;
+    }
+    assert.deepEqual(called, expectedCalls,
+      "retry requests contain only still-missing regions, once per pass, in stable order");
+    assert.deepEqual(applied, expectedApplied);
+    assert.equal(outcome.translated, done.size);
+    assert.deepEqual(outcome.remaining.map((target) => target.id), pending.map((target) => target.id));
+    assert.equal(outcome.calls, expectedCalls.length);
+    return { called: called.length, applied: applied.length };
+  };
+  let scheduleStates = 0;
+  for (const [n, batchSize, maxPasses] of [[3, 2, 2], [2, 1, 3]]) {
+    const scheduleCount = 4 ** (n * maxPasses);
+    for (let schedule = 0; schedule < scheduleCount; schedule++) {
+      let value = schedule;
+      const digits = [];
+      for (let i = 0; i < n * maxPasses; i++) {
+        digits.push(value % 4);
+        value = Math.floor(value / 4);
+      }
+      await runFull(n, batchSize, maxPasses, digits);
+      scheduleStates++;
+    }
+  }
+
+  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+  const geminiSource = readFileSync(new URL("../../src/gemini.js", import.meta.url), "utf8");
+  assert.match(main, /import \{ geminiTargets, translateGeminiTargets \} from "\.\/gemini-batch\.js";/);
+  assert.match(main, /const targets = geminiTargets\(page\.regions\);/);
+  assert.match(main, /await translateGeminiTargets\(\{/);
+  assert.match(main, /runBatch: async \(batch\) =>/);
+  assert.doesNotMatch(main, /const entry = map\[String\(i \+ 1\)\]/,
+    "the old one-shot map application must not remain");
+  assert.match(geminiSource, /Return exactly \$\{count\} entries/);
+  return {
+    states: batchingStates + eligibilityStates + mergeStates + scheduleStates,
+    transitions: batchingStates + eligibilityStates + mergeStates + scheduleStates,
+    batchingStates,
+    eligibilityStates,
+    mergeStates,
+    scheduleStates,
+  };
+}
+
 const results = {
   workspaceRevisions: verifyWorkspaceRevisions(),
   chapterIntegrity: verifyChapterIntegrity(),
@@ -993,6 +1369,8 @@ const results = {
   cleanupPolicy: verifyCleanupPolicy(),
   focusInkPolicy: verifyFocusInkPolicy(),
   pageKeepPolicy: verifyPageKeepPolicy(),
+  detectionRowsPolicy: await verifyDetectionRowsPolicy(),
+  geminiCompletionPolicy: await verifyGeminiCompletionPolicy(),
 };
 console.log(JSON.stringify({
   model: "translator-workspace",

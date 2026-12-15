@@ -10,6 +10,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **OCR** (Tesseract.js) theo từng vùng, kèm tiền xử lý ảnh (xám hoá + Otsu) cho chữ truyện sạch hơn.
 - **Xoá chữ AI** bằng LaMa manga (inpainting), giữ nét vẽ/viền bong bóng.
 - **Xoá chữ gốc triệt để**: phân tích nới ngữ cảnh quanh vùng nhận diện để không bỏ sót nét chữ sát mép; vùng khó tách chữ dùng vùng chữ đầy đủ có giới hạn thay vì bỏ qua.
+- **Trang mục lục / nhiều hàng**: tự tách vùng chữ ngoài bong bóng bị model gom thành cột thành từng hàng; Gemini chia lô và dịch bù riêng các ô còn thiếu thay vì dừng ở trạng thái dở dang.
 - **Dịch**:
   - Offline miễn phí (Transformers.js — opus-mt Anh↔Việt).
   - Hoặc **Gemini API** (đọc chữ + dịch theo ngữ cảnh) — tuỳ chọn, cần API key.
@@ -83,7 +84,7 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc và chính sách vùng phân tích/xoá dự phòng khi tách chữ. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc, chính sách vùng phân tích/xoá dự phòng khi tách chữ, tách vùng nhiều hàng và dịch bù Gemini. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
 Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
 

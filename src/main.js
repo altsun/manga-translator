@@ -13,9 +13,11 @@ import {
   normalizeHexColor,
 } from "./util.js";
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
+import { splitImageTextDetectionRows } from "./detection-rows.js";
 import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
 import { geminiTranslatePage, listGeminiModels } from "./gemini.js";
+import { geminiTargets, translateGeminiTargets } from "./gemini-batch.js";
 import { APP_VERSION } from "./version.js";
 import {
   buildRegions,
@@ -3225,7 +3227,8 @@ async function runDetect(pageArg) {
       },
     });
     setStatus(`Nhận diện xong: ${dets.length} đối tượng. Đang tạo vùng…`, true);
-    const regions = buildRegions(dets);
+    const splitDets = splitImageTextDetectionRows(img, dets);
+    const regions = buildRegions(splitDets);
     regions.forEach(applyGlobalToRegion);
     page.regions = regions;
     selectedId = null;
@@ -3732,7 +3735,7 @@ async function runGeminiTranslate(pageArg) {
     return;
   }
   prefillFromTM(page);
-  const targets = page.regions.filter((r) => !r.style.keep && !(r.text || "").trim());
+  const targets = geminiTargets(page.regions);
   if (!targets.length) {
     renderOverlay();
     renderRegionsList();
@@ -3742,15 +3745,11 @@ async function runGeminiTranslate(pageArg) {
     return;
   }
   setBusy(true);
+  let completed = 0;
   try {
-    setStatus(`Đang gửi ${targets.length} vùng cho Gemini…`, true);
-    const canvas = await buildNumberedImage(page, targets);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
     const dir = els.transDir.value;
-    const opts = {
+    const baseOpts = {
       apiKey: key,
-      imageDataUrl: dataUrl,
-      count: targets.length,
       srcLang: dir.startsWith("en") ? "English" : dir.startsWith("vi") ? "Vietnamese" : "auto",
       targetLang: dir.endsWith("vi") ? "Vietnamese" : "English",
       context: state.name || "",
@@ -3760,29 +3759,56 @@ async function runGeminiTranslate(pageArg) {
       els.geminiModel.value,
       ...[...els.geminiModel.options].map((o) => o.value).filter((v) => v !== els.geminiModel.value),
     ];
-    const map = await callGeminiWithRetry(opts, modelOrder, targets.length).then((r) => {
-      addGeminiUsage(r.usage);
-      return r.map;
+    const outcome = await translateGeminiTargets({
+      targets,
+      runBatch: async (batch) => {
+        const canvas = await buildNumberedImage(page, batch);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        return await callGeminiWithRetry({
+          ...baseOpts,
+          imageDataUrl: dataUrl,
+          count: batch.length,
+        }, modelOrder, batch.length);
+      },
+      onUsage: (usage) => {
+        if (usage) addGeminiUsage(usage);
+      },
+      onPass: ({ pass, missing }) => {
+        if (missing) {
+          setStatus(
+            `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing}, đang dịch bù (lượt ${pass + 1})…`,
+            true,
+          );
+        }
+      },
+      applyUpdates: (updates) => {
+        for (const update of updates) {
+          const r = update.target;
+          if (update.source && !(r.source || "").trim()) r.source = update.source;
+          r.text = update.text;
+          if (r.source) tmRemember(r.source, update.text);
+          completed++;
+        }
+        opUI();
+        if (!bgMode && activePage()) updatePageBadge(activePage().id);
+        schedulePersist();
+      },
     });
-    let n = 0;
-    targets.forEach((r, i) => {
-      const entry = map[String(i + 1)] ?? map[i + 1];
-      if (!entry) return;
-      const src = typeof entry === "string" ? "" : entry.src;
-      const vi = typeof entry === "string" ? entry : entry.vi;
-      if (src && !(r.source || "").trim()) r.source = src;
-      if (vi) {
-        r.text = vi;
-        if (r.source) tmRemember(r.source, vi);
-        n++;
-      }
-    });
-    opUI();
-    if (!bgMode && activePage()) updatePageBadge(activePage().id);
-    schedulePersist();
-    setStatus(`Gemini đã dịch ${n}/${targets.length} vùng. Sửa lại nếu cần.`, false, true);
+    completed = outcome.translated;
+    const missing = outcome.remaining.length;
+    if (missing) {
+      setStatus(
+        `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing} vùng dở dang. Bấm “Dịch” để thử lại.`,
+      );
+    } else {
+      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.`, false, true);
+    }
   } catch (err) {
     console.error(err);
+    if (completed) {
+      opUI();
+      schedulePersist();
+    }
     const m = err.message || "";
     if (err.retryDelay) startGeminiCooldown(parseDuration(err.retryDelay));
     if (/quota|rate limit|exceeded|429/i.test(m)) {

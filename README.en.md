@@ -10,6 +10,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **OCR** (Tesseract.js) per region, with image preprocessing (grayscale + Otsu) for cleaner comic text.
 - **AI text removal** via LaMa manga (inpainting), preserving line art / bubble borders.
 - **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; ambiguous regions use a bounded full text-box fallback instead of being skipped.
+- **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows; Gemini requests are bounded into batches and missing cells are retried separately instead of leaving the page partially translated.
 - **Translation**:
   - Offline & free (Transformers.js — opus-mt English↔Vietnamese).
   - Or **Gemini API** (reads the text and translates with context) — optional, needs an API key.
@@ -88,7 +89,7 @@ Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 npm run verify:formal
 ```
 
-The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, and analysis/fallback cleanup routing. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, analysis/fallback cleanup routing, multi-row detection splitting, and Gemini batching/retry completion. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
 Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
 
