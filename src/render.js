@@ -1,4 +1,15 @@
-import { fitText, fontString, eraseShape, pathShape, regionSize, regionAngleDeg, regionBounds, effectiveTextSize, pageTranslationPlacement } from "./regions.js";
+import {
+  fitText,
+  fontString,
+  eraseShape,
+  pathShape,
+  regionSize,
+  regionAngleDeg,
+  regionBounds,
+  effectiveTextSize,
+  pageTranslationPlacement,
+  regionTextTransform,
+} from "./regions.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 
@@ -19,7 +30,8 @@ export function computeLayout(region, preferredSize) {
   const s = region.style || {};
   const text = `${s.prefix || ""}${region.text || ""}${s.suffix || ""}`;
   const size = effectiveTextSize(region, preferredSize);
-  const style = size === s.size ? s : { ...s, size };
+  const textTransform = regionTextTransform(region);
+  const style = { ...s, textTransform, ...(size === s.size ? {} : { size }) };
   return fitText(ctx, text, w, h, style);
 }
 

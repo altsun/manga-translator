@@ -1,9 +1,10 @@
-# Formal verification: client workspace and transfer importer
+# Formal verification: client workspace, cleanup and text-case policies
 
 This directory contains executable finite-state models for the stateful behavior changed by the
-multi-chapter project and `manga-reader` transfer work. The models are deliberately smaller than
-production state spaces, but preserve every safety-relevant transition. They are checked by an
-exhaustive transition explorer written in plain Node.js (no external solver).
+multi-chapter project, `manga-reader` transfer work, automatic uppercase policy and detected-text
+cleanup fallback. The models are deliberately smaller than production state spaces, but preserve
+every safety-relevant transition. They are checked by an exhaustive transition explorer written
+in plain Node.js (no external solver).
 
 ## Reproduce
 
@@ -24,13 +25,23 @@ throws with the shortest action trace that reaches it.
 | `importLoop` | `src/transfer-import.js` `importReaderChapter`/`importReaderChapters` | Successful pages are persisted and never overwritten on retry; failed pages remain visible gaps; a fatal transfer/quota error stops all later page transitions; no transition is enabled after a fatal stop. |
 | `imageRetryPolicy` | `src/image-fetch.js`, `fetchImageBlob`, `fetchDirect`, `imgToBlob` in `src/main.js` | A retryable first failure gets exactly one retry on the same strategy; terminal errors or a failed retry move to the next strategy; a strategy gets at most two calls; success terminates the loop; when the public proxy switch is off, `images.weserv.nl` is absent from the strategy list and no external proxy call can occur. |
 | `previewRasterPipeline` | `src/preview-downsample.js`; `previewRasterSize`, `downsamplePreview`, and the compare renderer in `src/main.js` | Preview dimensions follow `min(1, scale × DPR)`, are positive, and never upscale beyond the native page. Native-size previews do no resampling. Minified previews request successive high-quality bitmap halvings following a monotone plan that reduces each axis by at most 2× per step and ends at the exact target; every owned bitmap is closed. Rejected/unavailable bitmap resizing falls back to an alpha-weighted area filter whose output is checked against an independent oracle over every source/target pair in a bounded pixel domain. Export continues to use the native-resolution renderer. |
+| `uppercasePolicy` | `src/text-case.js`; `regionTextTransform` in `src/regions.js`, `computeLayout` in `src/render.js`, and the uppercase controls in `src/main.js` | Only cased letters vote: at least one uppercase cased letter and no lowercase cased letter selects uppercase; digits, punctuation and uncased scripts neither enable nor disable it. Automatic mode resolves to uppercase exactly for all-caps sources and normal otherwise; manual mode preserves the selected transform; resolving a transform never mutates stored style; uppercase applies to the complete prefixed/suffixed translation. |
+| `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
+| `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 
 The chapter model uses three slots and bounded manual additions, the revision model uses two
 projects/two tabs with revision bounded at two, and the import model uses one chapter of three
 pages. The preview model exhaustively enumerates 8 × 8 native dimensions × 8 scales × 9 DPR values
 for sizing, 12 × 12 × bounded-target pairs for the production halving planner, and every
 source/target pair up to 5 × 5 pixels against an independent alpha-weighted box-filter oracle.
-These bounds keep verification finite while retaining every branch used by production logic.
+The uppercase model enumerates every string of length 0–3 over a ten-class Unicode alphabet
+(uppercase/lowercase Latin and Vietnamese, `ß`, titlecase, uncased CJK, digit, space, punctuation)
+against all automatic/manual transform states: 8,888 states. The cleanup model enumerates 4,050
+bounded page/region/context geometries plus 144 eligibility states and 10 mask/fallback choices:
+4,204 states. The focus model exhaustively checks 70 interior component positions × 180 focus
+rectangles = 12,600 states. Negative controls assert that uncased sources are not all-caps, that
+context outside focus is excluded, and that the former `!runs` skip cannot satisfy the fallback
+invariant.
 
 ## Tool and result
 
@@ -38,7 +49,9 @@ These bounds keep verification finite while retaining every branch used by produ
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of the production preview sizing
   and resampling-plan functions.
-- Checked properties: the five rows in the table above.
+- Checked properties: the eight rows in the table above; the current run reports PASS for
+  `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), and `focusInkPolicy`
+  (12,600 states).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -57,6 +70,13 @@ These bounds keep verification finite while retaining every branch used by produ
   and GPU behavior remain outside the model and are checked separately in Chromium.
 - Network CORS behavior and the external `images.weserv.nl` availability are environmental; the
   model proves only that the policy never selects it while disabled and bounds retry behavior.
+- Unicode case mapping is checked over the finite representative alphabet above with an
+  independent cased/uppercase oracle, not over a full Unicode conformance corpus. Font glyph
+  availability and browser `toUpperCase()` implementation remain environmental.
+- Cleanup verification proves geometry, eligibility and routing properties. It does not recognize
+  glyphs or prove that LaMa restores artistic detail; the bounded fallback guarantees removal of
+  the original text box, while browser pixels, texture appearance and ONNX inference quality remain
+  outside the finite model and are covered only by unit/synthetic checks.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 

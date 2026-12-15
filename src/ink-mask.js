@@ -28,10 +28,15 @@ function neutralFringe(rgba, width, height, selected, dark) {
   return fringe;
 }
 
-export function inkMaskRuns(rgba, width, height, { inpaintFringe = false } = {}) {
+export function inkMaskRuns(rgba, width, height, { inpaintFringe = false, focus = null } = {}) {
   const size = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 5 || height < 5 || size > MAX_PIXELS || rgba?.length !== size * 4) return null;
+  const hasFocus = focus && [focus.x, focus.y, focus.w, focus.h].every(Number.isFinite);
+  const focusX0 = hasFocus ? Math.max(0, Math.floor(focus.x)) : 0;
+  const focusY0 = hasFocus ? Math.max(0, Math.floor(focus.y)) : 0;
+  const focusX1 = hasFocus ? Math.min(width, Math.ceil(focus.x + focus.w)) : width;
+  const focusY1 = hasFocus ? Math.min(height, Math.ceil(focus.y + focus.h)) : height;
   const dark = new Uint8Array(size);
   let bright = 0;
   let darker = 0;
@@ -72,9 +77,11 @@ export function inkMaskRuns(rgba, width, height, { inpaintFringe = false } = {})
     const componentW = maxX - minX + 1, componentH = maxY - minY + 1;
     const spansWidth = componentW * 4 >= 3 * width;
     const spansHeight = componentH * 4 >= 3 * height;
+    const overlapsFocus = focusX1 > focusX0 && focusY1 > focusY0 &&
+      maxX >= focusX0 && minX < focusX1 && maxY >= focusY0 && minY < focusY1;
     // Square-ish glyphs can span the short axis of a narrow line or column.
     // Reject border connections, near-whole-box artwork, and long rules.
-    if (minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1 ||
+    if (!overlapsFocus || minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1 ||
         (spansWidth && spansHeight) ||
         (spansWidth && componentW >= 4 * componentH) ||
         (spansHeight && componentH >= 4 * componentW)) {

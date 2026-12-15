@@ -45,7 +45,7 @@ test("mask paths preserve pixel runs rather than joining across artwork", () => 
   assert.deepEqual(rects, [[101, 203, 2, 1], [108, 203, 1, 1]]);
 });
 
-test("all ambiguous or disabled regions avoids loading the model", async () => {
+test("disabled regions avoid reading pixels or loading the model", async () => {
   const image = { width: 20, height: 20 };
   let reads = 0;
   const orig = globalThis.document;
@@ -57,11 +57,49 @@ test("all ambiguous or disabled regions avoids loading the model", async () => {
     const result = await inpaintImage(image, [
       { ...rect, style: { eraseMode: "none" } },
       { ...rect, style: { eraseMode: "text", keep: true } },
-      { ...rect, style: { eraseMode: "text" } },
     ]);
-    assert.equal(reads, 1);
+    assert.equal(reads, 0);
     assert.equal(result.processed, 0);
-    assert.equal(result.skipped, 1);
+    assert.equal(result.skipped, 0);
+  } finally { globalThis.document = orig; }
+});
+
+test("an ambiguous detected crop erases the bounded text box instead of skipping it", async () => {
+  const W = 30, H = 30;
+  const page = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 0; y < 23; y++) page.fill(0, (y * W + 22) * 4, (y * W + 22) * 4 + 3);
+  const rects = [];
+  let fillStyle = "";
+  function context() {
+    return {
+      drawImage() {}, save() {}, restore() {}, beginPath() {},
+      get fillStyle() { return fillStyle; },
+      set fillStyle(value) { fillStyle = value; },
+      getImageData(x, y, w, h) {
+        const data = new Uint8ClampedArray(w * h * 4);
+        for (let yy = 0; yy < h; yy++) {
+          const start = ((y + yy) * W + x) * 4;
+          data.set(page.subarray(start, start + w * 4), yy * w * 4);
+        }
+        return { data };
+      },
+      rect(...args) { rects.push(args); },
+      fill() {},
+    };
+  }
+  const orig = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: context }) };
+  try {
+    const result = await inpaintImage({ width: W, height: H }, [{
+      x: 5, y: 5, w: 12, h: 12, cls: "text_free", shape: "rect",
+      style: { eraseMode: "text" },
+    }]);
+    assert.equal(result.processed, 1);
+    assert.equal(result.skipped, 0);
+    assert.equal(result.fallback, 1);
+    assert.equal(result.flat, 1);
+    assert.equal(fillStyle, "rgb(255, 255, 255)");
+    assert.deepEqual(rects, [[2, 2, 18, 18]]);
   } finally { globalThis.document = orig; }
 });
 

@@ -1,4 +1,5 @@
 import { uid, rect, unionRects, centerInside, containment, area, pad, clamp } from "./util.js";
+import { effectiveTextTransform } from "./text-case.js";
 
 export const FONT_FAMILIES = [
   { label: "Be Vietnam Pro (khuyến nghị)", value: "'Be Vietnam Pro', 'Noto Sans', sans-serif" },
@@ -27,6 +28,7 @@ export function defaultStyle(size) {
     weight: "700",
     italic: false,
     textTransform: "none",
+    autoUppercase: true,
     color: "#111111",
     align: "center",
     valign: "middle",
@@ -234,6 +236,10 @@ export function eraseShape(r) {
   return { kind: "rect", x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad, rot: 0 };
 }
 
+export function regionTextTransform(r) {
+  return effectiveTextTransform(r?.style, r?.source);
+}
+
 // Vẽ đường bao của một descriptor lên ctx (dùng cho fill hoặc clip).
 export function pathShape(ctx, s) {
   ctx.beginPath();
@@ -292,7 +298,10 @@ export function buildRegions(dets) {
 
   for (const t of texts) {
     if (used.has(t)) continue;
-    const region = makeRegion({ cls: t.cls, box: rect(t.x, t.y, t.w, t.h) });
+    // Keep a small margin around standalone text detections too. The mask
+    // analyser rejects artwork touching this outer crop, not glyphs that stop
+    // exactly at the detector's tight bounding box.
+    const region = makeRegion({ cls: t.cls, box: pad(rect(t.x, t.y, t.w, t.h), 3) });
     region.style.eraseMode = "text";
     regions.push(region);
   }

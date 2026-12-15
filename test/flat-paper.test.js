@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { flatPaperColor } from "../src/flat-paper.js";
+import { flatBackgroundColor, flatPaperColor } from "../src/flat-paper.js";
 import { inkMaskRuns } from "../src/ink-mask.js";
 import { inpaintImage } from "../src/inpaint.js";
 
@@ -54,4 +54,20 @@ test("a panel line at the crop edge does not block solid white far from it", () 
   for (let y = 0; y < h; y++) for (const x of [0, 1]) image.fill(15, (y * w + x) * 4, (y * w + x) * 4 + 3);
   assert.deepEqual(flatPaperColor(image, w, h, [[8, 8, 2]]), [255, 255, 255]);
   assert.equal(flatPaperColor(image, w, h, [[4, 8, 2]]), null);
+});
+
+test("fallback background sampling tolerates lettering but rejects dark or busy boxes", () => {
+  const w = 20, h = 20;
+  const white = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 6; y < 14; y++) for (let x = 6; x < 14; x++) {
+    white.fill(y % 2 ? 20 : 80, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  }
+  assert.deepEqual(flatBackgroundColor(white, w, h), [255, 255, 255]);
+  const dark = new Uint8ClampedArray(w * h * 4).fill(50);
+  assert.equal(flatBackgroundColor(dark, w, h), null);
+  const busy = new Uint8ClampedArray(white);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if ((x + y) % 3 === 0) busy.fill(150, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  }
+  assert.equal(flatBackgroundColor(busy, w, h), null);
 });

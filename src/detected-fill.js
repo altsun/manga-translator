@@ -1,25 +1,37 @@
 import { inkMaskRuns } from "./ink-mask.js";
+import {
+  cleanupCrop,
+  chooseCleanup,
+  detectedEraseEligible,
+  fallbackEraseShape,
+  isDetectedTextRegion,
+} from "./cleanup-policy.js";
 
 // Explicit bubble/none options and manually drawn shapes retain their own policy.
 export function usesDetectedInk(r) {
-  return (r.cls === "text_bubble" || r.cls === "text_free") &&
+  return isDetectedTextRegion(r) &&
     r.style?.eraseMode === "text";
 }
 
 export function detectedInkFill(r, width, height, readPixels) {
-  if (!usesDetectedInk(r) || r.style.keep || r.style.fill === false ||
-      !r.text?.trim() || r.shape !== "rect" || r.rot ||
-      ![r.x, r.y, r.w, r.h].every(Number.isFinite)) return null;
-  const x = Math.max(0, Math.floor(r.x));
-  const y = Math.max(0, Math.floor(r.y));
-  const w = Math.min(width, Math.ceil(r.x + r.w)) - x;
-  const h = Math.min(height, Math.ceil(r.y + r.h)) - y;
-  if (w < 5 || h < 5 || w * h > 262144) return null;
+  if (!detectedEraseEligible(r, { requireText: true })) return null;
+  const fallback = fallbackEraseShape(r);
+  if (!fallback) return null;
+  if (r.shape !== "rect" || r.rot) return fallback;
+  const crop = cleanupCrop(r, width, height);
+  if (!crop || crop.w < 5 || crop.h < 5 || crop.w * crop.h > 262144) return fallback;
+  let runs = null;
   try {
-    const runs = inkMaskRuns(readPixels(x, y, w, h), w, h);
-    if (runs) return { kind: "runs", x, y, runs };
+    runs = inkMaskRuns(
+      readPixels(crop.x, crop.y, crop.w, crop.h),
+      crop.w,
+      crop.h,
+      { focus: crop.focus },
+    );
   } catch {
-    // For unreadable image pixels, keep the source rather than filling a box.
+    // An unreadable sample uses the bounded text-box fallback below.
   }
-  return null;
+  const choice = chooseCleanup(runs, fallback);
+  if (choice.kind === "runs") return { kind: "runs", x: crop.x, y: crop.y, runs: choice.runs };
+  return choice.shape;
 }

@@ -1,7 +1,13 @@
 import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
-import { flatPaperColor } from "./flat-paper.js";
+import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
+import {
+  cleanupCrop,
+  chooseCleanup,
+  detectedEraseEligible,
+  fallbackEraseShape,
+} from "./cleanup-policy.js";
 
 const MODEL_URL =
   "https://huggingface.co/Liiesl/lama-manga-onnx-quant/resolve/main/lama-manga_int8.onnx";
@@ -160,6 +166,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   octx.drawImage(image, 0, 0);
 
   let skipped = 0;
+  let fallback = 0;
   const targets = [];
   for (const r of regions) {
     if (r.style?.keep || r.style?.eraseMode === "none") continue;
@@ -168,30 +175,67 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     if (bb.w < 3 || bb.h < 3) continue;
     const detectedText = r.cls === "text_bubble" || r.cls === "text_free";
     const preserveBorder = detectedText && r.style?.eraseMode === "text";
-    if (preserveBorder && r.shape === "rect" && !r.rot) {
-      // Use the unpadded text box; the existing clip is not enough for an oversized box.
-      const cropBox = { x: Math.max(0, Math.floor(r.x)), y: Math.max(0, Math.floor(r.y)) };
-      cropBox.w = Math.min(W, Math.ceil(r.x + r.w)) - cropBox.x;
-      cropBox.h = Math.min(H, Math.ceil(r.y + r.h)) - cropBox.y;
-      if (cropBox.w < 5 || cropBox.h < 5 || cropBox.w * cropBox.h > 262144) {
-        skipped++;
-        continue;
+    if (!preserveBorder || !detectedEraseEligible(r)) {
+      targets.push({ shape, bb, preserveBorder });
+      continue;
+    }
+
+    const fallbackShape = r.shape === "rect" && !r.rot ? fallbackEraseShape(r) : shape;
+    const cropBox = r.shape === "rect" && !r.rot ? cleanupCrop(r, W, H) : null;
+    let runs = null;
+    let paper = null;
+    if (cropBox && cropBox.w >= 5 && cropBox.h >= 5 && cropBox.w * cropBox.h <= 262144) {
+      try {
+        // Analyse beyond the tight detector edge so clipped glyph strokes are
+        // not mistaken for bubble/panel artwork.
+        const pixels = octx.getImageData(cropBox.x, cropBox.y, cropBox.w, cropBox.h).data;
+        runs = inkMaskRuns(pixels, cropBox.w, cropBox.h, {
+          inpaintFringe: true,
+          focus: cropBox.focus,
+        });
+        if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs);
+      } catch {
+        // An unreadable sparse-mask sample still has a bounded geometric fallback.
       }
-      const pixels = octx.getImageData(cropBox.x, cropBox.y, cropBox.w, cropBox.h).data;
-      const runs = inkMaskRuns(pixels, cropBox.w, cropBox.h, { inpaintFringe: true });
-      if (!runs) {
-        skipped++;
-        continue;
+    }
+
+    const choice = chooseCleanup(runs, fallbackShape);
+    if (choice.kind === "runs") {
+      const sparseBox = { x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h };
+      targets.push({
+        shape: { kind: "runs", ...sparseBox, runs: choice.runs },
+        bb: sparseBox,
+        preserveBorder: true,
+        paper,
+      });
+    } else if (choice.kind === "fallback") {
+      let fallbackPaper = null;
+      if (choice.shape.kind === "rect" && !choice.shape.rot) {
+        const paperBox = clampRect(choice.shape, W, H);
+        if (paperBox.w >= 8 && paperBox.h >= 8) {
+          try {
+            const fallbackPixels = octx.getImageData(
+              paperBox.x, paperBox.y, paperBox.w, paperBox.h,
+            ).data;
+            fallbackPaper = flatBackgroundColor(fallbackPixels, paperBox.w, paperBox.h);
+          } catch {
+            // Textured fallback regions continue through LaMa.
+          }
+        }
       }
       targets.push({
-        shape: { kind: "runs", ...cropBox, runs }, bb: cropBox, preserveBorder: true,
-        paper: flatPaperColor(pixels, cropBox.w, cropBox.h, runs),
+        shape: choice.shape,
+        bb: shapeBounds(choice.shape),
+        preserveBorder: true,
+        paper: fallbackPaper,
+        fallback: true,
       });
+      fallback++;
     } else {
-      targets.push({ shape, bb, preserveBorder });
+      skipped++;
     }
   }
-  if (!targets.length) return { canvas: output, processed: 0, skipped, flat: 0 };
+  if (!targets.length) return { canvas: output, processed: 0, skipped, flat: 0, fallback };
   let processed = 0;
   let flat = 0;
   let sess;
@@ -298,7 +342,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return { canvas: output, processed, skipped, flat };
+  return { canvas: output, processed, skipped, flat, fallback };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.

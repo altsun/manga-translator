@@ -40,6 +40,7 @@ import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
+import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
   createPageFromBlob,
 } from "./project.js";
@@ -542,7 +543,7 @@ async function refreshGeminiModels() {
   }
 }
 
-const GLOBAL_KEYS = ["family", "weight", "italic", "textTransform", "color", "align", "valign", "autoFit", "lineHeight", "prefix", "suffix"];
+const GLOBAL_KEYS = ["family", "weight", "italic", "textTransform", "autoUppercase", "color", "align", "valign", "autoFit", "lineHeight", "prefix", "suffix"];
 const globalTextStyle = () => state.settings.style;
 
 function applyGlobalToRegion(r) {
@@ -552,7 +553,7 @@ function applyGlobalToRegion(r) {
 
 // Kiểu chữ nhanh (preset): CHỈ các thuộc tính kiểu chữ, không gồm cài đặt xoá nền.
 const PRESET_KEYS = [
-  "family", "size", "weight", "italic", "textTransform", "color", "align", "valign",
+  "family", "size", "weight", "italic", "textTransform", "autoUppercase", "color", "align", "valign",
   "lineHeight", "autoFit", "outline", "outlineColor", "outlineWidth", "prefix", "suffix",
 ];
 const presetId = () => `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -611,11 +612,23 @@ async function loadLocalFonts() {
 }
 
 function updateGlobalStyle(key, value) {
+  if (key === "textTransform") state.settings.style.autoUppercase = false;
   state.settings.style[key] = value;
   for (const page of state.pages) {
     for (const r of page.regions) {
-      if (!r.custom) r.style[key] = value;
+      if (!r.custom) {
+        r.style[key] = value;
+        if (key === "textTransform") r.style.autoUppercase = false;
+      }
     }
+  }
+  if (key === "textTransform") {
+    const auto = els.globalFields.querySelector("#gAutoUppercase");
+    if (auto) auto.checked = false;
+  }
+  if (key === "autoUppercase") {
+    const select = els.globalFields.querySelector("#gTransform");
+    if (select) select.disabled = value;
   }
   renderOverlay();
   renderRegionsList();
@@ -625,6 +638,7 @@ function updateGlobalStyle(key, value) {
 
 function renderGlobalFields() {
   const g = globalTextStyle();
+  const autoUppercase = autoUppercaseEnabled(g);
   const fontOptions = FONT_FAMILIES.map(
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === g.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
@@ -643,7 +657,7 @@ function renderGlobalFields() {
       <div><label>Màu</label><input type="color" id="gColor"/></div>
     </div>
     <div class="row">
-      <div><label>Dạng chữ</label><select id="gTransform">
+      <div><label>Dạng chữ thủ công</label><select id="gTransform" ${autoUppercase ? "disabled" : ""}>
         <option value="none" ${g.textTransform === "none" ? "selected" : ""}>Bình thường</option>
         <option value="uppercase" ${g.textTransform === "uppercase" ? "selected" : ""}>IN HOA</option>
         <option value="lowercase" ${g.textTransform === "lowercase" ? "selected" : ""}>in thường</option>
@@ -651,6 +665,9 @@ function renderGlobalFields() {
       </select></div>
       <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gItalic" ${g.italic ? "checked" : ""}/> In nghiêng</label>
     </div>
+    <label class="inline" style="text-transform:none;color:var(--text)" title="Mặc định theo nguyên văn của từng vùng: viết hoa toàn bộ nếu nguyên văn viết hoa hết, bình thường nếu nguyên văn còn chữ thường.">
+      <input type="checkbox" id="gAutoUppercase" ${autoUppercase ? "checked" : ""}/> Tự động viết hoa theo nguyên văn
+    </label>
     <div class="row">
       <div><label>Ngang</label><select id="gAlign">
         <option value="left" ${g.align === "left" ? "selected" : ""}>Trái</option>
@@ -688,6 +705,7 @@ function renderGlobalFields() {
   on("#gWeight", "change", (e) => updateGlobalStyle("weight", e.target.value));
   on("#gColor", "input", (e) => updateGlobalStyle("color", e.target.value));
   on("#gTransform", "change", (e) => updateGlobalStyle("textTransform", e.target.value));
+  on("#gAutoUppercase", "change", (e) => updateGlobalStyle("autoUppercase", e.target.checked));
   on("#gItalic", "change", (e) => updateGlobalStyle("italic", e.target.checked));
   on("#gAlign", "change", (e) => updateGlobalStyle("align", e.target.value));
   on("#gValign", "change", (e) => updateGlobalStyle("valign", e.target.value));
@@ -2627,6 +2645,8 @@ function renderFields() {
   const fontOptions = FONT_FAMILIES.map(
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === r.style.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
+  const effectiveTransform = effectiveTextTransform(r.style, r.source);
+  const autoUppercase = autoUppercaseEnabled(r.style);
   const dis = "";
 
   function ensureCustom(reg) {
@@ -2705,16 +2725,21 @@ function renderFields() {
       <div>
         <label>Dạng chữ</label>
         <select id="fldTransform" ${dis}>
-          <option value="none" ${r.style.textTransform === "none" ? "selected" : ""}>Bình thường</option>
-          <option value="uppercase" ${r.style.textTransform === "uppercase" ? "selected" : ""}>IN HOA</option>
-          <option value="lowercase" ${r.style.textTransform === "lowercase" ? "selected" : ""}>in thường</option>
-          <option value="capitalize" ${r.style.textTransform === "capitalize" ? "selected" : ""}>Viết Hoa</option>
+          <option value="none" ${effectiveTransform === "none" ? "selected" : ""}>Bình thường</option>
+          <option value="uppercase" ${effectiveTransform === "uppercase" ? "selected" : ""}>IN HOA</option>
+          <option value="lowercase" ${effectiveTransform === "lowercase" ? "selected" : ""}>in thường</option>
+          <option value="capitalize" ${effectiveTransform === "capitalize" ? "selected" : ""}>Viết Hoa</option>
         </select>
       </div>
       <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px">
         <input type="checkbox" id="fldItalic" ${r.style.italic ? "checked" : ""} ${dis}/> In nghiêng
       </label>
     </div>
+    <label class="inline" style="text-transform:none;color:var(--text)" title="Mặc định bật nếu nguyên văn viết hoa hết; tắt nếu nguyên văn không viết hoa hết.">
+      <input type="checkbox" id="fldUppercase" ${effectiveTransform === "uppercase" ? "checked" : ""} ${dis}/> Viết hoa toàn bộ bản dịch
+      <span class="cls">· ${autoUppercase ? "tự động theo nguyên văn" : "đặt thủ công"}</span>
+    </label>
+    <p class="muted" style="margin:0;font-size:11px">Mặc định bật khi bản gốc viết hoa hết, tắt khi bản gốc không viết hoa hết.</p>
 
     <div class="row">
       <div>
@@ -2862,6 +2887,9 @@ function renderFields() {
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
     tmRememberSoon(r.source, r.text);
+    const uppercase = els.fields.querySelector("#fldUppercase");
+    if (uppercase) uppercase.checked = effectiveTextTransform(r.style, r.source) === "uppercase";
+    renderOverlay();
     persistSoon();
   });
   on("#btnUseSource", "click", () => {
@@ -2929,7 +2957,16 @@ function renderFields() {
   });
   on("#fldTransform", "change", (e) => {
     ensureCustom(r);
+    r.style.autoUppercase = false;
     r.style.textTransform = e.target.value;
+    renderFields();
+    refresh();
+  });
+  on("#fldUppercase", "change", (e) => {
+    ensureCustom(r);
+    r.style.autoUppercase = false;
+    r.style.textTransform = e.target.checked ? "uppercase" : "none";
+    renderFields();
     refresh();
   });
   on("#fldItalic", "change", (e) => {
@@ -3666,7 +3703,7 @@ async function runInpaint(pageArg) {
   setBusy(true);
   try {
     setStatus("Đang kiểm tra vùng chữ cần xoá…", true);
-    const { canvas, processed, skipped, flat } = await inpaintImage(img, page.regions, {
+    const { canvas, processed, skipped, flat, fallback } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
         else if (phase === "cache") setStatus("Model đã có trong cache.", true);
@@ -3690,6 +3727,7 @@ async function runInpaint(pageArg) {
     }
     const epI = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
     if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+    else if (fallback) setStatus(`Đã xoá chữ ${processed} vùng (${fallback} vùng dùng vùng chữ đầy đủ để không còn sót chữ gốc).`, false, true);
     else if (flat) setStatus(`Đã xoá ${processed} vùng (${flat} nền phẳng, ${processed - flat} LaMa).`, false, true);
     else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
     return { skipped };

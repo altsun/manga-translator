@@ -49,7 +49,10 @@ assert.deepEqual(actual, [[33, 105, 2, 1], [39, 105, 1, 1]]);
 
 const source = readFileSync(new URL("../../src/inpaint.js", import.meta.url), "utf8");
 const routine = source.slice(source.indexOf("export async function inpaintImage("), source.indexOf("// Inpaint theo mask raster"));
-assert.match(routine, /if \(!runs\) \{\s*skipped\+\+;\s*continue;\s*\}/);
+assert.match(routine, /const choice = chooseCleanup\(runs, fallbackShape\);/);
+assert.match(routine, /else if \(choice\.kind === "fallback"\)/);
+assert.match(routine, /cleanupCrop\(r, W, H\)/);
+assert.doesNotMatch(routine, /if \(!runs\) \{\s*skipped\+\+;\s*continue;\s*\}/);
 assert.match(routine, /squareMask\(shape, win, S, ox, oy\)/);
 assert.match(routine, /blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\)/);
 const assertSameClip = (text) =>
@@ -137,12 +140,13 @@ const assertEmptyGuard = (code) => {
 assertEmptyGuard(routine);
 assert.throws(() => assertEmptyGuard(routine.replace("if (!mask)", "if (false)")));
 assert.throws(() => assertEmptyGuard(routine.replace(
-  "blendInpaintRegion(octx, winRes, win, shape, preserveBorder);" + String.fromCharCode(10) + "    processed++;",
+  /blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\);\r?\n\s+processed\+\+;/,
   "blendInpaintRegion(octx, winRes, win, shape, preserveBorder);",
 )));
 console.log(`${projections} exact-overlap projections and four negative controls passed.`);
 
 const { detectedInkFill, usesDetectedInk } = await import("../../src/detected-fill.js");
+const { cleanupCrop } = await import("../../src/cleanup-policy.js");
 let fillStates = 0;
 for (const cls of ["text_bubble", "text_free", "manual"]) {
   for (const eraseMode of ["text", "bubble", "none"]) {
@@ -150,14 +154,32 @@ for (const cls of ["text_bubble", "text_free", "manual"]) {
       for (const keep of [false, true]) for (const fill of [false, true]) {
         for (const rot of [0, 10]) for (const tone of [255, 50]) {
           const detected = cls !== "manual" && eraseMode === "text";
-          const expected = detected && text === "translation" && !keep && fill && !rot && tone === 255;
+          const eligible = detected && text === "translation" && !keep && fill;
           const r = { cls, shape: "rect", x: 10, y: 12, w, h, text, rot, style: { eraseMode, keep, fill } };
           assert.equal(usesDetectedInk(r), detected);
-          const actual = detectedInkFill(r, 100, 100, () => rgb([...border, [8, 4]], tone));
-          assert.equal(!!actual, expected);
-          if (expected) {
-            assert.deepEqual([actual.x, actual.y], [10, 12]);
-            assert.deepEqual(pixels(actual.runs), new Set(["8,4", "7,4", "9,4", "8,3", "8,5"]));
+          const crop = cleanupCrop(r, 100, 100);
+          let calls = 0;
+          const actual = detectedInkFill(r, 100, 100, (x, y, cw, ch) => {
+            calls++;
+            assert.deepEqual([x, y, cw, ch], [crop.x, crop.y, crop.w, crop.h]);
+            const data = new Uint8ClampedArray(cw * ch * 4);
+            for (let i = 0; i < data.length; i += 4) data.set([tone, tone, tone, 255], i);
+            const at = (11 * cw + 6) * 4;
+            data.fill(0, at, at + 3);
+            return data;
+          });
+          if (!eligible) {
+            assert.equal(actual, null);
+            assert.equal(calls, 0);
+          } else if (!rot && tone === 255) {
+            assert.equal(calls, 1);
+            assert.equal(actual.kind, "runs");
+            assert.deepEqual([actual.x, actual.y], [crop.x, crop.y]);
+            assert.deepEqual(actual.runs, [[6, 10, 1], [5, 11, 3], [6, 12, 1]]);
+          } else {
+            assert.equal(actual.kind, "rect");
+            if (!rot) assert.deepEqual(actual, { kind: "rect", x: 7, y: 9, w: 22, h: 18, rot: 0 });
+            else assert.equal(actual.rot, rot);
           }
           fillStates++;
         }
@@ -245,9 +267,9 @@ try {
   const overlay = svgLayer();
   globalThis.document.createElement = () => ({ getContext: () => null });
   paintOverlayFills(overlay, { width: 100000, height: 100000 }, layers);
-  assert.deepEqual(overlay.children.map(p => p.attributes.fill), ["#f00", "#00f"]);
+  assert.deepEqual(overlay.children.map(p => p.attributes.fill), ["#fff", "#f00", "#00f"]);
   assert.ok(overlay.children.every(p => p.attributes.d));
-  console.log("Failed crop allocation preserves explicit fills in layer order.");
+  console.log("Failed crop allocation uses the detected fill fallback and preserves explicit fills in layer order.");
   console.log(`${orders.length} overlapping layer orders passed; the old detected-on-top ordering failed ${detectedLastFailures}.`);
 } finally {
   globalThis.document = originalDocument;
@@ -348,7 +370,7 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importProject\(archive, undefined, \{[\s\S]*?\}, persist, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persist\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);\s*setStatus\(/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importWorkspaceProject\(archive, undefined, \{[\s\S]*?\}, persistProject, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persistProject\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);[\s\S]*?setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }
@@ -612,7 +634,7 @@ const fringeActual = pixels(inkMaskRuns(fringeWitness, w, h, { inpaintFringe: tr
 assert.throws(() => assert.deepEqual(pixels(inkMaskRuns(fringeWitness, w, h)), fringeActual));
 const unboundedFringe = new Set(fringeActual).add(key(11, 6));
 assert.throws(() => assert.deepEqual(unboundedFringe, fringeActual));
-assert.match(routine, /inkMaskRuns\(pixels, cropBox\.w, cropBox\.h, \{ inpaintFringe: true \}\)/);
+assert.match(routine, /inkMaskRuns\(pixels, cropBox\.w, cropBox\.h, \{\s*inpaintFringe: true,\s*focus: cropBox\.focus,/);
 assert.match(routine, /projectInkRuns\(shape\.runs,/);
 console.log(`${fringeStates} fringe cases plus old-halo and unbounded-growth negative controls passed.`);
 
@@ -650,7 +672,7 @@ for (const width of [12, 16, 20]) for (const height of [12, 16]) for (const tone
         }
 }
 const checkPaperRouting = (code) => {
-  assert.match(code, /paper: flatPaperColor\(pixels, cropBox\.w, cropBox\.h, runs\)/);
+  assert.match(code, /paper = flatPaperColor\(pixels, cropBox\.w, cropBox\.h, runs\)/);
   assert.match(code, /if \(paper\) \{[\s\S]*?pathShape\(octx, shape\);\s*octx\.fill\(\);[\s\S]*?continue;/);
 };
 checkPaperRouting(routine);
@@ -676,7 +698,7 @@ for (const width of [18, 24, 30]) for (const height of [16, 22, 28])
     nearPaperCases++;
   }
 const neighborhoodCode = readFileSync(new URL("../../src/flat-paper.js", import.meta.url), "utf8");
-const blockedHalo = new Function(neighborhoodCode.replace("export function", "function")
+const blockedHalo = new Function(neighborhoodCode.replaceAll("export function", "function")
   .replace("&& !hasMatchingNeighborhood(rgba, width, height, runs, masked, color)", "") + "; return flatPaperColor;")();
 const framed = new Uint8ClampedArray(24 * 20 * 4).fill(255);
 for (let y = 0; y < 20; y++) for (const x of [0, 1]) {

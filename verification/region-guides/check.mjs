@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
 
-const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function fitPreview("));
 assert.ok(block.includes("function renderOverlay("));
 class Node {

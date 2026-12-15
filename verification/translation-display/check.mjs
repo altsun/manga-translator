@@ -212,7 +212,8 @@ assert.throws(() => assertHyphenBoundary((text, width) => {
 }, "cream", "-", "pie.", 48), { name: "AssertionError" });
 
 const wrappingSource = readFileSync(new URL("../../src/regions.js", import.meta.url), "utf8");
-const wrapCode = wrappingSource.slice(wrappingSource.indexOf("const COMPOUND_BREAK"), wrappingSource.indexOf("// Tôn trọng ký tự"));
+const wrapCode = wrappingSource.slice(wrappingSource.indexOf("const COMPOUND_BREAK"), wrappingSource.indexOf("// Tôn trọng ký tự"))
+  .replaceAll("\r\n", "\n");
 const intactGuard = [
   "    if (fits(tok)) {", "      place(tok);", "      continue;", "    }", "",
 ].join(String.fromCharCode(10));

@@ -152,3 +152,27 @@ test("queued same-tab writes advance the revision without a false conflict", asy
   assert.match(db.current().meta.revision, /^[0-9a-f]{32}$/);
   assert.deepEqual(Object.keys(db.current().pages), ["second"]);
 });
+
+test("restore migrates legacy text transforms without overriding explicit manual choices", async () => {
+  const db = database({
+    meta: {
+      name: "legacy",
+      order: ["p"],
+      settings: { style: { textTransform: "uppercase" } },
+    },
+    pages: {
+      p: {
+        id: "p",
+        regions: [
+          { id: "old-default", style: { textTransform: "none" } },
+          { id: "old-manual", style: { textTransform: "lowercase" } },
+          { id: "explicit", style: { textTransform: "lowercase", autoUppercase: true } },
+        ],
+      },
+    },
+  });
+  const restored = await tab(db).restore();
+  assert.equal(restored.settings.style.autoUppercase, false);
+  assert.deepEqual(restored.pages[0].regions.map(region => region.style.autoUppercase),
+    [true, false, true]);
+});

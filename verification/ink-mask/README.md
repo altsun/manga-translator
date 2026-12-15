@@ -4,26 +4,30 @@ Run `node verification/ink-mask/check.mjs` and `npm test` on Node 24.
 
 The bounded checker exhausts all 4,096 subsets of a fixed 12-pixel glyph
 area inside an oversized detection box, with an independent edge-connected line.
-An independently enumerated one-pixel halo defines the expected mask. The
-checker rejects both a full-box mask and routing the final blend through an
-unrelated rectangle. It also checks address translation into the canvas path and
-runs for the actual model-mask and output-clip wiring. These cases passed offline.
+An independently enumerated one-pixel halo defines the expected sparse mask. The
+checker rejects a full-box mask on an admitted sparse case and routing the final
+blend through an unrelated rectangle. It also checks address translation into
+the canvas path and runs for the actual model-mask and output-clip wiring.
 
-The narrow path applies only to unrotated detected text in text mode. It needs a
+The sparse path applies only to unrotated detected text in text mode. It needs a
 predominantly light, neutral background and rejects connected edge artwork, large
-components, empty and oversized crops. Ambiguous regions are left unprocessed
-and surfaced to the user; the brush remains the manual alternative. An entirely
-skipped page does not load LaMa or replace a saved clean raster. Manual/rotated
-regions and explicit non-text erase modes do not use this heuristic; this change
-does not redesign the no-LaMa solid fill path.
+components, empty and oversized crops. Analysis now expands a few pixels beyond
+the detector box and restricts selected components to the original focus, so
+glyphs clipped at a tight detection edge remain complete isolated components
+while artwork crossing the outer crop stays rejected. If no sparse mask can be
+produced, the bounded detected text box is erased by flat-background sampling or
+a LaMa full-box mask instead of silently leaving the original lettering. Disabled,
+kept and untranslated preview regions never paint. Manual/rotated regions and
+explicit non-text erase modes keep their existing paths.
 
-This verifies geometric bounds, not glyph recognition or exact contours for
-arbitrary manga. Interior artwork resembling a glyph can still be selected and
-light-on-dark text may be skipped. No visual OCR/model result, user screenshot,
-Gemini key or live deployment was used. On a project copy with an existing clean
-raster, rerun only AI text erase from the original; opening the saved archive
-alone does not rebuild the raster. Rerunning replaces the previous clean layer
-on success, so preserve the original project if it has manual cleanup.
+This verifies geometric bounds and routing, not glyph recognition or exact
+contours for arbitrary manga. Interior artwork resembling a glyph can still be
+selected in the sparse route; ambiguous or light-on-dark regions take the bounded
+fallback. No private manga image, Gemini key or live deployment was used. On a
+project copy with an existing clean raster, rerun AI text erase so the new
+fallback policy is applied to the original; opening an old saved archive alone
+does not rebuild its raster. Rerunning replaces the previous clean layer on
+success, so preserve the original project if it has manual cleanup.
 
 A separate 32-case matrix transposes horizontal lines and vertical columns.
 It accepts a near-square glyph spanning only the crop’s short axis, keeps
@@ -36,9 +40,11 @@ The same native ink runs drive the final composite clip. Each 512×512 model
 cell is enabled if and only if it has positive-area overlap with a selected
 source pixel after crop translation. Integer inequalities independently
 verify 54,000 bounded cases; a 2096→512 one-pixel regression and four
-negative controls cover dropped ink, a full mask, the empty guard and success
-accounting. A synthetic canvas test exercises the empty-mask path through
-`inpaintImage`: it skips the region without initializing LaMa. The model may
+negative controls cover dropped ink, a full sparse mask, the empty guard and
+success accounting. A synthetic canvas test exercises the empty-mask path through
+`inpaintImage`: manual/geometric regions with no mask are skipped without
+initializing LaMa, while ambiguous detected text uses the bounded text-box
+fallback. The model may
 receive a whole coarse cell for a single thin stroke; that does not widen the
 native-resolution composite clip. This does not establish browser rendering
 or the output quality of the real ONNX model. The manual brush path is unchanged.
@@ -46,21 +52,22 @@ or the output quality of the real ONNX model. The manual brush path is unchanged
 ## Non-AI preview and export
 
 Detected text-mode regions do not paint at all until they have nonblank
-translated text. Once translated, a supported rectangular region may paint
-only its selected native-resolution runs, without blur or rectangle fallback.
-Compare/PNG/ZIP render to canvas; single-pane editing renders the same
-ordered fill descriptors as SVG above the original. No full-page overlay
-canvas is allocated. Only bounded per-region samples use a canvas, so a
-sample failure can omit detected ink without hiding manual/bubble fills.
-Existing LaMa clean rasters are unchanged. An ambiguous dark, rotated or unreadable
-region keeps the source pixels; translated text can overlap the original in
-that case, so use the manual eraser for those regions.
+translated text. Once translated, a supported rectangular region paints its
+selected native-resolution runs when available. An ambiguous, dark, rotated or
+unreadable detected region paints a bounded fallback over the detected text box
+instead of leaving the source beneath the translation. Compare/PNG/ZIP render to
+canvas; single-pane editing renders the same ordered fill descriptors as SVG
+above the original. No full-page overlay canvas is allocated. Only bounded
+per-region samples use a canvas; a sample failure still preserves a bounded
+fallback rather than hiding the region. Existing LaMa clean rasters are
+unchanged; rerun AI text erase to rebuild them with the new policy.
 
 The Node checker above passed 432 classification/style/content/background
-states and two routing mutations. An independent pixel set defines the
-expected one-pixel halo on the synthetic light page, and the frame touching
-the detection edge is excluded. The 37 unit tests and the three existing
-verifiers passed, and the actual static staging command succeeded.
+states and two routing mutations. An independent pixel set defines the expected
+one-pixel halo on the synthetic light page, and the frame touching the expanded
+analysis edge is excluded. Dedicated cleanup-policy and all-caps models are
+verified by `npm run verify:formal`; unit tests cover both successful sparse
+masks and flat text-box fallbacks.
 
 For browser-level checks, open `verification/ink-mask/fallback-browser.html`
 from the local server (`npm run serve`) and expect PASS. This fixture compares
@@ -240,8 +247,8 @@ mask; never fill the entire rectangle.
 Result: 8,192 neighborhood states (four pixel categories, six positions,
 with/without an outline), two negative controls and focused regression tests
 passed. This checks coverage and mask boundaries with synthetic RGBA data,
-not neural inference quality on an actual manga page, and does not expand
-support to light text on dark artwork.
+not neural inference quality on an actual manga page. Light text on dark
+artwork bypasses the sparse route and uses the bounded text-box fallback.
 
 ### Uniform paper bypass
 
@@ -249,13 +256,16 @@ Run `node verification/ink-mask/check.mjs` and `node --test test/flat-paper.test
 For detected upright text only, if at least 98% of unmasked interior samples
 and 90% of the rim are near-white neutral, and one observed opaque RGB tone
 covers at least 80% of the unmasked interior, replace the same native sparse
-glyph runs with that exact tone. Other regions keep the LaMa path. No additional
-pixels become writable; explicit rectangular and brush modes are unchanged.
+glyph runs with that exact tone. When no sparse mask exists, a separate
+fallback sampler accepts a dominant flat tone over at least 65% of interior
+samples and 90% of the rim, then paints the bounded detected text box so
+original text is not left behind. Dark, textured or busy boxes continue through
+LaMa. Explicit rectangular and brush modes are unchanged.
 
 The bounded verifier checks 972 cases around the three threshold boundaries
 and the order of samples. It rejects a wiring control that paints the whole
-rectangle. The regression exercises the actual inpaint entry point with a
-recording canvas and no model runtime. All passed. This heuristic does not
+rectangle for an admitted sparse mask. Unit regressions separately cover the
+bounded fallback for an ambiguous crop. This heuristic does not
 recognize every textured or colored background, and a synthetic canvas is
 not browser or LaMa acceptance. No user images are included in tests.
 
@@ -269,5 +279,5 @@ neighborhood is not an erase area. A dark line close to any selected pixel
 still forces the existing LaMa route when the crop rim is dark. The verifier
 runs 216 combinations of frame side, box dimensions and glyph-to-frame
 distance, and rejects the former rim-only implementation. It also retains
-the 972 admission cases and the whole-rectangle painting control. All passed
+the 972 admission cases and the whole-rectangle sparse-mask control. All passed
 with synthetic inputs; no private image is included.

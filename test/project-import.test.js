@@ -169,3 +169,30 @@ test("archives preserve valid placement and ignore legacy conflicts with the res
     }
   } finally { globalThis.JSZip=prior; }
 });
+
+test("archive import preserves legacy manual transforms while enabling automatic uppercase for old defaults", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const decode = async () => ({ width: 30, height: 50 });
+  const cases = [
+    [undefined, true],
+    [{ textTransform: "none" }, true],
+    [{ textTransform: "uppercase" }, false],
+    [{ textTransform: "lowercase" }, false],
+    [{ textTransform: "none", autoUppercase: false }, false],
+    [{ textTransform: "lowercase", autoUppercase: true }, true],
+  ];
+  try {
+    for (const [style, expected] of cases) {
+      const region = {
+        id: "r", x: 0, y: 0, w: 20, h: 20, source: "ALL CAPS", text: "Bản dịch",
+        ...(style ? { style } : {}),
+      };
+      const data = archive(entries, region, style ? { style } : undefined);
+      globalThis.JSZip = { loadAsync: async () => data };
+      const restored = await importProject({}, decode);
+      assert.equal(restored.pages[0].regions[0].style.autoUppercase, expected);
+      assert.equal(restored.settings.style.autoUppercase, expected);
+    }
+  } finally { globalThis.JSZip = prior; }
+});

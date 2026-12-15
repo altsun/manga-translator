@@ -4,11 +4,25 @@
  * Specifications and implementation mapping are documented in SPEC.md next to this file.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   downsamplePreview,
   previewRasterSize,
   progressivePreviewSizes,
 } from "../../src/preview-downsample.js";
+import {
+  autoUppercaseEnabled,
+  effectiveTextTransform,
+  isAllUppercase,
+} from "../../src/text-case.js";
+import { applyTransform, defaultStyle } from "../../src/regions.js";
+import {
+  chooseCleanup,
+  cleanupCrop,
+  detectedEraseEligible,
+  fallbackEraseShape,
+} from "../../src/cleanup-policy.js";
+import { inkMaskRuns } from "../../src/ink-mask.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -564,12 +578,227 @@ async function verifyPreviewRasterPipeline() {
   return { states, transitions };
 }
 
+/* ---------- 6. Automatic all-caps policy ---------- */
+
+function verifyUppercasePolicy() {
+  const alphabet = [
+    { text: "A", cased: true, upper: true },
+    { text: "Ạ", cased: true, upper: true },
+    { text: "a", cased: true, upper: false },
+    { text: "ạ", cased: true, upper: false },
+    { text: "ß", cased: true, upper: false },
+    { text: "ǅ", cased: true, upper: false },
+    { text: "日", cased: false, upper: false },
+    { text: "1", cased: false, upper: false },
+    { text: " ", cased: false, upper: false },
+    { text: "!", cased: false, upper: false },
+  ];
+  const samples = [];
+  function generate(prefix, symbols, depth) {
+    samples.push({ text: prefix, symbols });
+    if (depth === 3) return;
+    for (const item of alphabet) generate(prefix + item.text, [...symbols, item], depth + 1);
+  }
+  generate("", [], 0);
+
+  const transforms = ["none", "uppercase", "lowercase", "capitalize"];
+  const translated = "Mình đã sẵn sàng 123!";
+  const expectedTransform = (transform) => transform === "uppercase"
+    ? translated.toUpperCase()
+    : transform === "lowercase" ? translated.toLowerCase()
+      : transform === "capitalize" ? translated.replace(/(^|\s)(\S)/g, (m, sp, ch) => sp + ch.toUpperCase())
+        : translated;
+  let states = 0;
+  let transitions = 0;
+  for (const sample of samples) {
+    const allUpper = sample.symbols.some((item) => item.cased) &&
+      sample.symbols.every((item) => !item.cased || item.upper);
+    assert.equal(isAllUppercase(sample.text), allUpper,
+      "only cased letters vote and any lowercase cased letter disables all-caps");
+    for (const automatic of [false, true]) for (const manual of transforms) {
+      const style = { ...defaultStyle(24), autoUppercase: automatic, textTransform: manual };
+      const expected = automatic ? (allUpper ? "uppercase" : "none") : manual;
+      const actual = effectiveTextTransform(style, sample.text);
+      assert.equal(actual, expected, "automatic mode derives from source; manual mode preserves selection");
+      assert.equal(applyTransform(translated, actual), expectedTransform(expected),
+        "the translated string is uppercased only when effective transform is uppercase");
+      assert.equal(style.textTransform, manual, "resolving a transform never mutates stored style");
+      states++;
+      transitions++;
+    }
+  }
+  for (const [legacy, expected] of [
+    [undefined, true], [{}, true], [{ textTransform: "none" }, true],
+    [{ textTransform: "uppercase" }, false], [{ textTransform: "lowercase" }, false],
+    [{ autoUppercase: false, textTransform: "none" }, false],
+    [{ autoUppercase: true, textTransform: "lowercase" }, true],
+  ]) assert.equal(autoUppercaseEnabled(legacy), expected);
+
+  // Negative control: treating uncased/empty strings as all-caps violates the spec.
+  const invalid = samples.find((sample) => !sample.symbols.some((item) => item.cased));
+  assert.throws(() => assert.equal(true, isAllUppercase(invalid.text)));
+
+  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+  const render = readFileSync(new URL("../../src/render.js", import.meta.url), "utf8");
+  const regions = readFileSync(new URL("../../src/regions.js", import.meta.url), "utf8");
+  assert.match(regions, /autoUppercase: true/);
+  assert.match(render, /const textTransform = regionTextTransform\(region\)/);
+  assert.match(main, /id="gAutoUppercase"/);
+  assert.match(main, /id="fldUppercase"/);
+  assert.match(main, /r\.style\.autoUppercase = false;\s*r\.style\.textTransform = e\.target\.checked \? "uppercase" : "none"/);
+  return { states, transitions };
+}
+
+/* ---------- 7. Detected-text cleanup context and fallback ---------- */
+
+function verifyCleanupPolicy() {
+  let states = 0;
+  let transitions = 0;
+  for (const width of [6, 12, 24]) for (const height of [6, 12, 24]) {
+    for (const x of [-4, 0, 3, 9, 20]) for (const y of [-4, 0, 3, 9, 20]) {
+      for (const w of [1, 4, 9]) for (const h of [1, 4, 9]) {
+        for (const context of [1, 6]) {
+          const r = { x, y, w, h };
+          const actual = cleanupCrop(r, width, height, context);
+          const fx0 = Math.max(0, Math.floor(x));
+          const fy0 = Math.max(0, Math.floor(y));
+          const fx1 = Math.min(width, Math.ceil(x + w));
+          const fy1 = Math.min(height, Math.ceil(y + h));
+          if (fx1 <= fx0 || fy1 <= fy0) {
+            assert.equal(actual, null, "an off-page region has no analysis crop");
+          } else {
+            assert.ok(actual, "a visible region always has an analysis crop");
+            assert.ok(actual.x >= 0 && actual.y >= 0);
+            assert.ok(actual.x + actual.w <= width && actual.y + actual.h <= height,
+              "analysis crop is clamped to the page");
+            assert.ok(actual.x <= fx0 && actual.y <= fy0 &&
+              actual.x + actual.w >= fx1 && actual.y + actual.h >= fy1,
+            "analysis crop contains the full original region plus clamped context");
+            assert.deepEqual(actual.focus, {
+              x: fx0 - actual.x, y: fy0 - actual.y,
+              w: fx1 - fx0, h: fy1 - fy0,
+            }, "focus identifies the original region in crop coordinates");
+            assert.ok(actual.focus.x >= 0 && actual.focus.y >= 0 &&
+              actual.focus.x + actual.focus.w <= actual.w &&
+              actual.focus.y + actual.focus.h <= actual.h);
+          }
+          states++;
+          transitions++;
+        }
+      }
+    }
+  }
+
+  for (const cls of ["text_bubble", "text_free", "manual"]) {
+    for (const eraseMode of ["text", "bubble", "none"]) {
+      for (const keep of [false, true]) for (const fill of [false, true]) {
+        for (const text of ["", "Translated"]) {
+          for (const requireText of [false, true]) {
+            const r = {
+              cls, shape: "rect", rot: 0, x: 4, y: 6, w: 14, h: 10, text,
+              style: { eraseMode, keep, fill },
+            };
+            const expected = cls !== "manual" && eraseMode === "text" &&
+              !keep && fill && (!requireText || !!text);
+            const hasFallback = cls !== "manual" && eraseMode === "text" && !keep && fill;
+            assert.equal(detectedEraseEligible(r, { requireText }), expected);
+            assert.equal(fallbackEraseShape(r) !== null, hasFallback,
+              "every eligible detected text region has a geometric fallback");
+            states++;
+            transitions++;
+          }
+        }
+      }
+    }
+  }
+
+  const fallback = { kind: "rect", x: 1, y: 2, w: 8, h: 7, rot: 0 };
+  const runsOptions = [undefined, null, [], [[2, 2, 1]], [[0, 1, 2], [4, 3, 1]]];
+  for (const runs of runsOptions) for (const suppliedFallback of [null, fallback]) {
+    const choice = chooseCleanup(runs, suppliedFallback);
+    if (runs?.length) {
+      assert.equal(choice.kind, "runs");
+      assert.equal(choice.runs, runs);
+    } else if (suppliedFallback) {
+      assert.deepEqual(choice, { kind: "fallback", shape: suppliedFallback });
+    } else {
+      assert.deepEqual(choice, { kind: "none" });
+    }
+    states++;
+    transitions++;
+  }
+  // Negative control: the former null-mask skip loses lettering when no sparse mask exists.
+  const oldSkip = (runs, geometric) => runs?.length ? { kind: "runs", runs }
+    : geometric ? { kind: "none" } : { kind: "none" };
+  assert.throws(() => assert.equal(oldSkip(null, fallback).kind, "fallback"));
+
+  const inpaint = readFileSync(new URL("../../src/inpaint.js", import.meta.url), "utf8");
+  const detected = readFileSync(new URL("../../src/detected-fill.js", import.meta.url), "utf8");
+  assert.match(inpaint, /chooseCleanup\(runs, fallbackShape\)/);
+  assert.match(inpaint, /cleanupCrop\(r, W, H\)/);
+  assert.match(inpaint, /focus: cropBox\.focus/);
+  assert.match(detected, /chooseCleanup\(runs, fallback\)/);
+  assert.doesNotMatch(inpaint, /if \(!runs\) \{\s*skipped\+\+;\s*continue;\s*\}/,
+    "an unavailable sparse mask must not silently skip an active region");
+  return { states, transitions };
+}
+
+/* ---------- 8. Focus-bounded sparse ink selection ---------- */
+
+function verifyFocusInkPolicy() {
+  const width = 12;
+  const height = 9;
+  let states = 0;
+  let transitions = 0;
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+    const at = (y * width + x) * 4;
+    pixels.fill(0, at, at + 3);
+    for (const fx of [0, 2, 5, 8, 10]) for (const fw of [1, 3, 6])
+      for (const fy of [0, 2, 4, 6]) for (const fh of [1, 2, 4]) {
+        const focus = { x: fx, y: fy, w: fw, h: fh };
+        const x1 = Math.min(width, fx + fw);
+        const y1 = Math.min(height, fy + fh);
+        const admitted = x >= fx && x < x1 && y >= fy && y < y1;
+        const runs = inkMaskRuns(pixels, width, height, { focus });
+        if (!admitted) {
+          assert.equal(runs, null, "context-only dark pixels outside the focus are never selected");
+        } else {
+          const selected = new Set();
+          for (const [rx, ry, length] of runs) {
+            for (let dx = 0; dx < length; dx++) selected.add(`${rx + dx},${ry}`);
+          }
+          const expected = new Set([
+            [x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1],
+          ].filter(([px, py]) =>
+            px >= 1 && px < width - 1 && py >= 1 && py < height - 1)
+            .map(([px, py]) => `${px},${py}`));
+          assert.deepEqual(selected, expected, "an in-focus interior component keeps exactly its one-pixel halo");
+        }
+        states++;
+        transitions++;
+      }
+  }
+  // Negative control: omitted focus is the full crop, so an interior pixel is selected.
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  pixels.fill(0, (4 * width + 5) * 4, (4 * width + 5) * 4 + 3);
+  const fullCrop = inkMaskRuns(pixels, width, height);
+  const outsideFocus = inkMaskRuns(pixels, width, height, { focus: { x: 0, y: 0, w: 2, h: 2 } });
+  assert.ok(fullCrop);
+  assert.equal(outsideFocus, null);
+  assert.notDeepEqual(outsideFocus, fullCrop);
+  return { states, transitions };
+}
+
 const results = {
   workspaceRevisions: verifyWorkspaceRevisions(),
   chapterIntegrity: verifyChapterIntegrity(),
   importLoop: verifyImportLoop(),
   imageRetryPolicy: verifyImageRetryPolicy(),
   previewRasterPipeline: await verifyPreviewRasterPipeline(),
+  uppercasePolicy: verifyUppercasePolicy(),
+  cleanupPolicy: verifyCleanupPolicy(),
+  focusInkPolicy: verifyFocusInkPolicy(),
 };
 console.log(JSON.stringify({
   model: "translator-workspace",

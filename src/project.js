@@ -21,6 +21,18 @@ export function createState() {
   };
 }
 
+function normalizeStoredStyle(style, size) {
+  const defaults = defaultStyle(size);
+  if (!style || typeof style !== "object" || Array.isArray(style)) return defaults;
+  return {
+    ...defaults,
+    ...style,
+    autoUppercase: typeof style.autoUppercase === "boolean"
+      ? style.autoUppercase
+      : style.textTransform == null || style.textTransform === "none",
+  };
+}
+
 let dbPromise = null;
 function openDB() {
   if (dbPromise) return dbPromise;
@@ -127,6 +139,7 @@ export async function restore() {
   for (const p of pages) if (!byId.has(p.id)) state.pages.push(p);
   state.pages.forEach((p) => {
     p.regions = p.regions || [];
+    for (const r of p.regions) r.style = normalizeStoredStyle(r.style, r.h);
   });
   state.activeId = meta?.activeId && byId.has(meta.activeId) ? meta.activeId : state.pages[0]?.id || null;
   state.name = meta?.name || "";
@@ -135,6 +148,7 @@ export async function restore() {
   state.styles = meta?.styles || [];
   state.palette = meta?.palette || [];
   if (meta?.settings) Object.assign(state.settings, meta.settings);
+  state.settings.style = normalizeStoredStyle(state.settings.style, 24);
   return state;
 }
 
@@ -265,6 +279,9 @@ function archiveStyle(value, size, fail) {
   if (value != null && !archiveObject(value)) fail();
   const defaults = defaultStyle(size);
   const style = { ...defaults, ...value };
+  if (value && typeof value.autoUppercase !== "boolean") {
+    style.autoUppercase = value.textTransform == null || value.textTransform === "none";
+  }
   for (const key of ["color", "fillColor", "outlineColor"]) {
     style[key] = normalizeHexColor(style[key], defaults[key]);
   }
@@ -274,6 +291,7 @@ function archiveStyle(value, size, fail) {
   for (const key of ["size", "lineHeight", "feather", "eraseInset", "outlineWidth"]) {
     if (!Number.isFinite(style[key])) fail();
   }
+  if (typeof style.autoUppercase !== "boolean") fail();
   return style;
 }
 

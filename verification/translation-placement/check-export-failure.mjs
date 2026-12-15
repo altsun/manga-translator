@@ -4,7 +4,8 @@ import { runInNewContext } from "node:vm";
 import { exportPageBlob, pageCanvasContext, assertPageCanvasAlive } from "../../src/render.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
-const handlers = main.slice(main.indexOf("function pageRasterError("), main.indexOf("function maybeNameProject("));
+const handlers = main.slice(main.indexOf("function pageRasterError("), main.indexOf("function maybeNameProject("))
+  .replaceAll("\r\n", "\n");
 const modes = ["ok", "null-context", "silent", "lost", "null-blob", "empty-blob", "wrong-type", "throws"];
 const oldDocument = globalThis.document;
 const outcomes = [];
@@ -51,10 +52,13 @@ try {
 
 async function observe(source, input, action, selected = 0) {
   const pages = input.map((mode, i) => ({ name: `p${i+1}.png`, mode, cleanBlob: {}, regions: [] }));
+  const chapter = {};
   const statuses = [], exports = [], added = [];
   let generated = 0;
-  const globals = {
-    state: { pages, name:"fixture" }, activePage: () => pages[selected], busy:false,
+  let globals;
+  globals = {
+    state: { pages, chapters: [chapter], name:"fixture" }, activePage: () => pages[selected], busy:false,
+    activeChapter: project => project.chapters[0], chapterLabel: () => "chapter",
     setBusy: v => { globals.busy = v; }, setStatus: (...s) => statuses.push(s),
     workingImage: async p => ({ mode:p.mode }), getPageImage: async () => ({img:{}}),
     globalTextStyle: () => ({size:24}), nextFrame: async () => {}, console: {error(){}},
@@ -68,6 +72,7 @@ async function observe(source, input, action, selected = 0) {
       async generateAsync() { generated++; return {}; }
     },
   };
+  Object.defineProperty(chapter, "pages", { get: () => globals.state.pages });
   const before = JSON.stringify(pages);
   await runInNewContext(source + "\n" + action + "()", globals);
   const firstBad = action === "exportPng" ? (input[selected] === "ok" ? -1 : selected) : input.findIndex(x => x !== "ok");
@@ -98,7 +103,10 @@ console.log(`Raster failure: ${outcomes.length} renderer outcomes, ${cases} hand
 // cancelled work nor error handling may publish into the replacement project.
 async function observeReplacement(source, { kind, at, error, rename = false, change }) {
   const pages = ["first", "second", "third"].map(name => ({ name: name+".png", regions: [] }));
-  const original = { pages, name: "old-project" };
+  const original = { pages, chapters: [], name: "old-project" };
+  const chapter = {};
+  Object.defineProperty(chapter, "pages", { get: () => original.pages });
+  original.chapters.push(chapter);
   const replacement = { pages: [], name: "new-project" };
   const marker = "replacement status";
   const events = [], downloads = [];
@@ -122,6 +130,7 @@ async function observeReplacement(source, { kind, at, error, rename = false, cha
   const ctx = {
     state: original, busy: false,
     activePage: () => ctx.state.pages[0],
+    activeChapter: project => project.chapters[0], chapterLabel: () => "chapter",
     setBusy: value => { ctx.busy = value; },
     setStatus: message => events.push("status:"+message),
     globalTextStyle: () => ({ size:24 }),
@@ -139,19 +148,29 @@ async function observeReplacement(source, { kind, at, error, rename = false, cha
   assert.ok(touched, "scheduled boundary reached");
   assert.equal(ctx.busy, false, "export releases busy");
   if (rename) {
-    assert.deepEqual(downloads, [kind === "exportZip" ? "old-project.zip" : "old-project_first.translated.png"],
+    assert.deepEqual(downloads, [kind === "exportZip" ? "old-project_chapter.zip" : "old-project_first.translated.png"],
       "filename belongs to initiating workspace");
   } else if (change) {
     assert.equal(ctx.state, original);
-    assert.equal(downloads.length, 0, "no obsolete page download");
-    const later = events.slice(events.indexOf(marker) + 1);
-    const expected = kind === "exportZip" ? 1 : 0;
-    assert.equal(later.length, expected, "no more pages, progress or export errors after a list change");
-    if (expected) assert.match(later[0], /^status:Đã hủy xuất ZIP vì danh sách trang thay đổi/);
+    const aborted = pages.some(page => !original.pages.includes(page));
+    if (aborted) {
+      assert.equal(downloads.length, 0, "no obsolete page download");
+      const later = events.slice(events.indexOf(marker) + 1);
+      const expected = kind === "exportZip" ? 1 : 0;
+      assert.equal(later.length, expected, "no more pages, progress or export errors after a list change");
+      if (expected) assert.match(later[0], /^status:Đã hủy xuất ZIP vì danh sách trang thay đổi/);
+    } else {
+      assert.equal(downloads.length, error ? 0 : 1,
+        "exports remain valid when added/reordered pages leave every job intact unless that boundary itself failed");
+    }
   } else {
     assert.equal(ctx.state, replacement);
     assert.equal(downloads.length, 0, "no stale download");
-    assert.deepEqual(events.slice(events.indexOf(marker) + 1), [], "no stale progress, error or next page");
+    const later = events.slice(events.indexOf(marker) + 1);
+    assert.ok(later.every(message =>
+      message === "status:Đã hủy xuất ZIP vì danh sách trang thay đổi. Bấm Xuất ZIP để thử lại."),
+    "only a cancellation notice may follow replacement, never progress, error or another page");
+    assert.ok(later.length <= 1);
   }
 }
 
@@ -168,9 +187,12 @@ for (const kind of ["exportZip","exportPng"]) {
 }
 
 for (const [mutant, at, error, pattern] of [
-  [handlers.replaceAll("if (!canContinue()) return;", ""), 1, false, /no stale download/],
-  [handlers.replace("if (!canContinue()) return;\n    download(out, filename);", "download(out, filename);"), 7, false, /no stale download/],
-  [handlers.replace("if (canContinue()) {\n      console.error", "{\n      console.error"), 7, true, /no stale progress/],
+  [handlers.replace("if (state !== project) return false;", "if (state !== project) return true;"),
+    1, false, /no stale download/],
+  [handlers.replace("if (!cancelCheck()) return;\n    download(out, filename);", "download(out, filename);"),
+    7, false, /no stale download/],
+  [handlers.replace("if (cancelCheck()) {\n      console.error", "{\n      console.error"),
+    7, true, /only a cancellation notice/],
 ]) {
   assert.notEqual(mutant, handlers);
   await assert.rejects(observeReplacement(mutant, {kind:"exportZip", at, error}), pattern);
@@ -195,11 +217,11 @@ for (const error of [false,true]) {
 }
 
 const ignoresList = handlers.replace(
-  /    if \(project.pages === sourcePages[\s\S]*?=== page\)\) return true;/,
-  "    return true;",
+  "if (state !== project) return false;\n    return jobs.every(({ page, chapter }) => project.chapters.includes(chapter) && chapter.pages.includes(page));",
+  "return state === project;",
 );
 const lateListCheck = handlers.replace(
-  "if (!canContinue()) return;\n    download(out, filename);", "download(out, filename);",
+  "if (!cancelCheck()) return;\n    download(out, filename);", "download(out, filename);",
 );
 for (const [mutant, at] of [[ignoresList,1], [lateListCheck,7]]) {
   assert.notEqual(mutant, handlers);

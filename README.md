@@ -9,9 +9,11 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Nhận diện bong bóng & ô chữ** bằng model RT-DETR v2 (ONNX, chạy client-side).
 - **OCR** (Tesseract.js) theo từng vùng, kèm tiền xử lý ảnh (xám hoá + Otsu) cho chữ truyện sạch hơn.
 - **Xoá chữ AI** bằng LaMa manga (inpainting), giữ nét vẽ/viền bong bóng.
+- **Xoá chữ gốc triệt để**: phân tích nới ngữ cảnh quanh vùng nhận diện để không bỏ sót nét chữ sát mép; vùng khó tách chữ dùng vùng chữ đầy đủ có giới hạn thay vì bỏ qua.
 - **Dịch**:
   - Offline miễn phí (Transformers.js — opus-mt Anh↔Việt).
   - Hoặc **Gemini API** (đọc chữ + dịch theo ngữ cảnh) — tuỳ chọn, cần API key.
+- **Tự viết hoa theo bản gốc**: mặc định bật khi nguyên văn viết hoa hết và tắt khi nguyên văn có chữ thường; vẫn có thể đặt thủ công cho từng vùng.
 - **Khung đối chiếu** bản gốc | bản dịch, zoom sát từng vùng (double-click vào khung).
 - **Sắp xếp danh sách trang** đúng thứ tự (natural sort), báo trạng thái từng trang (chưa nhận diện / chưa dịch / dở dang / đã dịch) + **lọc nhanh bằng badge**.
 - **Tăng tốc WebGPU** (mặc định bật): chạy model detect/inpaint trên **GPU (Metal)** — nhanh và mát máy hơn WASM; tự quay về CPU nếu trình duyệt không hỗ trợ (menu ⋯).
@@ -80,7 +82,7 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh và pipeline downsample riêng cho preview bản dịch. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn và chính sách vùng phân tích/xoá dự phòng khi tách chữ. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
 Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
 
