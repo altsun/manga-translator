@@ -18,6 +18,7 @@ import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
 import { geminiTranslatePage, listGeminiModels } from "./gemini.js";
 import { geminiTargets, translateGeminiTargets } from "./gemini-batch.js";
+import { automaticMessage, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
   buildRegions,
@@ -45,7 +46,6 @@ import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
   keepOriginalEnabled,
-  pageAutomationEligible,
   pageMatchesFilter,
   pageRenderPolicy,
   pageStatus,
@@ -2210,11 +2210,19 @@ async function applyBrush() {
     setStatus("Chưa tô vùng nào.");
     return;
   }
-  if (busy) return;
+  if (busy || projectOpen.active) return;
+  const project = state;
+  const { imageBlob, cleanBlob, brushMask } = page;
+  const strokesKey = JSON.stringify(strokes);
+  const canPublish = () => !projectOpen.active && state === project &&
+    project.pages.includes(page) && !page.pending && !keepOriginalEnabled(page) &&
+    page.imageBlob === imageBlob && page.cleanBlob === cleanBlob &&
+    page.brushMask === brushMask && JSON.stringify(brushMask.strokes) === strokesKey;
   setBusy(true);
   try {
     setStatus("Đang chuẩn bị xoá vùng đã tô…", true);
     const base = page.cleanBlob ? (await getCleanImage(page)).img : (await getPageImage(page)).img;
+    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
     const mask = strokesToCanvas(page);
     const out = await inpaintRaster(base, mask, {
       onProgress: ({ phase, ratio }) => {
@@ -2224,7 +2232,10 @@ async function applyBrush() {
       },
     });
     if (out) {
-      page.cleanBlob = await canvasToBlob(out, "image/png");
+      const cleaned = await canvasToBlob(out, "image/png");
+      if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
+      if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+      page.cleanBlob = cleaned;
       dropCleanImage(page.id);
       page.brushMask = null;
       renderBrush();
@@ -3207,7 +3218,7 @@ function updatePageInfo() {
 
 /* ---------------- Detection ---------------- */
 
-async function runDetect(pageArg) {
+async function runDetect(pageArg, { canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
@@ -3215,6 +3226,7 @@ async function runDetect(pageArg) {
     return;
   }
   const { img } = await getPageImage(page);
+  if (canPublish && !canPublish()) return false;
   const t0 = performance.now();
   setBusy(true);
   setStatus("Đang tải model nhận diện…", true);
@@ -3227,6 +3239,7 @@ async function runDetect(pageArg) {
       },
     });
     setStatus(`Nhận diện xong: ${dets.length} đối tượng. Đang tạo vùng…`, true);
+    if (canPublish && !canPublish()) return false;
     const splitDets = splitImageTextDetectionRows(img, dets);
     const regions = buildRegions(splitDets);
     regions.forEach(applyGlobalToRegion);
@@ -3237,9 +3250,11 @@ async function runDetect(pageArg) {
     schedulePersist();
     const ep = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
     setStatus(`Đã tạo ${regions.length} vùng dịch (${Math.round(performance.now() - t0)}ms · ${ep}).`, false, true);
+    return true;
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi nhận diện: ${err.message}`);
+    return false;
   } finally {
     setBusy(false);
   }
@@ -3294,7 +3309,7 @@ function looksGarbled(text) {
   return letters / t.length < 0.5;
 }
 
-async function runOcr(pageArg) {
+async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
@@ -3306,28 +3321,44 @@ async function runOcr(pageArg) {
     return;
   }
   const { img } = await getPageImage(page);
+  if (canPublish && !canPublish()) return false;
   const lang = els.ocrLang.value;
   const mode = state.settings.ocrMode || "region";
   setBusy(true);
   try {
     if (mode === "region") {
-      const targets = page.regions.filter((r) => !r.style.keep);
+      const targets = page.regions.filter((r) => missingOnly ? needsAutoOcr(r) : !r.style.keep);
+      let failed = 0;
+      const results = new Map();
       for (let i = 0; i < targets.length; i++) {
         setStatus(`OCR theo vùng ${i + 1}/${targets.length}…`, true);
         const r = targets[i];
         try {
-          r.source = await ocrCanvas(img, { x: r.x, y: r.y, w: r.w, h: r.h }, { lang, padding: 8 });
+          if (canPublish && !canPublish()) return false;
+          if (missingOnly && !needsAutoOcr(r)) continue;
+          const source = await ocrCanvas(img, { x: r.x, y: r.y, w: r.w, h: r.h }, { lang, padding: 8 });
+          if (canPublish) results.set(r, source);
+          else r.source = source;
         } catch {
-          /* giữ nguyên văn cũ nếu lỗi */
+          failed++; // giữ nguyên văn cũ nếu lỗi
         }
         await nextFrame();
+      }
+      if (canPublish && !canPublish()) return false;
+      for (const [region, source] of results) region.source = source;
+      if (failed) {
+        opUI();
+        schedulePersist();
+        setStatus(`OCR lỗi ${failed} vùng. Chỉnh nguyên văn hoặc thử lại.`);
+        return false;
       }
     } else {
       const { words } = await recognize(img, {
         lang,
         onProgress: ({ phase, ratio }) => setStatus(`OCR (${phase})… ${Math.round(ratio * 100)}%`, true),
       });
-      assignWordsToRegions(page.regions, words);
+      if (canPublish && !canPublish()) return false;
+      assignWordsToRegions(missingOnly ? page.regions.filter(needsAutoOcr) : page.regions, words);
     }
     opUI();
     schedulePersist();
@@ -3339,9 +3370,11 @@ async function runOcr(pageArg) {
     } else {
       setStatus(`OCR xong (${lang}, ${mode === "region" ? "theo vùng" : "cả trang"}). Chỉnh lại nguyên văn nếu cần.`, false, true);
     }
+    return true;
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi OCR: ${err.message}`);
+    return false;
   } finally {
     setBusy(false);
   }
@@ -3390,32 +3423,33 @@ function tmRememberSoon(src, dst) {
   tmPending = { model: state, src, dst };
   flushTm();
 }
-// Điền sẵn từ TM cho vùng có nguyên văn nhưng chưa dịch; trả về số vùng đã điền.
-function prefillFromTM(page) {
-  if (state.settings.useTM === false) return 0;
-  let n = 0;
+// Collect translation-memory matches without publishing them while a provider
+// is running. Manual translation can still apply them immediately.
+function translationMemoryMatches(page) {
+  const matches = new Map();
+  if (state.settings.useTM === false) return matches;
   for (const r of page.regions) {
     if (r.style.keep || (r.text || "").trim()) continue;
     const src = (r.source || "").trim();
     if (!src) continue;
     const t = tmLookup(src);
-    if (t) {
-      r.text = t;
-      n++;
-    }
+    if (typeof t === "string" && t.trim()) matches.set(r, t);
   }
-  return n;
+  return matches;
+}
+function applyTranslationMemory(matches) {
+  for (const [region, text] of matches) region.text = text;
 }
 
-async function runTranslate(pageArg) {
+async function runTranslate(pageArg, options) {
   const page = pageArg || activePage();
   if (keepOriginalEnabled(page)) {
     setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dịch.");
     return;
   }
   const provider = state.settings.transProvider || "offline";
-  if (provider === "gemini") return runGeminiTranslate(page);
-  return runOfflineTranslate(page);
+  if (provider === "gemini") return runGeminiTranslate(page, options);
+  return runOfflineTranslate(page, options);
 }
 
 // Tự động 1 trang: Nhận diện → (OCR nếu Offline) → Dịch → Xoá chữ
@@ -3423,29 +3457,30 @@ function geminiKeyReady() {
   return !!(els.geminiKey && (els.geminiKey.value || "").trim());
 }
 function providerNeedsKey() {
-  return (state.settings.transProvider || "gemini") === "gemini" && !geminiKeyReady();
+  return state.settings.transProvider === "gemini" && !geminiKeyReady();
 }
 
 async function autoProcessPage(page) {
-  if (keepOriginalEnabled(page)) return { kept: true };
-  if (providerNeedsKey()) return false;
-  if (!page.regions.length) {
-    await runDetect(page);
-    if (!page.regions.length) return false;
-  }
-  const provider = state.settings.transProvider || "offline";
-  const active = page.regions.filter((r) => !r.style.keep);
-  const needOcr = provider !== "gemini" && active.some((r) => !(r.source || "").trim());
-  if (needOcr) await runOcr(page);
-  await runTranslate(page);
-  const cleanup = await runInpaint(page);
-  return cleanup?.skipped || cleanup?.failed ? cleanup : true;
+  const model = state;
+  const { imageBlob } = page;
+  const { transProvider, ocrMode } = state.settings;
+  const direction = els.transDir.value;
+  const language = els.ocrLang.value;
+  const threshold = els.threshold.value;
+  return processAutomaticPage(page, {
+    isCurrent: () => !projectOpen.active && state === model && state.pages.includes(page) &&
+      page.imageBlob === imageBlob && state.settings.transProvider === transProvider &&
+      state.settings.ocrMode === ocrMode && els.transDir.value === direction &&
+      els.ocrLang.value === language && els.threshold.value === threshold,
+    detect: runDetect, ocr: runOcr, translate: runTranslate, cleanup: runInpaint,
+    offline: state.settings.transProvider !== "gemini", needsKey: providerNeedsKey,
+  });
 }
 
 let autoRunning = false;
 async function runAuto() {
   const page = activePage();
-  if (!page || autoRunning || queueRunning) return;
+  if (!page || busy || autoRunning || queueRunning) return;
   if (!state.pages.length) {
     setStatus("Chưa có trang nào. Thêm ảnh trước.");
     return;
@@ -3454,18 +3489,12 @@ async function runAuto() {
     setStatus("Trang này đang được giữ nguyên — bấm “Giữ nguyên trang” để tắt trước khi tự động xử lý.");
     return;
   }
-  if (providerNeedsKey()) {
-    setStatus("Đang dùng Gemini nhưng chưa có API key — mở menu ⋯ để nhập (hoặc đổi Nguồn dịch sang Offline).");
-    return;
-  }
   autoRunning = true;
   syncPageKeepUI();
   els.btnAuto.disabled = true;
   try {
-    const ok = await autoProcessPage(page);
-    if (ok?.failed) setStatus("Tự động: chưa xoá được chữ; nền đang lưu không đổi.");
-    else if (ok?.skipped) setStatus(`Tự động: ${ok.skipped} vùng chưa xoá vì khó tách chữ; có thể dùng Cọ tẩy.`);
-    else setStatus(ok ? "Tự động xong trang này." : "Tự động: không phát hiện được vùng nào.", false, ok);
+    const result = await autoProcessPage(page);
+    setStatus(automaticMessage(result), false, result.status === "done");
   } catch (err) {
     console.error(err);
     setStatus(`Tự động lỗi: ${err.message}`);
@@ -3517,14 +3546,10 @@ function queueAutoPages(ids) {
   }
 }
 function queueAutoAll() {
-  const ids = state.pages.filter((p) => pageAutomationEligible(p) && pageStatus(p) !== "done")
-    .map((p) => p.id);
+  if (busy || autoRunning || queueRunning) return;
+  const ids = state.pages.filter(needsAutomation).map((p) => p.id);
   if (!ids.length) {
-    setStatus("Không có trang nào cần tự động (tất cả đã xong hoặc được giữ nguyên).");
-    return;
-  }
-  if (providerNeedsKey()) {
-    setStatus("Đang dùng Gemini nhưng chưa có API key — mở menu ⋯ để nhập (hoặc đổi Nguồn dịch sang Offline).", true);
+    setStatus("Không còn trang chờ dịch. Nếu cần xoá chữ, chọn Tự động trang.");
     return;
   }
   queueAutoPages(ids);
@@ -3541,8 +3566,8 @@ async function runQueue() {
   queueCancel = false;
   queueDone = 0;
   queueTotal = queue.length;
-  let skippedMasks = 0;
-  let failedCleanup = 0;
+  let completed = 0;
+  const notes = [];
   syncPageKeepUI();
   els.btnAuto.disabled = true;
   els.btnAutoAll.disabled = true;
@@ -3551,24 +3576,25 @@ async function runQueue() {
     while (queue.length && !queueCancel) {
       const id = queue.shift();
       const page = state.pages.find((p) => p.id === id && !p.pending);
-      if (!page) continue;
+      if (!page) {
+        notes.push("Bỏ qua trang đã thay đổi.");
+        continue;
+      }
       queueCurrent = page;
       updateQueueUI();
       try {
         const result = await autoProcessPage(page);
-        skippedMasks += result?.skipped || 0;
-        if (result?.failed) failedCleanup++;
+        if (result.status === "done") completed++;
+        else notes.push(`Trang ${pageNumber(id)}: ${automaticMessage(result)}`);
       } catch (err) {
-        failedCleanup++;
         console.error(err);
+        notes.push(`Trang ${pageNumber(id)}: lỗi tự động.`);
       }
       queueDone++;
       updateQueueUI();
     }
-    const summary = queueCancel ? "Đã dừng hàng đợi." : `Tự động cả bộ xong ${queueDone}/${queueTotal} trang.`;
-    const skippedNote = skippedMasks ? ` Chưa xoá ${skippedMasks} vùng khó tách chữ.` : "";
-    const failNote = failedCleanup ? ` Không hoàn tất xử lý ${failedCleanup} trang.` : "";
-    setStatus(summary + skippedNote + failNote, false, !skippedNote && !failNote && !queueCancel);
+    const summary = queueCancel ? "Đã dừng hàng đợi." : `Tự động: hoàn tất ${completed}/${queueTotal} trang.`;
+    setStatus([summary, ...notes].join(" "), false, !queueCancel && completed === queueTotal);
   } finally {
     bgMode = false;
     queueRunning = false;
@@ -3596,19 +3622,22 @@ function closeHelp() {
   els.helpModal.classList.add("hidden");
 }
 
-async function runOfflineTranslate(pageArg) {
+async function runOfflineTranslate(pageArg, { canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   const dir = els.transDir.value;
-  prefillFromTM(page);
+  const matches = translationMemoryMatches(page);
+  if (!canPublish) applyTranslationMemory(matches);
   const targets = page.regions.filter(
-    (r) => (r.source || "").trim() && !(r.text || "").trim() && !r.style.keep,
+    (r) => (r.source || "").trim() && !(r.text || "").trim() && !r.style.keep && !matches.has(r),
   );
   if (!targets.length) {
+    if (canPublish && !canPublish()) return false;
+    applyTranslationMemory(matches);
     opUI();
     schedulePersist();
     setStatus("Không có vùng nào cần dịch (cần OCR nguyên văn trước, hoặc đã khớp TM/mọi vùng đã dịch).");
-    return;
+    return true;
   }
   setBusy(true);
   try {
@@ -3617,19 +3646,24 @@ async function runOfflineTranslate(pageArg) {
     const out = await translateBatch(texts, dir, ({ ratio }) =>
       setStatus(`Đang tải model dịch… ${Math.round(ratio * 100)}%`, true),
     );
+    if (canPublish && !canPublish()) return false;
+    if (canPublish) applyTranslationMemory(matches);
     targets.forEach((r, i) => {
-      const t = out[i] || "";
-      if (t) {
+      const t = out[i];
+      if (typeof t === "string" && t.trim() && !r.style.keep && !(r.text || "").trim()) {
         r.text = t;
         tmRemember(r.source, t);
       }
     });
     opUI();
     schedulePersist();
-    setStatus(`Đã gợi ý dịch ${targets.length} vùng (${DIRECTIONS[dir]?.label || dir}). Sửa lại nếu cần.`, false, true);
+    const translated = targets.filter((r) => (r.text || "").trim()).length;
+    setStatus(`Đã gợi ý dịch ${translated}/${targets.length} vùng (${DIRECTIONS[dir]?.label || dir}). Sửa lại nếu cần.`, false, translated === targets.length);
+    return true;
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi dịch: ${err.message}`);
+    return false;
   } finally {
     setBusy(false);
   }
@@ -3722,7 +3756,7 @@ async function callGeminiWithRetry(opts, modelOrder, count) {
   throw err;
 }
 
-async function runGeminiTranslate(pageArg) {
+async function runGeminiTranslate(pageArg, { canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   const key = (els.geminiKey.value || "").trim();
@@ -3734,19 +3768,42 @@ async function runGeminiTranslate(pageArg) {
     setStatus("Chưa có vùng nào. Bấm “Nhận diện” trước.");
     return;
   }
-  prefillFromTM(page);
-  const targets = geminiTargets(page.regions);
+  const matches = translationMemoryMatches(page);
+  if (!canPublish) applyTranslationMemory(matches);
+  const targets = geminiTargets(page.regions).filter(r => !matches.has(r));
   if (!targets.length) {
+    if (canPublish && !canPublish()) return false;
+    applyTranslationMemory(matches);
     renderOverlay();
     renderRegionsList();
     renderFields();
     schedulePersist();
     setStatus("Mọi vùng đã có bản dịch (kể cả khớp từ TM).");
-    return;
+    return true;
   }
-  setBusy(true);
+  const current = () => !canPublish || canPublish();
+  const requireCurrent = () => {
+    if (!current()) throw new Error("Trang hoặc nguồn dịch đã thay đổi.");
+  };
+  const staged = [];
   let completed = 0;
+  const publish = (updates, includeMemory = false) => {
+    if (includeMemory) applyTranslationMemory(matches);
+    for (const update of updates) {
+      const r = update.target;
+      if (r.style.keep || (r.text || "").trim()) continue;
+      if (update.source && !(r.source || "").trim()) r.source = update.source;
+      r.text = update.text;
+      if (r.source) tmRemember(r.source, update.text);
+      completed++;
+    }
+    opUI();
+    if (!bgMode && activePage()) updatePageBadge(activePage().id);
+    schedulePersist();
+  };
+  setBusy(true);
   try {
+    setStatus(`Đang gửi ${targets.length} vùng cho Gemini…`, true);
     const dir = els.transDir.value;
     const baseOpts = {
       apiKey: key,
@@ -3762,7 +3819,9 @@ async function runGeminiTranslate(pageArg) {
     const outcome = await translateGeminiTargets({
       targets,
       runBatch: async (batch) => {
+        requireCurrent();
         const canvas = await buildNumberedImage(page, batch);
+        requireCurrent();
         const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
         return await callGeminiWithRetry({
           ...baseOpts,
@@ -3773,42 +3832,37 @@ async function runGeminiTranslate(pageArg) {
       onUsage: (usage) => {
         if (usage) addGeminiUsage(usage);
       },
-      onPass: ({ pass, missing }) => {
-        if (missing) {
+      onPass: ({ pass, translated, missing }) => {
+        if (current() && missing) {
           setStatus(
-            `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing}, đang dịch bù (lượt ${pass + 1})…`,
+            `Gemini đã dịch ${translated}/${targets.length} vùng — còn ${missing}, đang dịch bù (lượt ${pass + 1})…`,
             true,
           );
         }
       },
       applyUpdates: (updates) => {
-        for (const update of updates) {
-          const r = update.target;
-          if (update.source && !(r.source || "").trim()) r.source = update.source;
-          r.text = update.text;
-          if (r.source) tmRemember(r.source, update.text);
-          completed++;
-        }
-        opUI();
-        if (!bgMode && activePage()) updatePageBadge(activePage().id);
-        schedulePersist();
+        requireCurrent();
+        // Keep accepted chunks available on a later failure, without
+        // changing the auto coordinator's input snapshot mid-request.
+        if (canPublish) staged.push(...updates);
+        else publish(updates);
       },
     });
-    completed = outcome.translated;
+    requireCurrent();
+    if (canPublish && (staged.length || matches.size)) publish(staged.splice(0), true);
     const missing = outcome.remaining.length;
     if (missing) {
       setStatus(
         `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing} vùng dở dang. Bấm “Dịch” để thử lại.`,
       );
     } else {
-      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.`, false, true);
+      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.`, false, completed === targets.length);
     }
+    return true;
   } catch (err) {
+    if (!current()) return false;
+    if (canPublish && (staged.length || matches.size)) publish(staged.splice(0), true);
     console.error(err);
-    if (completed) {
-      opUI();
-      schedulePersist();
-    }
     const m = err.message || "";
     if (err.retryDelay) startGeminiCooldown(parseDuration(err.retryDelay));
     if (/quota|rate limit|exceeded|429/i.test(m)) {
@@ -3818,6 +3872,7 @@ async function runGeminiTranslate(pageArg) {
     } else {
       setStatus(`Lỗi Gemini: ${m}`);
     }
+    return false;
   } finally {
     setBusy(false);
     if (geminiCooldownUntil > Date.now()) els.btnTranslate.disabled = true;
@@ -3826,7 +3881,7 @@ async function runGeminiTranslate(pageArg) {
 
 /* ---------------- Xoá chữ bằng AI (LaMa inpaint) ---------------- */
 
-async function runInpaint(pageArg) {
+async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
@@ -3837,11 +3892,34 @@ async function runInpaint(pageArg) {
     setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
     return;
   }
-  const { img } = await getPageImage(page);
+  // AI rebuilds from the original. A saved raster can include hand-applied
+  // brush edits, even on legacy pages with no remaining brush strokes.
+  const project = state;
+  const { cleanBlob, imageBlob } = page;
+  // Other pages can still be edited while the batch queue runs. Compare
+  // the inputs used by inpaintImage, not independent translation placement.
+  const maskKey = () => JSON.stringify(page.regions.map(r => [
+    r.cls, r.shape, r.x, r.y, r.w, r.h, r.rot, r.quad,
+    r.style?.eraseMode, r.style?.keep, r.style?.fill,
+  ]));
+  const startMask = maskKey();
+  const canPublish = () => !projectOpen.active && state === project &&
+    state.pages.includes(page) && !page.pending &&
+    page.cleanBlob === cleanBlob && page.imageBlob === imageBlob &&
+    !keepOriginalEnabled(page) && startMask === maskKey() &&
+    (!automatic || ((!autoCurrent || autoCurrent()) && !cleanBlob && page.regions.length > 0 &&
+      !page.regions.some(r => !r.style?.keep && !(r.text || "").trim())));
+  if (!canPublish()) return { failed: true };
+  if (cleanBlob && !confirm("Xoá chữ AI lại từ ảnh gốc? Nền đã lưu và các chỉnh sửa bằng cọ đã áp dụng sẽ bị thay thế.")) {
+    setStatus("Đã giữ nguyên nền đang lưu.");
+    return { cancelled: true };
+  }
   const tInpaint0 = performance.now();
   setBusy(true);
   try {
     setStatus("Đang kiểm tra vùng chữ cần xoá…", true);
+    const { img } = await getPageImage(page);
+    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
     const { canvas, processed, skipped, flat, fallback } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
@@ -3850,13 +3928,16 @@ async function runInpaint(pageArg) {
         else setStatus("Đang khởi tạo model xoá chữ…", true);
       },
     });
-    if (!processed) {
+    // A partial automatic raster would suppress all future retries, because
+    // cleanBlob is also the only evidence of prior manual brush edits.
+    if (!processed || (automatic && skipped > 0)) {
       if (skipped) setStatus(`Giữ nguyên nền đang lưu: ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
       else setStatus("Không có vùng nào cần xoá chữ.");
-      return { skipped };
+      return { skipped, processed };
     }
     const cleaned = await canvasToBlob(canvas, "image/png");
-    if (!cleaned) throw new Error("Không tạo được ảnh nền sạch.");
+    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
+    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
     page.cleanBlob = cleaned;
     dropCleanImage(page.id);
     schedulePersist();
@@ -3869,7 +3950,7 @@ async function runInpaint(pageArg) {
     else if (fallback) setStatus(`Đã xoá chữ ${processed} vùng (${fallback} vùng dùng vùng chữ đầy đủ để không còn sót chữ gốc).`, false, true);
     else if (flat) setStatus(`Đã xoá ${processed} vùng (${flat} nền phẳng, ${processed - flat} LaMa).`, false, true);
     else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
-    return { skipped };
+    return { skipped, processed };
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi xoá chữ: ${err.message}`);

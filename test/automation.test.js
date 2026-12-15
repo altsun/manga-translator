@@ -1,0 +1,320 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as automation from "../src/automation.js";
+import { geminiTargets, translateGeminiTargets } from "../src/gemini-batch.js";
+import { keepOriginalEnabled } from "../src/page-policy.js";
+
+// Exercise the real click/queue handlers, OCR and both translators offline.
+// Replace the model, image, storage and DOM boundaries, not the orchestration.
+const code = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+function section(start, end) {
+  const i = code.indexOf(start);
+  const j = code.indexOf(end, i);
+  assert.ok(i >= 0 && j > i, start);
+  return code.slice(i, j);
+}
+const handlers = section("async function runDetect(", "// Vẽ ảnh trang") +
+  section("async function runGeminiTranslate(", "/* ---------------- Xoá chữ bằng");
+let nextRegion = 0;
+const region = (source = "", text = "", keep = false) => ({ id: String(++nextRegion), source, text, style: { keep } });
+const noop = () => {};
+function fixture(pages, overrides = {}) {
+  const events = [];
+  const state = { pages, settings: { transProvider: "offline" }, display: {}, tm: [] };
+  const els = {
+    threshold: {}, ocrLang: {}, transDir: { value: "en-vi" }, geminiKey: { value: "synthetic" },
+    geminiModel: { options: [] }, btnAuto: {}, btnAutoAll: {},
+    queueInfo: { classList: { add: noop, remove: noop } }, queueText: {},
+  };
+  const projectOpen = { active: false };
+  const env = {
+    ...automation, state, els, projectOpen, geminiTargets, translateGeminiTargets,
+    splitImageTextDetectionRows: (_img, dets) => dets, keepOriginalEnabled, activePage: () => pages[0],
+    busy: false, bgMode: false, console: { error: noop }, debounce: () => noop,
+    geminiCooldownUntil: 0, DIRECTIONS: {}, setTimeout: noop, setBusy: noop,
+    setStatus: (...args) => events.push(args), syncPageKeepUI: noop, refreshIcons: noop,
+    renderOverlay: noop, renderRegionsList: noop, renderFields: noop, renderPages: noop,
+    opUI: noop, schedulePersist: noop, nextFrame: noop, updatePageBadge: noop, updatePageInfo: noop,
+    getPageImage: async () => ({ img: {} }), addGeminiUsage: noop, selectedId: null,
+    runInpaint: noop, buildRegions: (boxes) => boxes, applyGlobalToRegion: noop, ...overrides,
+  };
+  const api = new Function(...Object.keys(env), handlers +
+    "\nreturn { autoProcessPage, runAuto, queueAutoAll, running: () => queueRunning };")(...Object.values(env));
+  return { ...api, events, els, state, projectOpen };
+}
+
+test("offline retries only missing work, never erases on blank or rejected output", async () => {
+  const page = { regions: [region(), region("edited"), region("", "manual"), region("", "", true)] };
+  const calls = [];
+  const results = [new Error("provider failed"), ["đã dịch", "  "], ["dịch lại"]];
+  const app = fixture([page], {
+    ocrCanvas: async () => { calls.push("ocr"); return "read"; },
+    translateBatch: async (texts) => {
+      calls.push(texts);
+      const next = results.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    runInpaint: async (p, options) => {
+      calls.push(options);
+      p.cleanBlob = {};
+      return { skipped: 0 };
+    },
+  });
+  await app.runAuto();
+  assert.match(app.events.at(-1)[0], /Dịch chưa xong/);
+  assert.deepEqual(app.events.at(-1).slice(1), [false, false]);
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "partial", missing: 1 });
+  assert.deepEqual(calls, ["ocr", ["read", "edited"], ["read", "edited"]]);
+  await app.runAuto();
+  assert.deepEqual(app.events.at(-1).slice(1), [false, true]);
+  assert.deepEqual(calls.slice(3).map((call) => Array.isArray(call) ? call : call.automatic), [["edited"], true]);
+  assert.equal(page.regions[2].text, "manual");
+  assert.equal(page.regions[3].source, "");
+  assert.equal((await app.autoProcessPage(page)).status, "preserved");
+  assert.equal(calls.length, 5);
+});
+
+test("failed detection, no regions, and per-region OCR errors are distinct from cleanup", async () => {
+  const page = { regions: [] };
+  let count = 0;
+  const app = fixture([page], {
+    detect: async () => {
+      if (++count === 1) throw new Error("detect");
+      return count === 2 ? [] : [region(), region()];
+    },
+    ocrCanvas: async () => {
+      if (++count === 5) throw new Error("ocr");
+      return "valid";
+    },
+  });
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "detect", status: "failed" });
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "detect", status: "empty" });
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "ocr", status: "failed", missing: 1 });
+  assert.equal(page.regions[0].source, "valid");
+});
+
+test("whole-page OCR only assigns missing sources, including on an empty response", async () => {
+  const page = { regions: [region(), region("manual"), region("", "saved"), region("", "", true)] };
+  const app = fixture([page], {
+    recognize: async () => ({ words: [{ text: "read" }] }),
+    center: () => ({ x: 0, y: 0 }), containsPoint: (r) => r !== page.regions[0],
+  });
+  app.state.settings.ocrMode = "page";
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "ocr", status: "partial", missing: 1 });
+  assert.deepEqual(page.regions.map((r) => r.source), ["", "manual", "", ""]);
+});
+
+test("Gemini retries only absent entries; cleanup retry does not request an API key", async () => {
+  const page = { regions: [region(), region()] };
+  const counts = [];
+  const app = fixture([page], {
+    buildNumberedImage: async (_, targets) => {
+      counts.push(targets.length);
+      return { toDataURL: noop };
+    },
+    callGeminiWithRetry: async () => ({ map: counts.length === 2 ? {} : { 1: "ok" } }),
+    runInpaint: async () => ({ failed: true }),
+  });
+  app.state.settings.transProvider = "gemini";
+  app.els.geminiKey.value = "";
+  assert.equal((await app.autoProcessPage(page)).status, "key");
+  app.els.geminiKey.value = "synthetic";
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "partial", missing: 1 });
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "cleanup", status: "failed" });
+  app.els.geminiKey.value = "";
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "cleanup", status: "failed" });
+  assert.deepEqual(counts, [2, 1, 1]);
+});
+
+test("chapter reports partial stages and retries failed cleanup without replaying other pages", async () => {
+  const pages = ["first", "second", "third", "last"].map((id) => ({ id, regions: [region(id)] }));
+  pages[3].keepOriginal = true;
+  const calls = [];
+  let first = true;
+  const app = fixture(pages, {
+    translateBatch: async ([text]) => {
+      calls.push(text);
+      return first && text === "second" ? [] : ["yes"];
+    },
+    runInpaint: async (p) => {
+      calls.push("erase " + p.id);
+      if (p.id === "third" && first) return { failed: true };
+      p.cleanBlob = {};
+      return { skipped: 0 };
+    },
+  });
+  async function runChapter() {
+    app.queueAutoAll();
+    for (let i = 0; i < 100 && app.running(); i++) await Promise.resolve();
+    assert.equal(app.running(), false);
+    return app.events.at(-1);
+  }
+  const [summary, spinner, success] = await runChapter();
+  assert.match(summary, /1\/3 trang.*Trang 2: Dịch.*Trang 3: Đã dịch, chưa xoá/);
+  assert.equal(spinner || success, false);
+  assert.deepEqual(calls, ["first", "erase first", "second", "third", "erase third"]);
+  first = false;
+  assert.deepEqual((await runChapter()).slice(1), [false, true]);
+  assert.deepEqual(calls.slice(5), ["second", "erase second", "erase third"]);
+});
+
+test("pending or removed pages cannot advance to a provider or erase stage", async () => {
+  const page = { pending: true, regions: [region()] };
+  let calls = 0;
+  const app = fixture([page], {
+    ocrCanvas: async () => { app.state.pages = []; calls++; return "read"; },
+    translateBatch: async () => { calls++; return ["output"]; },
+    runInpaint: async () => { calls++; return { skipped: 0 }; },
+  });
+  assert.equal((await app.autoProcessPage(page)).status, "interrupted");
+  assert.equal(calls, 0);
+  page.pending = false;
+  assert.equal((await app.autoProcessPage(page)).status, "interrupted");
+  assert.equal(calls, 1);
+});
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+for (const interruption of ["direction change", "project handoff"]) {
+  test(interruption + " rejects in-flight provider and TM results", async () => {
+    const page = { regions: [region("seen"), region("tm entry")] };
+    const started = deferred();
+    const result = deferred();
+    let persisted = 0;
+    const app = fixture([page], {
+      translateBatch: async (texts) => {
+        started.resolve(texts);
+        return result.promise;
+      },
+      schedulePersist: () => persisted++,
+      runInpaint: () => assert.fail("erased with stale translation"),
+    });
+    app.state.tm = [{ src: "tm entry", dst: "tm result" }];
+    const pass = app.autoProcessPage(page);
+    assert.deepEqual(await started.promise, ["seen"]);
+    if (interruption === "direction change") app.els.transDir.value = "vi-en";
+    else app.projectOpen.active = true;
+    result.resolve(["stale"]);
+    assert.equal((await pass).status, "interrupted");
+    assert.deepEqual(page.regions.map((r) => r.text), ["", ""]);
+    assert.deepEqual(app.state.tm, [{ src: "tm entry", dst: "tm result" }]);
+    assert.equal(persisted, 0);
+  });
+}
+
+test("geometry edit during OCR rejects all in-flight readings", async () => {
+  const page = { regions: [region(), region()] };
+  const started = deferred();
+  const result = deferred();
+  let calls = 0;
+  const app = fixture([page], {
+    ocrCanvas: async () => {
+      if (++calls === 1) return "first";
+      started.resolve();
+      return result.promise;
+    },
+    schedulePersist: () => assert.fail("persisted stale OCR"),
+  });
+  const pass = app.autoProcessPage(page);
+  await started.promise;
+  page.regions[1].x = 10;
+  result.resolve("stale");
+  assert.equal((await pass).status, "interrupted");
+  assert.deepEqual(page.regions.map((r) => r.source), ["", ""]);
+});
+
+test("a detection result cannot replace a region added during inference", async () => {
+  const page = { regions: [] };
+  const started = deferred();
+  const result = deferred();
+  const app = fixture([page], {
+    detect: async () => {
+      started.resolve();
+      return result.promise;
+    },
+    schedulePersist: () => assert.fail("persisted stale detections"),
+  });
+  const pass = app.autoProcessPage(page);
+  await started.promise;
+  const edit = region("manual");
+  page.regions.push(edit);
+  result.resolve([region("stale")]);
+  assert.equal((await pass).status, "interrupted");
+  assert.deepEqual(page.regions, [edit]);
+});
+
+test("a stale Gemini response cannot change text or translation memory", async () => {
+  const page = { regions: [region("source")] };
+  const started = deferred();
+  const result = deferred();
+  const app = fixture([page], {
+    buildNumberedImage: async () => ({ toDataURL: noop }),
+    callGeminiWithRetry: async () => {
+      started.resolve();
+      return result.promise;
+    },
+    schedulePersist: () => assert.fail("persisted stale Gemini response"),
+  });
+  app.state.settings.transProvider = "gemini";
+  const pass = app.autoProcessPage(page);
+  await started.promise;
+  app.state.settings.transProvider = "offline";
+  result.resolve({ map: { 1: "stale" } });
+  assert.equal((await pass).status, "interrupted");
+  assert.equal(page.regions[0].text, "");
+  assert.deepEqual(app.state.tm, []);
+});
+test("Gemini atomic auto publication drops an accepted chunk if the next chunk goes stale", async () => {
+  const page = { regions: Array.from({ length: 25 }, () => region("source")) };
+  const started = deferred();
+  const second = deferred();
+  const sizes = [];
+  const app = fixture([page], {
+    buildNumberedImage: async (_page, targets) => {
+      sizes.push(targets.length);
+      return { toDataURL: noop };
+    },
+    callGeminiWithRetry: async (_opts, _models, size) => {
+      if (sizes.length === 1) return { map: Object.fromEntries(
+        Array.from({ length: size }, (_, i) => [i + 1, "valid before change"]),
+      ) };
+      started.resolve();
+      return second.promise;
+    },
+    schedulePersist: () => assert.fail("persisted a stale chunk"),
+    runInpaint: () => assert.fail("erased with a stale chunk"),
+  });
+  app.state.settings.transProvider = "gemini";
+  const pass = app.autoProcessPage(page);
+  await started.promise;
+  assert.deepEqual(page.regions.map(r => r.text), Array(25).fill(""));
+  app.els.transDir.value = "vi-en";
+  second.resolve({ map: { 1: "stale" } });
+  assert.equal((await pass).status, "interrupted");
+  assert.deepEqual(sizes, [24, 1]);
+  assert.deepEqual(page.regions.map(r => r.text), Array(25).fill(""));
+  assert.deepEqual(app.state.tm, []);
+});
+
+test("a current Gemini transport failure preserves successful chunks without erasure", async () => {
+  const page = { regions: Array.from({ length: 25 }, () => region("source")) };
+  let calls = 0;
+  const app = fixture([page], {
+    buildNumberedImage: async () => ({ toDataURL: noop }),
+    callGeminiWithRetry: async (_opts, _models, size) => {
+      if (++calls === 2) throw new Error("synthetic provider failure");
+      return { map: Object.fromEntries(Array.from({ length: size }, (_, i) => [i + 1, "accepted"])) };
+    },
+    runInpaint: () => assert.fail("erased with an unfinished batch"),
+  });
+  app.state.settings.transProvider = "gemini";
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "failed", missing: 1 });
+  assert.equal(calls, 2);
+  assert.deepEqual(page.regions.map(r => r.text), [...Array(24).fill("accepted"), ""]);
+});

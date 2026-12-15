@@ -21,10 +21,42 @@ interactive translated guides, and unchanged canvas pixels when switching
 guides. It also checks that actual dialogue punctuation is still rendered in
 the single-pane view. The loopback-only fixture blocks remote resources.
 
-The bounded check is not a proof of layout in all browsers. The browser test
-does not use the owner's artwork, call OCR or translation providers, export
-files or access a live deployment. Exports use the unmodified canvas renderer,
-not either DOM overlay.
+### Offline editor smoke (opt in)
+
+```sh
+CHROME_BIN=/path/to/chromium MT_JSZIP_PATH=/path/to/jszip-3.10.2/dist/jszip.min.js npm run smoke:browser
+```
+
+The smoke command requires a trusted local JSZip browser bundle. A missing or
+unusable bundle fails the run instead of silently skipping exports. No package,
+model, artwork or remote service is fetched by the harness. The guide-only
+command above still works without JSZip. No additional hosted job is required.
+
+**PASS** on Node 24.24.0 / Chromium 158, 1150 and 390 CSS pixels. The old
+fixture timed out reading the legacy store after the editor moved to v2.
+The same guide fixture now opens a synthetic v2 archive through the editor's
+file input, selects a blank region, types `MM` via the input event, saves,
+reads back the workspace from IndexedDB and waits for a *new document* on
+reload. The same region must show the edit, with source text unchanged.
+The edited corner is otherwise white: missing ink there is an error even
+if preview and both exports agree. Real PNG and ZIP downloads are intercepted
+in memory, decoded, and compared pixel-for-pixel with the 1:1 preview. The
+existing rotation, canvas failure, retry and cancellation cases run too.
+
+**Bounded verification: PASS.** `node verification/region-guides/check-reload.mjs`
+(also run by `check.mjs`) exhausts every length-three sequence of edits to
+either of two one-page manual chapters, with the same region ID and either
+empty or nonempty text: 64 traces, 192 save/restore transitions. It executes
+the chapter switch and storage codecs, using structured clones to model
+committed snapshots. A separate last-write table indexed by chapter checks
+edit isolation, active page and unchanged OCR after every reload. Both
+mutations (stale translation, overwritten OCR) were rejected for their
+respective assertions. This model assumes successful atomic storage and
+does not prove browser layout, database scheduling or crash recovery.
+
+**NOT RUN:** native Safari, real touch input, live OCR, model inference,
+translation providers and production deployment. Narrow Chromium is not
+a substitute for iPhone testing.
 
 The pointer-move model executes the actual editor handler on 324 states
 covering movement, all eight resize handles, zoom, rotation, direction and

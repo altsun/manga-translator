@@ -707,3 +707,5 @@ for (let y = 0; y < 20; y++) for (const x of [0, 1]) {
 }
 assert.throws(() => assert.deepEqual(blockedHalo(framed, 24, 20, [[8, 8, 2]]), [255, 255, 255]));
 console.log(nearPaperCases + " panel-border distance cases and old rim-only negative control passed.");
+
+await import("./cleanup-check.mjs");

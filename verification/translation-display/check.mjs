@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fitText, defaultStyle, enableCustomTextStyle, makeRegion } from "../../src/regions.js";
 import { computeLayout, renderPage } from "../../src/render.js";
 import { blendInpaintRegion } from "../../src/inpaint.js";
+import { automaticMessage } from "../../src/automation.js";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 
 const source = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
@@ -14,16 +15,17 @@ function runStatus(body, key, outcome, page = {}) {
   const events = [];
   const btnAuto = { disabled: false };
   let processed = 0;
-  const run = new Function("activePage", "queueRunning", "state", "providerNeedsKey", "els",
+  const run = new Function("activePage", "queueRunning", "state", "automaticMessage", "els",
     "autoProcessPage", "setStatus", "refreshIcons", "busy", "console", "syncPageKeepUI",
     "keepOriginalEnabled", body + "\nreturn runAuto;")(
-    () => page, false, { pages: [page] }, () => !key, { btnAuto },
+    () => page, false, { pages: [page] }, automaticMessage, { btnAuto },
     async () => {
       processed++;
+      if (!key) return { stage: "translate", status: "key" };
       if (outcome === "error") throw new Error("synthetic");
-      if (outcome === "skipped") return { skipped: 2 };
-      if (outcome === "cleanup-error") return { failed: true };
-      return outcome === "success";
+      if (outcome === "skipped") return { status: "partial", stage: "cleanup", skipped: 2 };
+      if (outcome === "cleanup-error") return { status: "failed", stage: "cleanup" };
+      return { status: outcome === "success" ? "done" : "empty" };
     },
     (...args) => events.push(args), () => {}, false, { error() {} }, () => {}, keepOriginalEnabled,
   );
@@ -42,7 +44,7 @@ for (const outcome of ["skipped", "cleanup-error"]) {
   assert.equal(Boolean(last[1]), false);
   assert.equal(Boolean(last[2]), false);
   assert.equal(disabled, false);
-  assert.match(last[0], outcome === "skipped" ? /2 vùng chưa xoá/ : /chưa xoá được chữ/);
+  assert.match(last[0], outcome === "skipped" ? /2 vùng khó tách chữ/ : /chưa xoá được chữ/);
 }
 {
   const { last, processed, disabled } = await runStatus(code, false, "success", { keepOriginal: true });
@@ -52,7 +54,7 @@ for (const outcome of ["skipped", "cleanup-error"]) {
   assert.equal(disabled, false);
   assert.match(last[0], /giữ nguyên/);
 }
-const bad = code.replace("vùng nào.\", false, ok)", "vùng nào.\", ok)");
+const bad = code.replace("automaticMessage(result), false,", "automaticMessage(result), true,");
 assert.notEqual(bad, code);
 assert.equal((await runStatus(bad, true, "success")).last[1], true);
 

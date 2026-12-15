@@ -983,9 +983,12 @@ function verifyPageKeepPolicy() {
     2,
     "compare preview and PNG export must bypass the clean layer for a kept page",
   );
-  assert.match(main, /pageAutomationEligible\(p\)/);
+  const automation = readFileSync(new URL("../../src/automation.js", import.meta.url), "utf8");
+  assert.match(main, /state\.pages\.filter\(needsAutomation\)/);
+  assert.match(automation, /return pageAutomationEligible\(page\) &&/);
+  assert.match(main, /return processAutomaticPage\(page,/);
+  assert.match(automation, /if \(keepOriginalEnabled\(page\)\) return \{ status: "kept" \};/);
   assert.match(main, /pageMatchesFilter\(page, filter\)/);
-  assert.match(main, /if \(keepOriginalEnabled\(page\)\) return \{ kept: true \};/);
   assert.match(main, /const showResultOnOrig = !state\.display\.compare && !keepOriginalEnabled\(page\)/);
   assert.match(main, /page\.keepOriginal = !keepOriginalEnabled\(page\)/);
   assert.match(main, /pageRenderPolicy\(page\)\.keepOriginal \? "original" : "translated"/);
@@ -1343,7 +1346,7 @@ async function verifyGeminiCompletionPolicy() {
   const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
   const geminiSource = readFileSync(new URL("../../src/gemini.js", import.meta.url), "utf8");
   assert.match(main, /import \{ geminiTargets, translateGeminiTargets \} from "\.\/gemini-batch\.js";/);
-  assert.match(main, /const targets = geminiTargets\(page\.regions\);/);
+  assert.match(main, /const targets = geminiTargets\(page\.regions\)\.filter\(r => !matches\.has\(r\)\);/);
   assert.match(main, /await translateGeminiTargets\(\{/);
   assert.match(main, /runBatch: async \(batch\) =>/);
   assert.doesNotMatch(main, /const entry = map\[String\(i \+ 1\)\]/,

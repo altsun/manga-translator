@@ -8,9 +8,12 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const mount = new URL("../../", import.meta.url);
 const zipAsset = process.env.MT_JSZIP_PATH ? await readFile(process.env.MT_JSZIP_PATH) : null;
+if (process.argv.includes("--smoke") && !zipAsset) throw new Error("Set MT_JSZIP_PATH to an offline JSZip browser bundle for PNG/ZIP smoke checks.");
 const zipScript = zipAsset ? '<script src="/fixture-jszip.js"></script>' : "";
 const fixture = `<body><output id="verdict">WAIT</output>${zipScript}<script type="module">
-import { createState, restore, persist, exportProject, importProject } from "/src/project.js";
+import { makeProject, migrateLegacyProject } from "/src/workspace-model.js";
+import { restoreWorkspace as restore, persistProject as persist, exportWorkspaceProject } from "/src/workspace.js";
+import { exportProject, importProject } from "/src/project.js";
 import { makeRegion } from "/src/regions.js";
 const check = (ok, description) => { if (!ok) throw new Error(description); };
 const until = async (f) => {
@@ -22,7 +25,8 @@ const until = async (f) => {
 };
 try {
   localStorage.removeItem("mt-showRegionLabels");
-  const state = createState();
+  check(!${Boolean(zipAsset)} || globalThis.JSZip, "offline JSZip did not load");
+  const state = makeProject();
   const canvas = document.createElement("canvas");
   canvas.width = 320;
   canvas.height = 400;
@@ -37,7 +41,6 @@ try {
   state.pages = [{ id: "synthetic", name: "synthetic.png", width: 320, height: 400,
     imageBlob: blob, cleanBlob: blob, regions: [a, b] }];
   state.activeId = "synthetic";
-  await restore();
   await persist(state);
   const frame = document.createElement("iframe");
   frame.width = new URLSearchParams(location.search).get("width") || 1150;
@@ -46,6 +49,16 @@ try {
   document.body.append(frame);
   const get = (q) => frame.contentDocument.querySelector(q);
   const loaded = () => get("#resultRegions .box") && get("#resultCanvas")?.width > 0;
+  const reload = async () => {
+    const prior = frame.contentDocument;
+    frame.contentWindow.location.reload();
+    await until(() => frame.contentDocument !== prior && loaded());
+  };
+  const status = () => get("#status").title;
+  const save = async () => {
+    get("#btnSave").click();
+    await until(() => status() === "Đã lưu vào trình duyệt.");
+  };
   await until(loaded);
   {
     const canvas = get("#resultCanvas");
@@ -170,13 +183,13 @@ try {
   const findAnchors = (project) => [a.id,b.id].map(id =>
     project?.pages[0]?.regions.find(r => r.id === id)?.translationPosition);
   const samePosition = (p,a) => p && Math.abs(p.x-a.x)<0.02 && Math.abs(p.y-a.y)<0.02;
-  let saved;
-  await until(() => {
-    void restore().then(p => { saved = findAnchors(p); });
-    return saved?.every((p,i) => samePosition(p,expectedAnchors[i]));
-  });
-  frame.contentWindow.location.reload();
-  await until(loaded);
+  // V2 also persists display settings. Save with both panes and guides visible.
+  get("#showBoxes").click();
+  get("#compareToggle").click();
+  await save();
+  const saved = findAnchors(await restore());
+  check(saved.every((p,i) => samePosition(p,expectedAnchors[i])), "both anchors saved in workspace");
+  await reload();
   check(get("#showRegionLabels").checked && get("#overlay .tag"), "persist opt-in");
   check(measureAnchors().every((p,i) => samePosition(p,saved[i])),
     "saved and reloaded rectangle and polygon anchors match");
@@ -185,6 +198,8 @@ try {
   if (globalThis.JSZip) {
     const props = await restore();
     const [rectRegion, quadRegion] = props.pages[0].regions;
+    // This corner is pure white until the editor applies the synthetic text edit.
+    rectRegion.text = "";
     rectRegion.rot = 30;
     quadRegion.rot = -25;
     rectRegion.translationPosition = {x:-900,y:4};
@@ -208,9 +223,30 @@ try {
       "archive persists requested anchor");
     check(importedRect.x === rectRegion.x && JSON.stringify(importedQuad.quad) === JSON.stringify(quadRegion.quad),
       "archive keeps OCR geometry");
-    await persist(safe);
-    frame.src = "/index.html?syntheticEdge=1";
-    await until(() => frame.contentWindow.location.search === "?syntheticEdge=1" && get("#resultRegions .box"));
+    // Feed a real v2 backup containing the legacy chapter through the editor, not a test-only state injection.
+    const editor = frame.contentWindow;
+    const transfer = new editor.DataTransfer();
+    const backup = await exportWorkspaceProject(migrateLegacyProject(safe));
+    transfer.items.add(new editor.File([backup], "edge.mtproj"));
+    const input = get("#projectInput");
+    input.files = transfer.files;
+    input.dispatchEvent(new editor.Event("change", { bubbles: true }));
+    await until(() => status().startsWith("Đã mở 1 trang") && loaded());
+    const opened = await restore();
+    check(opened.id !== props.id && opened.pages[0].cleanBlob.size === safe.pages[0].cleanBlob.size,
+      "archive opens as a separate project with the saved clean layer");
+    right().dispatchEvent(new editor.KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+    const field = get("#fldText");
+    check(field.value === "", "empty translation selected");
+    field.value = "MM";
+    field.dispatchEvent(new editor.Event("input", { bubbles:true }));
+    await save();
+    const savedEdit = await restore();
+    check(savedEdit.id === opened.id && savedEdit.pages[0].regions[0].text === "MM" &&
+      savedEdit.pages[0].regions[0].source === "...", "edit saved without overwriting OCR");
+    await reload();
+    check(right().getAttribute("aria-label") === "MM" && right().dataset.id === a.id,
+      "reopened editor shows the saved edit on the same region");
     const stage = get("#resultStage").getBoundingClientRect();
     const projected = right().getBoundingClientRect();
     check(projected.left >= stage.left-1 && projected.top >= stage.top-1 &&
@@ -269,7 +305,6 @@ try {
     };
     get("#compareToggle").click();
     get("#compareToggle").click();
-    const status = () => get("#status").title;
     await until(() => status().includes("Lỗi hiển thị đối chiếu"));
     check(status().includes("synthetic.png") && status().includes("320×400"), "preview identifies failed page");
     check(png.width === 0 && !right(), "no stale raster or guides after the silent allocation failure");
@@ -356,8 +391,8 @@ try {
     // The real New Project control stays available while raster work is in
     // flight. Delay the first browser encoder callback until after the switch.
     for (const format of ["Zip", "Png"]) {
-      persisted.name = "origin";
-      await persist(persisted);
+      const seed = migrateLegacyProject(persisted, "origin");
+      await persist(seed);
       frame.src = "/index.html?switchDuring=" + format;
       await until(() => frame.contentWindow.location.search === "?switchDuring=" + format && loaded());
       const switchingWin = frame.contentWindow;
@@ -373,7 +408,7 @@ try {
       get("#btnExport"+format).click();
       await until(() => release);
       get("#btnNewProject").click();
-      check(status().startsWith("Đã tạo project mới"), "new workspace opens during " + format);
+      await until(() => status().startsWith("Đã tạo project mới"));
       // Only delay the first encode: an unexpected second encode should still
       // complete so the fixture catches stale downloads, not an artificial hang.
       canvasProto.toBlob = function (...args) {encoderCalls++; browserEncode.apply(this,args);};
@@ -381,16 +416,19 @@ try {
       if (format === "Zip") await until(() => !get("#btnExportZip").disabled);
       await new Promise(resolve => setTimeout(resolve, 80));
       check(encoderCalls===1 && downloaded===0, "no old pages or download after replacement: " + format);
-      check(status().startsWith("Đã tạo project mới"), "no stale export status: " + format);
+      check(status().startsWith("Đã tạo project mới") ||
+        (format === "Zip" && status().startsWith("Đã hủy xuất ZIP vì danh sách trang thay đổi")),
+        "no stale export status: " + format);
       for (let retry=0; retry<50 && (await restore())?.pages.length; retry++) {
         await new Promise(resolve => setTimeout(resolve, 35));
       }
-      check(!((await restore())?.pages.length), "replacement state remains saved");
+      const replacement = await restore();
+      check(replacement && replacement.id !== seed.id && replacement.pages.length === 0, "replacement state remains saved");
     }
   }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
-  document.querySelector("#verdict").textContent = "FAIL " + error.message;
+  document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);
 }
 </script></body>`;
 
@@ -410,6 +448,7 @@ await new Promise(r => server.listen(0, "127.0.0.1", r));
 const profile = await mkdtemp(join(tmpdir(), "mt-guides-"));
 const browser = spawn(process.env.CHROME_BIN || "chromium", [
   "--headless", "--disable-dev-shm-usage", "--disable-background-networking",
+  "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
   ...(process.env.CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
   `--user-data-dir=${profile}`, "--remote-debugging-pipe", "about:blank",
 ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
@@ -462,7 +501,7 @@ try {
   for (const width of [1150, 390]) {
     await cdp("Page.navigate", {url: `http://127.0.0.1:${server.address().port}/fixture?width=${width}`}, sessionId);
     let verdict;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 200; i++) {
       const r = await cdp("Runtime.evaluate", {expression: `location.search === "?width=${width}" ? document.querySelector("#verdict")?.textContent : null`, returnByValue: true}, sessionId);
       verdict = r.result.value;
       if (verdict && verdict !== "WAIT") break;
@@ -470,7 +509,7 @@ try {
     }
     assert.equal(verdict, "PASS", `${width}px fixture`);
   }
-  console.log("Chromium desktop and narrow-layout guide checks passed." + (zipAsset ? " Includes rotated edge placements and real project, PNG and ZIP paths." : ""));
+  console.log("Chromium desktop and narrow-layout guide checks passed." + (zipAsset ? " Includes v2 project open, text edit, save, fresh reload, rotated edges, PNG and ZIP." : ""));
 } finally {
   browser.kill();
   server.closeAllConnections();

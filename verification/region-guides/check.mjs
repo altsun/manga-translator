@@ -1,4 +1,5 @@
 import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
+await import("./check-reload.mjs");
 await import("../translation-placement/check.mjs");
 await import("../translation-placement/check-export-failure.mjs");
 await import("../translation-placement/check-render-space.mjs");

@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<title>Offline inpaint pixel goldens</title>
+<output id="result">pending</output>
+<script type="module">
+import { inpaintImage } from "../../src/inpaint.js";
+import { width, height, scene, scenes, score } from "./cleanup-scenes.mjs";
+
+const result = document.querySelector("#result");
+const measurements = [];
+let calls = 0;
+// Exercise the real canvas resize, clip and blend, not neural reconstruction.
+// A contrasting white tile exposes any overwrite of dots or the panel rule.
+Object.defineProperty(globalThis, "caches", { value: undefined });
+globalThis.fetch = async () => new Response(new Uint8Array([0]));
+globalThis.ort = {
+  env: { wasm: {} },
+  Tensor: class { constructor(type, data) { this.data = data; } },
+  InferenceSession: { create: async () => ({
+    inputNames: ["image"], outputNames: ["tile"],
+    async run({ image }) {
+      const size = 512 * 512;
+      if (!image.data.subarray(3 * size).includes(1)) throw Error("empty model mask");
+      calls++;
+      return { tile: { data: new Float32Array(3 * size).fill(1) } };
+    },
+  }) },
+};
+try {
+  for (const name of scenes) {
+    const fixture = scene(name);
+    const input = document.createElement("canvas");
+    input.width = width;
+    input.height = height;
+    input.getContext("2d").putImageData(new ImageData(fixture.source, width, height), 0, 0);
+    const before = calls;
+    const { canvas, flat, processed, fallback } = await inpaintImage(input, [fixture.region]);
+    const after = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    const { residual, spill } = score(fixture, after);
+    measurements.push(`${name}: residual ${residual}/${fixture.ink.size}, spill ${spill}/${fixture.protectedPixels.size}, flat ${flat}, model stub ${calls - before}`);
+    if (residual || spill || fallback || processed !== 1 || calls - before !== 1 - flat ||
+        flat !== Number(name === "white")) throw Error("unexpected pixels or cleanup route");
+  }
+  result.textContent = "PASS " + measurements.join("; ");
+} catch (err) { result.textContent = "FAIL " + err.message + ": " + measurements.join("; "); }
+</script>

@@ -7,7 +7,7 @@ const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
 const imageSource = extract("function cachedImage(", "async function workingImage");
 const thumbsSource = extract("let thumbQueue", "const STATUS_LABEL");
-const tmSource = extract("const normSeg", "// Điền sẵn từ TM");
+const tmSource = extract("const normSeg", "function translationMemoryMatches(");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function fixture(source = imageSource + thumbsSource) {
