@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { planTableTitleLayouts } from "../../src/table-title-layout.js";
 
-// Synthetic scalable font: independent positions for the actual ink, not the
-// planner's word-wrapping implementation or its calculated font cap.
-const page = { width: 420, height: 280 };
+// Model a scalable horizontal font with half-em glyph advances. This oracle
+// enumerates legal ink positions in independently specified empty slots, not
+// the planner's inference, font fitting, or width calculations.
+const page = { width: 450, height: 330 };
 const alphabet = "abcdefghijklmnopqrstuvwxyz";
 const metrics = {
   font: "12px sans-serif", textAlign: "center", textBaseline: "alphabetic",
@@ -29,86 +30,104 @@ function region(x, y, w, h, text, style = {}) {
 }
 
 function makeTable({ narrow, height, lengths, obstacle, mode, align, preferred }) {
-  const boxes = [region(200, 2, 160, 35, "CONTENTS"), region(15, 245, 100, 28, "Dialogue")];
-  boxes[1].cls = "text_bubble";
-  const titles = [];
-  const wanted = [];
-  for (let i = 0; i < 4; i++) {
-    const y = 46 + i * 49;
-    const w = narrow ? 72 + 4 * i : 102 + 7 * i;
+  const header = region(200, 2, 160, 26, "CONTENTS");
+  const dialogue = { ...region(15, 304, 100, 22, "Dialogue"), cls: "text_bubble" };
+  const boxes = [header, dialogue];
+  const expected = { chapter: [], title: [], label: [] };
+  for (let i = 0; i < 5; i++) {
+    const y = 45 + i * 49;
+    const w = narrow ? 78 + 5 * i : 105 + 8 * i;
     const h = height + 2 * (i % 2);
-    const title = region(90, y, w, h, alphabet.repeat(2).slice(0, lengths[i]), { align });
-    const chapter = region(8, y, 55, h, "Section " + (i + 1));
-    const number = region(365 - i, y, 28 + i, h, "" + (101 + i));
+    const title = region(90, y, w, h, alphabet.repeat(8).slice(0, lengths[i]), { align });
+    const chapter = region(8, y, 48 + 4 * i, h, "Section " + (i + 1));
+    const number = region(393 - (35 + 4 * i), y, 35 + 4 * i, h, "" + (101 + i));
     if (mode === "custom" && i === 3) title.custom = true;
-    if (mode === "moved" && i === 3) title.translationPosition = { x: 320, y: 264 };
+    if (mode === "moved" && i === 3) title.translationPosition = { x: 320, y: 300 };
     if (mode === "fixed" && i === 3) title.style.autoFit = false;
     if (mode === "multiline" && i === 3) title.text += "\nkept break";
     if (mode === "keep" && i === 3) title.style.keep = true;
     if (mode === "not-a-table") number.text = "label";
-    boxes.push(chapter, title, number);
-    titles.push(title);
-    let lastSafeX = number.x - 4;
+    if (mode === "wrong-number" && i === 2) number.text = "900";
+    const hasChapter = mode !== "missing-chapter" || i !== 1;
+    const hasPage = mode !== "missing-label" || i !== 2;
+    if (hasChapter) boxes.push(chapter);
+    boxes.push(title);
+    if (hasPage) boxes.push(number);
     if (obstacle && i === 1) {
-      const manual = region(260, y, 22, h, "manual");
-      manual.cls = "manual";
-      boxes.push(manual);
-      lastSafeX = 256;
+      boxes.push({ ...region(260, y, 22, h, "manual"), cls: "manual" });
     }
-    if ((i !== 3 || mode === "ordinary") && mode !== "not-a-table") wanted.push({ title, lastSafeX });
+    if (mode === "not-a-table") continue;
+    if (hasChapter) expected.chapter.push({ cell: chapter, left: 8, right: 86, align: "left" });
+    if (hasPage) expected.label.push({ cell: number, left: number.x, right: 393, align: "right" });
+    const overridden = ["custom", "moved", "fixed", "keep", "multiline"].includes(mode) && i === 3;
+    if (!overridden) {
+      expected.title.push({
+        cell: title, left: 90, right: align === "right" ? 90 + w
+          : obstacle && i === 1 ? 256 : (hasPage ? number.x : 393 - 51) - 4,
+        align: align === "right" ? "right" : "left",
+      });
+    }
   }
-  return { boxes, titles, wanted, preferred, align };
+  return { boxes, expected, preferred };
 }
 
-// Enumerate candidate font sizes and check ink positions on a fixed lattice.
-// Since each glyph has half-em advance and fills it in this font, its measured
-// first-to-last edge is length*size/2. One CSS-line has 1.25em fixed height.
-function inkOracle({ title, lastSafeX }, size, align) {
-  const ink = size * title.text.length / 2;
-  if (size * 1.25 > title.h) return null;
-  for (let w = title.w; title.x + w <= lastSafeX; w++) {
-    const start = align === "left" ? 2 : align === "right" ? w - 2 - ink : (w - ink) / 2;
-    if (start < 2 || start + ink > w - 2) continue;
-    return w;
+// Compute the smallest allowable frame without consulting a layout result.
+// The half-em font has zero side bearing, so at least 2px whitespace on both
+// edges and sufficient line/glyph height are necessary and sufficient here.
+function oracle(item, size) {
+  const { cell, left, right, align } = item;
+  const advance = size * cell.text.length / 2;
+  if (size * 1.25 > cell.h) return null;
+  for (let w = 1; w <= right - left; w++) {
+    const x = align === "left" ? left : right - w;
+    const first = align === "left" ? x + 2 : right - 2 - advance;
+    if (first >= x + 2 && first + advance <= x + w - 2) return { w, x };
   }
   return null;
 }
 
 function verifyCase(planner, fixture) {
-  const { boxes, wanted, align, preferred } = fixture;
-  const immutable = JSON.stringify(boxes);
-  const sizes = wanted.map(item => {
-    let best = 0;
-    for (let size = 7; size <= preferred; size++) {
-      if (inkOracle(item, size, align) !== null) best = size;
-    }
-    return best;
-  });
-  const validSizes = sizes.filter(x => x > 0).sort((a, b) => a - b);
-  const median = validSizes[Math.floor(validSizes.length / 2)];
-  const ordinary = validSizes.filter(size => size * 4 >= median * 3);
-  const canShare = ordinary.length >= 3;
+  const { boxes, expected, preferred } = fixture;
+  const snapshot = JSON.stringify(boxes);
+  const want = new Map();
+  for (const [role, column] of Object.entries(expected)) {
+    const supported = column.map(item => {
+      const allowed = [];
+      for (let size = 7; size <= preferred; size++) if (oracle(item, size)) allowed.push(size);
+      return { item, allowed };
+    }).filter(item => item.allowed.length);
+    if (supported.length < 2) continue;
+    const common = supported[0].allowed.filter(size => supported.every(item => item.allowed.includes(size))).at(-1);
+    for (const { item } of supported) want.set(item.cell, { ...item, role, common, ...oracle(item, common) });
+  }
   const matched = planner(() => metrics, boxes, page, preferred);
   const permuted = planner(() => metrics, [...boxes].reverse(), page, preferred);
-  assert.equal(JSON.stringify(boxes), immutable, "planner mutated project data");
-  assert.equal(metrics.textBaseline, "alphabetic", "planner leaked context state");
-  assert.equal(matched.size, canShare ? validSizes.length : 0, "unexpected title count");
-  assert.equal(permuted.size, matched.size, "order changed group membership");
+  assert.equal(JSON.stringify(boxes), snapshot, "project mutated");
+  assert.equal(metrics.textBaseline, "alphabetic", "context state leaked");
+  assert.equal(matched.size, want.size, "incorrect scopes");
+  assert.equal(permuted.size, matched.size, "order changed eligibility");
+  const rendered = [...matched.values()];
+  for (let i = 0; i < rendered.length; i++) for (let j = i + 1; j < rendered.length; j++) {
+    const a = rendered[i], b = rendered[j];
+    assert.ok(Math.abs(a.placement.x - b.placement.x) >= (a.w + b.w) / 2 ||
+      Math.abs(a.placement.y - b.placement.y) >= (a.h + b.h) / 2, "projected frames collide");
+  }
   for (const r of boxes) {
-    const i = wanted.findIndex(item => item.title === r);
-    const plan = matched.get(r);
-    if (!canShare || i < 0 || !sizes[i]) {
-      assert.equal(plan, undefined, "non-title or explicit override changed");
+    const actual = matched.get(r);
+    const predicted = want.get(r);
+    if (!predicted) {
+      assert.equal(actual, undefined, "unrelated, unfit or overridden region changed");
       continue;
     }
-    const expected = sizes[i] * 4 < median * 3 ? sizes[i] : ordinary[0];
-    assert.equal(plan?.layout.size, expected, "shared font not maximal for normal titles");
-    assert.deepEqual(plan.layout.lines, [r.text], "TOC title wrapped or lost text");
-    assert.equal(plan.h, r.h, "height of original row changed");
-    assert.equal(plan.placement.y, r.y + r.h / 2, "baseline moved into a gutter");
-    assert.equal(plan.placement.x - plan.w / 2, r.x, "title no longer anchored at source left");
-    assert.equal(plan.w, inkOracle(wanted[i], expected, align), "render frame exceeds minimal safe width");
-    assert.deepEqual(permuted.get(r), plan, "reordering changed title layout");
+    assert.equal(actual?.role, predicted.role, "incorrect column");
+    assert.equal(actual.align, predicted.align, "source edge alignment lost");
+    assert.equal(actual.layout.size, predicted.common, "font size is not uniformly maximal in column");
+    assert.deepEqual(actual.layout.lines, [r.text], "text wrapped, rewritten or lost");
+    assert.equal(actual.h, r.h, "projection changed row height");
+    assert.equal(actual.placement.y, r.y + r.h / 2, "projection drifted from source row");
+    assert.equal(actual.placement.x - actual.w / 2, predicted.x, "projection lost source anchor");
+    assert.equal(actual.w, predicted.w, "projection exceeded its narrow safe frame");
+    assert.deepEqual(permuted.get(r), actual, "order changed layout");
   }
 }
 
@@ -116,25 +135,34 @@ export async function verifyTableTypography() {
   let states = 0;
   for (const narrow of [false, true])
     for (const height of [21, 27, 33])
-      for (const lengths of [[12, 17, 19, 25], [12, 17, 19, 47], [16, 31, 32, 33]])
+      for (const lengths of [[12, 17, 19, 25, 22], [12, 17, 19, 96, 40], [16, 31, 32, 33, 20]])
         for (const obstacle of [false, true])
-          for (const mode of ["ordinary", "custom", "moved", "fixed", "keep", "multiline", "not-a-table"])
+          for (const mode of ["ordinary", "custom", "moved", "fixed", "keep", "multiline",
+            "not-a-table", "wrong-number", "missing-label", "missing-chapter"])
             for (const align of ["left", "center", "right"])
               for (const preferred of [16, 24, 30]) {
-                verifyCase(planTableTitleLayouts, makeTable({ narrow, height, lengths, obstacle, mode, align, preferred }));
+                const input = { narrow, height, lengths, obstacle, mode, align, preferred };
+                try { verifyCase(planTableTitleLayouts, makeTable(input)); }
+                catch (cause) { throw new Error(JSON.stringify(input), { cause }); }
                 states++;
               }
 
   const url = new URL("../../src/table-title-layout.js", import.meta.url);
   const source = (await readFile(url, "utf8")).replace('"./regions.js"', JSON.stringify(new URL("./regions.js", url).href));
-  const a = { narrow: true, height: 31, lengths: [12, 21, 24, 39], obstacle: false, mode: "ordinary", align: "center", preferred: 24 };
+  const a = { narrow: true, height: 31, lengths: [12, 21, 24, 39, 14], obstacle: false, mode: "ordinary", align: "center", preferred: 24 };
+  const ambiguous = makeTable({ ...a, lengths: [10, 11, 12, 13, 14] });
+  for (const { cell } of ambiguous.expected.title) cell.w = 180;
+  const neutral = planTableTitleLayouts(() => metrics, ambiguous.boxes, page, 24);
+  assert.equal(ambiguous.expected.title.filter(({ cell }) => neutral.get(cell)?.align === "center").length,
+    5, "equal-width source boxes must not invent an edge");
+
   const negatives = [
     ["disable TOC", s => s.replace("if (!groups.length) return result;", "return result;"), a],
-    ["ignore available gutter", s => s.replace("return max - title.x;", "return title.w;"), a],
-    ["ignore manual override", s => s.replace("if (title.custom || title.translationPosition", "if (title.translationPosition"), { ...a, mode: "custom" }],
-    ["paint through an obstacle", s => s.replace("for (const { region, box } of obstacles)", "for (const { region, box } of [])"), { ...a, obstacle: true, lengths: [12, 28, 19, 24] }],
-    ["per-title sizing", s => s.replace("projected[i]);", "core[i].best);"), a],
-    ["let an outlier shrink all rows", s => s.replace("Math.ceil(0.75 * median)", "MIN_SIZE"), { ...a, lengths: [12, 13, 14, 49] }],
+    ["force center", s => s.replace("const align = columnAlignment(group.seed, role);", 'const align = "center";'), a],
+    ["ignore manual override", s => s.replace("if (!cell || cell.custom || cell.translationPosition", "if (!cell || cell.translationPosition"), { ...a, mode: "custom" }],
+    ["paint through an obstacle", s => s.replace("for (const { region, box } of obstacles)", "for (const { region, box } of [])"), { ...a, obstacle: true, lengths: [12, 28, 19, 24, 15] }],
+    ["per-cell sizing", s => s.replace("projected[i]);", "options[i].best);"), a],
+    ["don't recover partial rows", s => s.replace("if (!chapter && !label) continue;", "if (!chapter || !label) continue;"), { ...a, mode: "missing-label" }],
   ];
   for (const [name, mutate, fixture] of negatives) {
     const changed = mutate(source);

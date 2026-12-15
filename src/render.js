@@ -115,6 +115,7 @@ function drawRegionText(ctx, region, layout, c, frame = regionSize(region)) {
   const { size, lines, lh } = layout;
   const style = region.style;
   const { w, h } = frame;
+  const align = frame.align ?? style.align;
   const ang = (regionAngleDeg(region) * Math.PI) / 180;
 
   ctx.save();
@@ -128,14 +129,14 @@ function drawRegionText(ctx, region, layout, c, frame = regionSize(region)) {
   }
   ctx.font = fontString(style, size);
   ctx.textBaseline = "middle";
-  ctx.textAlign = style.align === "left" ? "left" : style.align === "right" ? "right" : "center";
+  ctx.textAlign = align === "left" ? "left" : align === "right" ? "right" : "center";
 
   const total = lines.length * lh;
   let y0;
   if (style.valign === "top") y0 = -h / 2 + lh / 2;
   else if (style.valign === "bottom") y0 = h / 2 - total + lh / 2;
   else y0 = (h - total) / 2 - h / 2 + lh / 2;
-  const x = style.align === "left" ? -w / 2 + 2 : style.align === "right" ? w / 2 - 2 : 0;
+  const x = align === "left" ? -w / 2 + 2 : align === "right" ? w / 2 - 2 : 0;
 
   for (let i = 0; i < lines.length; i++) {
     const y = y0 + i * lh;

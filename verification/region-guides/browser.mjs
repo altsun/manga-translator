@@ -578,46 +578,64 @@ try {
       check(regionInk.some(value => value < 250), "each TOC row draws translated glyphs");
     }
   }
-  // TOC typography: visually aligned title cells with unequal detector heights.
+  // Older TOC projects have center-aligned default styles, noisy detector
+  // boxes and occasional missing cells. Compare typed output with the source
+  // table's repeated starts (chapter/title) and repeated endings (numbers).
   // Use identical glyphs for the first two titles to measure real Canvas ink
   // independently of either renderer's fit implementation.
   {
     const art = document.createElement("canvas");
-    art.width = 500; art.height = 400;
+    art.width = 500; art.height = 560;
     const white = art.getContext("2d");
     white.fillStyle = "#fff";
     white.fillRect(0, 0, art.width, art.height);
     const paper = await new Promise(resolve => art.toBlob(resolve));
-    const rows = [72, 132, 192, 252];
+    const rows = [66, 118, 170, 222, 274, 326, 378, 430, 482];
+    const chapter = [], number = [], title = [];
+    const pageNumbers = ["7", "17", "27", "39", "49", "59", "101", "111", "119"];
     function cell(box, text, source, cls = "text_free") {
       const region = makeRegion({ cls, box, text, source });
       region.style.family = "monospace";
       return region;
     }
-    const title = [];
     const textRegions = rows.flatMap((center, i) => {
-      const h = [22, 30, 28, 30][i];
-      const mid = cell({ x: 116, y: center - h/2, w: [192, 210, 188, 210][i], h },
-        i === 2 ? "THE LONGER CHAPTER TITLE" : "H", "Title " + (i + 1));
-      if (i === 3) {
+      const h = [22, 30, 28, 30, 26, 28, 28, 28, 30][i];
+      const text = i === 2 ? "THE LONGER CHAPTER TITLE" : i === 8 ? "H".repeat(180) : "H";
+      const mid = cell({ x: i === 3 ? 120 : 116, y: center - h/2, w: i === 2 ? 134 : i % 2 ? 166 : 192, h },
+        text, "Original title " + (i + 1));
+      if (i === 6) {
         mid.custom = true;
         mid.style.size = 11;
+        mid.style.align = "right";
       }
+      if (i === 7) mid.translationPosition = { x: 260, y: center };
       title.push(mid);
-      return [
-        cell({ x: 24, y: center - 13, w: 74, h: 26 }, "CH " + (i + 1), "Chapter " + (i + 1)),
-        mid,
-        cell({ x: 436, y: center - 13, w: 36, h: 26 }, String(12 + 7*i), String(12 + 7*i)),
-      ];
+      const chapterText = i % 2 ? "CHAPTER " + (i + 1) : "CH " + (i + 1);
+      const ch = cell({ x: 24, y: center - 13, w: i % 2 ? 84 : 71, h: 26 }, chapterText, chapterText);
+      const digits = pageNumbers[i];
+      const numberWidth = 16 * digits.length + 6;
+      const num = cell({ x: 474 - numberWidth, y: center - 13, w: numberWidth, h: 26 }, digits, digits);
+      chapter.push(i === 5 ? null : ch);
+      number.push(i === 4 ? null : num);
+      return [chapter[i], mid, number[i]].filter(Boolean);
     });
     const heading = cell({ x: 116, y: 8, w: 296, h: 36 }, "CONTENTS", "CONTENTS");
-    const dialogue = cell({ x: 116, y: 322, w: 220, h: 40 }, "H", "H", "text_bubble");
+    const dialogue = cell({ x: 116, y: 518, w: 220, h: 40 }, "H", "H", "text_bubble");
     const book = makeProject({ name: "TOC type fixture" });
     book.display.fit = false;
     book.display.scale = 1;
+    // Draw synthetic source marks with the same repeated left/right anchors.
+    // This deliberately differs from the white translated-background layer.
+    white.fillStyle = "#111";
+    rows.forEach((y, i) => {
+      if (chapter[i]) white.fillRect(24, y - 4, 42 + 14*(i%2), 8);
+      white.fillRect(116, y - 4, 82 + 20*(i%3), 8);
+      if (number[i]) white.fillRect(474 - 12*pageNumbers[i].length, y - 4, 12*pageNumbers[i].length, 8);
+    });
+    const original = await new Promise(resolve => art.toBlob(resolve));
     book.pages = [{
-      id: "toc-typography", name: "toc.png", width: 500, height: 400,
-      imageBlob: paper, cleanBlob: paper, regions: [heading, ...textRegions, dialogue],
+      id: "toc-typography", name: "toc.png", width: art.width, height: art.height,
+      imageBlob: original, cleanBlob: paper, mime: "image/png", regions: [heading, ...textRegions, dialogue],
     }];
     book.activeId = book.pages[0].id;
     await persist(book);
@@ -625,6 +643,20 @@ try {
     await until(() => frame.contentWindow.location.search === "?tocFonts=1" && loaded() &&
       get("#resultCanvas").width === art.width && get("#resultCanvas").height === art.height);
     const tocWin = frame.contentWindow;
+    if (globalThis.JSZip) {
+      // Reopen the same synthetic data as a v1 .mtproj using the editor's
+      // actual open control: no group or alignment metadata in this archive.
+      const input = get("#projectInput");
+      const transfer = new tocWin.DataTransfer();
+      transfer.items.add(new tocWin.File([await exportProject(book)], "legacy-toc.mtproj"));
+      input.files = transfer.files;
+      input.dispatchEvent(new tocWin.Event("change", { bubbles: true }));
+      await until(() => status().startsWith("Đã mở 1 trang") && loaded());
+      const zoom = get("#zoomSelect");
+      zoom.value = "1";
+      zoom.dispatchEvent(new tocWin.Event("change"));
+      await until(() => get("#resultCanvas").width === art.width && get("#resultCanvas").height === art.height);
+    }
     const compare = () => get("#resultCanvas").getContext("2d").getImageData(0, 0, art.width, art.height).data;
     const pixels = compare();
     const glyphHeight = (x, y, w, h) => {
@@ -638,21 +670,45 @@ try {
       return bottom < top ? 0 : bottom - top + 1;
     };
     get("#compareToggle").click();
-    const sizeOf = (region) => {
+    const previewOf = (region) => {
       const preview = get('#overlay [data-preview-for="' + region.id + '"]');
       check(preview, "single-pane translation has a text preview");
-      return parseFloat(tocWin.getComputedStyle(preview).fontSize);
+      return preview;
     };
-    const autoSizes = title.slice(0, 3).map(sizeOf);
+    const styleOf = region => tocWin.getComputedStyle(previewOf(region));
+    const sizeOf = region => parseFloat(styleOf(region).fontSize);
+    const auto = title.slice(0, 6);
+    const autoSizes = auto.map(sizeOf);
+    const textBounds = region => {
+      const range = frame.contentDocument.createRange();
+      range.selectNodeContents(previewOf(region));
+      return range.getBoundingClientRect();
+    };
+    const checkColumnEdge = (column, align, edge, sourceX) => {
+      const origin = get("#overlay").getBoundingClientRect().left;
+      const values = column.map(region => textBounds(region)[edge] - origin);
+      check(values.every(value => Math.abs(value - values[0]) <= 2 && Math.abs(value - sourceX) <= 4),
+        "TOC " + align + " text anchor must match the source across varying lengths: " + values);
+      check(column.every(region => styleOf(region).textAlign === align),
+        "TOC defaults to source " + align + " alignment");
+    };
+    checkColumnEdge(auto, "left", "left", 116);
+    checkColumnEdge(chapter.slice(0, 6).filter(Boolean), "left", "left", 24);
+    checkColumnEdge(number.slice(0, 8).filter(Boolean), "right", "right", 474);
     check(autoSizes[0] > 7 && autoSizes.every(size => size === autoSizes[0]),
-      "one non-fallback font size for automatic TOC titles; got " + autoSizes);
-    check(sizeOf(title[3]) === 11 && sizeOf(heading) === 24 && sizeOf(dialogue) === 24,
-      "custom title, heading and dialogue keep their own font sizes");
-    const firstInk = glyphHeight(110, 54, 308, 36);
-    const secondInk = glyphHeight(110, 114, 308, 36);
+      "one readable size includes long and partial TOC rows; got " + autoSizes);
+    check(previewOf(title[2]).textContent === title[2].text && glyphHeight(113, 153, 301, 34) > 5,
+      "the longer title stays whole and actually draws");
+    check(previewOf(title[8]).textContent.replaceAll(String.fromCharCode(10), "") === title[8].text,
+      "an extreme outlier does not truncate saved text or shrink its peers");
+    check(sizeOf(title[6]) === 11 && styleOf(title[6]).textAlign === "right" &&
+      styleOf(title[7]).textAlign === "center" && sizeOf(heading) === 24 && sizeOf(dialogue) === 24,
+      "manual style, moved title, heading and dialogue are not auto-aligned");
+    const firstInk = glyphHeight(110, 49, 308, 34);
+    const secondInk = glyphHeight(110, 101, 308, 34);
     check(firstInk > 5 && Math.abs(firstInk - secondInk) <= 1,
       "real Canvas glyphs share height across TOC rows");
-    check(glyphHeight(110, 289, 318, 24) === 0 && glyphHeight(426, 44, 6, 258) === 0,
+    check(glyphHeight(110, 500, 318, 14) === 0 && glyphHeight(397, 49, 6, 451) === 0,
       "TOC typography leaves row and number-column gutters clear");
     get("#compareToggle").click();
     await until(() => loaded() && get("#resultCanvas").width === art.width);

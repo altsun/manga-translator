@@ -690,7 +690,7 @@ function renderGlobalFields() {
     <div class="row">
       <div><label>Ngang</label><select id="gAlign">
         <option value="left" ${g.align === "left" ? "selected" : ""}>Trái</option>
-        <option value="center" ${g.align === "center" ? "selected" : ""}>Giữa</option>
+        <option value="center" ${g.align === "center" ? "selected" : ""}>Theo ảnh gốc (nếu nhận ra cột)</option>
         <option value="right" ${g.align === "right" ? "selected" : ""}>Phải</option>
       </select></div>
       <div><label>Dọc</label><select id="gValign">
@@ -1932,7 +1932,7 @@ function scheduleOverlayFills() {
   });
 }
 
-function makePreview(r, w, h, c, ang, s, layout) {
+function makePreview(r, w, h, c, ang, s, layout, align = r.style.align) {
   const fitScale = c.scale;
   const pv = document.createElement("div");
   pv.className = "preview";
@@ -1949,8 +1949,8 @@ function makePreview(r, w, h, c, ang, s, layout) {
   pv.style.pointerEvents = "none";
   pv.style.overflow = "hidden";
   pv.style.alignItems = r.style.valign === "top" ? "flex-start" : r.style.valign === "bottom" ? "flex-end" : "center";
-  pv.style.justifyContent = r.style.align === "left" ? "flex-start" : r.style.align === "right" ? "flex-end" : "center";
-  pv.style.textAlign = r.style.align;
+  pv.style.justifyContent = align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
+  pv.style.textAlign = align;
   const fs = layout.size * s;
   pv.style.font = `${r.style.italic ? "italic " : ""}${r.style.weight} ${fs}px ${r.style.family}`;
   pv.style.lineHeight = `${layout.lh * s}px`;
@@ -2048,10 +2048,11 @@ function translatedPreview(r, scale, page, title) {
   if (!placement) return null;
   const { w, h } = title ?? regionSize(r);
   const layout = title?.layout ?? computeLayout(r, globalTextStyle().size);
-  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout);
+  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout, title?.align);
   preview.dataset.previewFor = r.id;
   if (title) {
-    preview.dataset.tableTitle = "";
+    preview.dataset.tableCell = title.role;
+    if (title.role === "title") preview.dataset.tableTitle = "";
     // Match the Canvas's 2px inset without moving the clipping frame.
     preview.style.boxSizing = "border-box";
     preview.style.paddingInline = `${2 * scale}px`;
@@ -2069,7 +2070,7 @@ function refreshSinglePanePreview(r, scale) {
   for (const current of els.overlay.querySelectorAll("[data-preview-for]")) {
     const { previewFor } = current.dataset;
     const item = changed.get(previewFor) ??
-      (current.hasAttribute("data-table-title") ? page.regions.find(region => region.id === previewFor) : undefined);
+      (current.hasAttribute("data-table-cell") ? page.regions.find(region => region.id === previewFor) : undefined);
     if (!item) continue;
     const preview = translatedPreview(item, scale, page, titles.get(item));
     if (preview) current.replaceWith(preview);

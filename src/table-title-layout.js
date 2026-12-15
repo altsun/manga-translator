@@ -7,13 +7,17 @@ const MAX_REGIONS = 512;
 const MIN_SIZE = 7;
 const MAX_SIZE = 160;
 const GUTTER = 4;
-const MAX_TITLE_LENGTH = 2048;
+const MAX_CELL_LENGTH = 2048;
+const ROLES = ["chapter", "title", "label"];
 
 const right = r => r.x + r.w;
 const bottom = r => r.y + r.h;
 const midY = r => r.y + r.h / 2;
 const finiteBox = r => r && [r.x, r.y, r.w, r.h, right(r), bottom(r)].every(Number.isFinite) &&
   r.w > 0 && r.h > 0;
+const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const sameBand = (a, b) => Math.abs(midY(a) - midY(b)) <= Math.max(2, 0.55 * Math.max(a.h, b.h)) &&
+  Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y) >= 0.25 * Math.min(a.h, b.h);
 
 function pageNumber(region) {
   for (const value of [region.source, region.text]) {
@@ -29,39 +33,105 @@ function isTableCell(r, page) {
     finiteBox(r) && r.x >= 0 && r.y >= 0 && right(r) <= page.width && bottom(r) <= page.height;
 }
 
+function nearbyEdges(a, b) {
+  const tolerance = Math.max(4, Math.min(a.title.h, b.title.h) * 1.1);
+  return Math.abs(a.chapter.x - b.chapter.x) <= tolerance &&
+    Math.abs(a.title.x - b.title.x) <= tolerance &&
+    Math.abs(right(a.label) - right(b.label)) <= tolerance;
+}
+
+// A wrong OCR result shouldn't split the whole table. Look for a monotone
+// subsequence among nearby corroborating numeric labels, not consecutive IDs.
+function increasingLabels(rows) {
+  const chain = [];
+  for (const row of rows) {
+    const at = chain.findIndex(value => value >= row.number);
+    if (at < 0) chain.push(row.number);
+    else chain[at] = row.number;
+  }
+  return chain.length;
+}
+
 function tableGroups(regions, page) {
   const cells = regions.filter(r => isTableCell(r, page));
   if (cells.length < 3 * MIN_ROWS) return [];
-  const rows = [];
+  const numbers = new Map(cells.map(r => [r, pageNumber(r)]));
+  const seeds = [];
   for (const label of cells) {
-    const number = pageNumber(label);
+    const number = numbers.get(label);
     if (number === null || label.w > 6 * label.h) continue;
-    const band = cells.filter(r => Math.abs(midY(r) - midY(label)) <= Math.max(2, 0.4 * Math.min(r.h, label.h)))
-      .sort((a, b) => a.x - b.x);
-    if (band.length !== 3 || band[2] !== label) continue;
-    const [chapter, title] = band;
-    if (pageNumber(title) !== null || right(chapter) > title.x || right(title) > label.x ||
-        title.w < Math.max(2 * label.h, 1.25 * label.w)) continue;
-    rows.push({ chapter, title, label, number });
+    const left = cells.filter(r => r.x < label.x && sameBand(r, label)).sort((a, b) => a.x - b.x);
+    const previousTable = left.findLastIndex(r => numbers.get(r) !== null);
+    const preceding = left.slice(previousTable + 1);
+    if (preceding.length !== 2) continue;
+    const [chapter, title] = preceding;
+    // Minor detector padding can touch, but overlapping text hypotheses
+    // aren't reliable evidence of separate source columns.
+    const slack = Math.min(3, label.h / 6);
+    if (right(chapter) > title.x + slack || right(title) > label.x + slack ||
+        title.w < 1.25 * title.h) continue;
+    seeds.push({ chapter, title, label, number });
   }
-  rows.sort((a, b) => a.title.y - b.title.y);
+  seeds.sort((a, b) => midY(a.title) - midY(b.title) || a.title.x - b.title.x);
+  const clusters = [];
+  for (const seed of seeds) {
+    let group = clusters.find(group => {
+      const prev = group.at(-1);
+      return nearbyEdges(seed, group[0]) && nearbyEdges(seed, prev) &&
+        midY(seed.title) > midY(prev.title) &&
+        midY(seed.title) - midY(prev.title) <= 9 * Math.max(seed.title.h, prev.title.h);
+    });
+    if (!group) clusters.push(group = []);
+    group.push(seed);
+  }
+
   const groups = [];
-  let run = [];
-  for (const row of rows) {
-    const first = run[0];
-    const last = run.at(-1);
-    const tolerance = Math.max(4, 1.25 * Math.min(row.title.h, first?.title.h ?? row.title.h));
-    if (last && (row.number <= last.number || row.title.y < bottom(last.title) ||
-        row.title.y - bottom(last.title) > 8 * Math.max(row.title.h, last.title.h) ||
-        Math.abs(row.chapter.x - first.chapter.x) > tolerance ||
-        Math.abs(row.title.x - first.title.x) > tolerance ||
-        Math.abs(right(row.label) - right(first.label)) > tolerance)) {
-      if (run.length >= MIN_ROWS) groups.push(run);
-      run = [];
+  const claimed = new Set();
+  for (const seed of clusters.sort((a, b) => b.length - a.length)) {
+    const sequence = increasingLabels(seed);
+    if (sequence < MIN_ROWS || sequence / seed.length < 0.6) continue;
+    const anchors = Object.fromEntries(ROLES.map(role => [role, median(seed.map(row =>
+      role === "label" ? right(row.label) : row[role].x))]));
+    const height = median(seed.map(row => row.title.h));
+    const tol = Math.max(4, 1.1 * height);
+    const firstY = midY(seed[0].title);
+    const lastY = midY(seed.at(-1).title);
+    const pitch = median(seed.slice(1).map((row, i) => midY(row.title) - midY(seed[i].title)));
+    // Don't misclassify the next column when the chapter/title boxes are very
+    // close. Trusted seed rows are retained even with atypical padded edges.
+    const rights = cells.filter(r => Math.abs(right(r) - anchors.label) <= tol &&
+      r.w <= 6 * r.h && r.x > anchors.title + tol);
+    const lefts = cells.filter(r => Math.abs(r.x - anchors.chapter) <= tol && r.x < anchors.title);
+    const confirmed = new Map(seed.map(row => [row.title, row]));
+    const rows = [];
+    for (const title of cells) {
+      if (claimed.has(title) || numbers.get(title) !== null ||
+          Math.abs(title.x - anchors.title) > tol ||
+          midY(title) < firstY - Math.min(pitch, 3 * height) ||
+          midY(title) > lastY + Math.min(pitch, 3 * height)) continue;
+      const original = confirmed.get(title);
+      const nearest = (candidates, side) => {
+        const inBand = candidates.filter(r => r !== title && !claimed.has(r) && sameBand(r, title) &&
+          (side === "left" ? right(r) <= title.x + Math.min(3, height / 6)
+            : r.x >= right(title) - Math.min(3, height / 6)));
+        return inBand.length === 1 ? inBand[0] : null;
+      };
+      const chapter = original?.chapter && !claimed.has(original.chapter)
+        ? original.chapter : nearest(lefts, "left");
+      const label = original?.label && !claimed.has(original.label)
+        ? original.label : nearest(rights, "right");
+      if (!chapter && !label) continue;
+      if (!original && (title.x <= anchors.chapter ||
+          right(title) > anchors.label || title.w < 1.25 * title.h ||
+          !seed.some(row => Math.abs(midY(row.title) - midY(title)) <= Math.min(2 * pitch, 5 * height)))) continue;
+      rows.push({ chapter, title, label });
     }
-    run.push(row);
+    // Ambiguous pairs in a single row aren't assigned automatic style.
+    const distinct = rows.filter(row => !rows.some(other => other !== row && sameBand(row.title, other.title)));
+    if (distinct.length < MIN_ROWS) continue;
+    for (const row of distinct) for (const role of ROLES) if (row[role]) claimed.add(row[role]);
+    groups.push({ rows: distinct, seed, anchors });
   }
-  if (run.length >= MIN_ROWS) groups.push(run);
   return groups;
 }
 
@@ -81,73 +151,105 @@ function obstacleBoxes(regions, page) {
   return obstacles;
 }
 
-function availableWidth({ title, label }, obstacles) {
-  let max = Math.max(right(title), label.x - GUTTER);
-  for (const { region, box } of obstacles) {
-    if (region === title || box.x >= max + GUTTER || right(box) <= right(title) ||
-        box.y >= bottom(title) || bottom(box) <= title.y) continue;
-    max = Math.max(right(title), Math.min(max, box.x - GUTTER));
-  }
-  return max - title.x;
+function columnAlignment(seed, role) {
+  const boxes = seed.map(row => row[role]);
+  const spread = values => Math.max(...values) - Math.min(...values);
+  const left = spread(boxes.map(r => r.x)), end = spread(boxes.map(right));
+  const evidence = Math.max(2, 0.12 * median(boxes.map(r => r.h)));
+  if (left + evidence <= end) return "left";
+  if (end + evidence <= left) return "right";
+  return "center";
 }
 
-// Width for the existing Canvas alignment and 2px side inset. Use both
-// typographic advance and ink bounds so accents, italics and outline are not
-// accidentally cropped. A conservative subpixel margin protects antialiasing.
-function oneLineAt(ctx, title, text, size, maxWidth) {
-  const style = title.style;
+// Partition horizontally using existing source bounds, so a projected chapter,
+// title and label can never borrow the same space, even with a missing cell.
+function slotFor(row, role, group, align, page, obstacles) {
+  const r = row[role];
+  const titleEdge = Math.min(group.anchors.title, row.title.x);
+  const labelEnd = group.anchors.label;
+  const labelStart = row.label
+    ? Math.min(row.label.x, labelEnd - row.label.w)
+    : labelEnd - Math.max(...group.seed.map(peer => peer.label.w));
+  const startOfTitle = Math.max(0, titleEdge);
+  const endOfTitle = labelStart - GUTTER;
+  let lo = role === "title" ? startOfTitle
+    : role === "label" ? Math.max(right(row.title) + GUTTER, labelStart) : 0;
+  let hi = role === "chapter" ? startOfTitle - GUTTER
+    : role === "title" ? Math.min(endOfTitle, labelEnd) : Math.min(page.width, Math.max(right(r), labelEnd));
+  // Actual source and moved/rotated text boxes are barriers; untouched source
+  // geometry, independent translations and manually drawn art stay separate.
+  for (const { region, box } of obstacles) {
+    if (region === r || box.y >= bottom(r) || bottom(box) <= r.y) continue;
+    if (right(box) <= r.x) lo = Math.max(lo, Math.min(r.x, right(box) + GUTTER));
+    else if (box.x >= right(r)) hi = Math.min(hi, Math.max(right(r), box.x - GUTTER));
+    else if (region !== row.chapter && region !== row.title && region !== row.label) {
+      return { anchor: r.x, maxWidth: 0 };
+    }
+  }
+  // Explicit global left/right styles keep the local source anchor. On the
+  // default center policy use a shared original edge only if it really aligns.
+  const useSource = r.style.align !== "left" && r.style.align !== "right";
+  const groupEdge = align === "left" ? median(group.seed.map(peer => peer[role].x))
+    : median(group.seed.map(peer => right(peer[role])));
+  const anchor = align === "left" ? Math.max(lo, useSource ? groupEdge : r.x)
+    : align === "right" ? Math.min(hi, useSource ? groupEdge : right(r)) : (r.x + right(r)) / 2;
+  const maxWidth = align === "left" ? hi - anchor : align === "right" ? anchor - lo
+    : 2 * Math.min(anchor - lo, hi - anchor);
+  return { anchor, maxWidth };
+}
+
+function oneLineAt(ctx, cell, text, size, slot, align, role) {
+  const style = cell.style;
   const lh = size * style.lineHeight;
-  if (!(lh <= title.h)) return null;
-  const align = style.align === "left" || style.align === "right" ? style.align : "center";
+  if (!(lh <= cell.h)) return null;
   ctx.font = fontString(style, size);
   ctx.textBaseline = "middle";
   ctx.textAlign = align;
-  const metrics = ctx.measureText(text);
   const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: right,
-    actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = metrics;
+    actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = ctx.measureText(text);
   if (![width, left, right, above, below].every(Number.isFinite) || width <= 0) return null;
   const outset = (style.outline ? Math.max(0, style.outlineWidth || 0) / 2 : 0) + 0.5;
-  const y = style.valign === "top" ? (lh - title.h) / 2
-    : style.valign === "bottom" ? (title.h - lh) / 2 : 0;
-  if (above + outset - y > title.h / 2 || below + outset + y > title.h / 2) return null;
+  const y = style.valign === "top" ? (lh - cell.h) / 2
+    : style.valign === "bottom" ? (cell.h - lh) / 2 : 0;
+  if (above + outset - y > cell.h / 2 || below + outset + y > cell.h / 2) return null;
   if (align === "left" && left + outset > 2 || align === "right" && right + outset > 2) return null;
   const inkWidth = align === "left" ? right + outset + 2
     : align === "right" ? left + outset + 2 : 2 * (Math.max(left, right) + outset);
-  const w = Math.max(title.w, Math.ceil(width + 4), Math.ceil(inkWidth));
-  if (w > maxWidth) return null;
+  const w = Math.max(Math.ceil(width + 4), Math.ceil(inkWidth));
+  if (w > slot.maxWidth) return null;
+  const x = slot.anchor + (align === "left" ? w / 2 : align === "right" ? -w / 2 : 0);
   return {
-    w, h: title.h,
-    placement: { x: title.x + w / 2, y: midY(title), scale: 1 },
+    role, align, w, h: cell.h,
+    placement: { x, y: midY(cell), scale: 1 },
     layout: { size, lines: [text], lh, total: lh },
   };
 }
 
-function fitOptions(ctx, row, obstacles, preferredSize) {
-  const { title } = row;
-  const style = title.style;
-  if (title.custom || title.translationPosition || style?.keep || !style?.autoFit ||
-      !Number.isFinite(style.lineHeight) || style.lineHeight <= 0 || !title.text?.trim()) return null;
-  const raw = `${style.prefix || ""}${title.text}${style.suffix || ""}`;
-  // Explicit editor line breaks aren't candidates for single-line layout.
-  if (raw.length > MAX_TITLE_LENGTH || /[\r\n\u2028\u2029]/u.test(raw)) return null;
-  const text = applyTransform(raw, regionTextTransform(title)).trim().replace(/\s+/gu, " ");
-  const preferred = effectiveTextSize(title, preferredSize);
+function fitOptions(ctx, row, role, inferred, group, page, obstacles, preferredSize) {
+  const cell = row[role];
+  const style = cell?.style;
+  if (!cell || cell.custom || cell.translationPosition || style?.keep || !style?.autoFit ||
+      !Number.isFinite(style.lineHeight) || style.lineHeight <= 0 || !cell.text?.trim()) return null;
+  const raw = `${style.prefix || ""}${cell.text}${style.suffix || ""}`;
+  if (raw.length > MAX_CELL_LENGTH || /[\r\n\u2028\u2029]/u.test(raw)) return null;
+  const text = applyTransform(raw, regionTextTransform(cell)).trim().replace(/\s+/gu, " ");
+  const preferred = effectiveTextSize(cell, preferredSize);
   const cap = Math.floor(Math.min(
-    Number.isFinite(preferred) && preferred > 0 ? preferred : 24,
-    title.h, title.h / style.lineHeight, MAX_SIZE,
+    Number.isFinite(preferred) && preferred > 0 ? preferred : 24, cell.h, cell.h / style.lineHeight, MAX_SIZE,
   ));
-  const maxWidth = availableWidth(row, obstacles);
-  const atSize = size => oneLineAt(ctx, title, text, size, maxWidth);
+  const align = style.align === "left" || style.align === "right" ? style.align : inferred;
+  const slot = slotFor(row, role, group, align, page, obstacles);
+  const atSize = size => oneLineAt(ctx, cell, text, size, slot, align, role);
   for (let size = cap; size >= MIN_SIZE; size--) {
     const best = atSize(size);
-    if (best) return { title, best, atSize };
+    if (best) return { cell, best, atSize };
   }
   return null;
 }
 
-// Read-only projection: never change source/erase geometry, manual styling,
-// translation anchors, or the project archive. Only confirmed TOC title
-// columns participate; other cells keep the existing per-region fitter.
+// Read-only render projection. A TOC column's largest common one-line size
+// includes every feasible automatic cell, not just a median-height cohort.
+// Uncertain pages, unfit cells and explicit manual style stay on the legacy path.
 export function planTableTitleLayouts(getContext, regions, page, preferredSize) {
   const result = new Map();
   if (!Number.isFinite(page?.width) || !Number.isFinite(page?.height) ||
@@ -159,30 +261,19 @@ export function planTableTitleLayouts(getContext, regions, page, preferredSize) 
   const obstacles = obstacleBoxes(regions, page);
   const { font, textAlign, textBaseline } = ctx;
   try {
-    for (const group of groups) {
-      const options = group.map(row => fitOptions(ctx, row, obstacles, preferredSize)).filter(Boolean)
-        .sort((a, b) => a.best.layout.size - b.best.layout.size);
-      if (options.length < MIN_ROWS) continue;
-      // Don't let a rare unusually long title force the whole TOC to tiny
-      // type. It still renders in one line at its own safe maximum if possible.
-      const median = options[Math.floor(options.length / 2)].best.layout.size;
-      const core = options.filter(item => item.best.layout.size >= Math.ceil(0.75 * median));
-      if (core.length < MIN_ROWS) continue;
-      const shared = core[0].best.layout.size;
-      // Re-measure every title at the chosen size: fonts needn't scale
-      // monotonically (raster hinting and font fallback can change metrics).
-      let projected;
-      for (let size = shared; size >= Math.ceil(0.75 * median); size--) {
-        const fits = core.map(item => item.atSize(size));
-        if (fits.every(Boolean)) {
-          projected = fits;
-          break;
-        }
-      }
-      if (!projected) continue;
-      for (let i = 0; i < core.length; i++) result.set(core[i].title, projected[i]);
-      for (const item of options) {
-        if (!result.has(item.title)) result.set(item.title, item.best);
+    for (const group of groups) for (const role of ROLES) {
+      const align = columnAlignment(group.seed, role);
+      const rows = group.rows.filter(row => row[role] && !group.rows.some(other => other !== row &&
+        other[role] && other[role].y < bottom(row[role]) && bottom(other[role]) > row[role].y));
+      const options = rows.map(row => fitOptions(ctx, row, role, align, group, page, obstacles, preferredSize))
+        .filter(Boolean);
+      if (options.length < 2) continue;
+      const shared = Math.min(...options.map(item => item.best.layout.size));
+      for (let size = shared; size >= MIN_SIZE; size--) {
+        const projected = options.map(item => item.atSize(size));
+        if (!projected.every(Boolean)) continue;
+        for (let i = 0; i < options.length; i++) result.set(options[i].cell, projected[i]);
+        break;
       }
     }
   } finally {
