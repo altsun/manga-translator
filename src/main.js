@@ -2044,18 +2044,37 @@ function renderResultRegions(page, scale) {
 
 function translatedPreview(r, scale, page, title) {
   if (!r.text || r.style?.keep || keepOriginalEnabled(page)) return null;
-  const placement = title?.placement ?? pageTranslationPlacement(r, page);
-  if (!placement) return null;
-  const { w, h } = title ?? regionSize(r);
-  const layout = title?.layout ?? computeLayout(r, globalTextStyle().size);
-  const preview = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout, title?.align);
+  const single = (part) => {
+    const placement = part?.placement ?? pageTranslationPlacement(r, page);
+    if (!placement) return null;
+    const { w, h } = part ?? regionSize(r);
+    const layout = part?.layout ?? computeLayout(r, globalTextStyle().size);
+    const node = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout, part?.align);
+    if (part) {
+      // Match the Canvas's 2px inset without moving the clipping frame.
+      node.style.boxSizing = "border-box";
+      node.style.paddingInline = `${2 * scale}px`;
+    }
+    return node;
+  };
+  let preview;
+  if (title?.fragments) {
+    preview = document.createElement("div");
+    preview.style.display = "contents";
+    for (const [index, part] of title.fragments.entries()) {
+      if (index && title.separator) preview.appendChild(document.createTextNode(title.separator));
+      const node = single(part);
+      node.dataset.layoutFragment = part.role;
+      preview.appendChild(node);
+    }
+  } else {
+    preview = single(title);
+    if (!preview) return null;
+  }
   preview.dataset.previewFor = r.id;
   if (title) {
     preview.dataset.tableCell = title.role;
     if (title.role === "title") preview.dataset.tableTitle = "";
-    // Match the Canvas's 2px inset without moving the clipping frame.
-    preview.style.boxSizing = "border-box";
-    preview.style.paddingInline = `${2 * scale}px`;
   }
   return preview;
 }

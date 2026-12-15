@@ -600,9 +600,11 @@ try {
     }
     const textRegions = rows.flatMap((center, i) => {
       const h = [22, 30, 28, 30, 26, 28, 28, 28, 30][i];
-      const text = i === 2 ? "THE LONGER CHAPTER TITLE" : i === 8 ? "H".repeat(180) : "H";
-      const mid = cell({ x: i === 3 ? 120 : 116, y: center - h/2, w: i === 2 ? 134 : i % 2 ? 166 : 192, h },
-        text, "Original title " + (i + 1));
+      const text = i === 2 ? "[THE LONGER CHAPTER TITLE] 27" : i === 8 ? "H".repeat(180) : "H";
+      // Legacy recognition put title and page 27 in one oversized region.
+      // Its source box extends 5px past the consensus right rail.
+      const mid = cell({ x: i === 3 ? 120 : 116, y: center - h/2, w: i === 2 ? 363 : i % 2 ? 166 : 192, h },
+        text, i === 2 ? "[Original title 3]27" : "Original title " + (i + 1));
       if (i === 6) {
         mid.custom = true;
         mid.style.size = 11;
@@ -616,7 +618,7 @@ try {
       const numberWidth = 16 * digits.length + 6;
       const num = cell({ x: 474 - numberWidth, y: center - 13, w: numberWidth, h: 26 }, digits, digits);
       chapter.push(i === 5 ? null : ch);
-      number.push(i === 4 ? null : num);
+      number.push(i === 2 || i === 4 ? null : num);
       return [chapter[i], mid, number[i]].filter(Boolean);
     });
     const heading = cell({ x: 116, y: 8, w: 296, h: 36 }, "CONTENTS", "CONTENTS");
@@ -630,7 +632,7 @@ try {
     rows.forEach((y, i) => {
       if (chapter[i]) white.fillRect(24, y - 4, 42 + 14*(i%2), 8);
       white.fillRect(116, y - 4, 82 + 20*(i%3), 8);
-      if (number[i]) white.fillRect(474 - 12*pageNumbers[i].length, y - 4, 12*pageNumbers[i].length, 8);
+      if (number[i] || i === 2) white.fillRect(474 - 12*pageNumbers[i].length, y - 4, 12*pageNumbers[i].length, 8);
     });
     const original = await new Promise(resolve => art.toBlob(resolve));
     book.pages = [{
@@ -670,20 +672,22 @@ try {
       return bottom < top ? 0 : bottom - top + 1;
     };
     get("#compareToggle").click();
-    const previewOf = (region) => {
+    const wrapperOf = (region) => {
       const preview = get('#overlay [data-preview-for="' + region.id + '"]');
       check(preview, "single-pane translation has a text preview");
       return preview;
     };
+    const previewOf = region => wrapperOf(region).querySelector('[data-layout-fragment="title"]') ?? wrapperOf(region);
     const styleOf = region => tocWin.getComputedStyle(previewOf(region));
     const sizeOf = region => parseFloat(styleOf(region).fontSize);
     const auto = title.slice(0, 6);
     const autoSizes = auto.map(sizeOf);
-    const textBounds = region => {
+    const nodeBounds = node => {
       const range = frame.contentDocument.createRange();
-      range.selectNodeContents(previewOf(region));
+      range.selectNodeContents(node);
       return range.getBoundingClientRect();
     };
+    const textBounds = region => nodeBounds(previewOf(region));
     const checkColumnEdge = (column, align, edge, sourceX) => {
       const origin = get("#overlay").getBoundingClientRect().left;
       const values = column.map(region => textBounds(region)[edge] - origin);
@@ -697,8 +701,18 @@ try {
     checkColumnEdge(number.slice(0, 8).filter(Boolean), "right", "right", 474);
     check(autoSizes[0] > 7 && autoSizes.every(size => size === autoSizes[0]),
       "one readable size includes long and partial TOC rows; got " + autoSizes);
-    check(previewOf(title[2]).textContent === title[2].text && glyphHeight(113, 153, 301, 34) > 5,
-      "the longer title stays whole and actually draws");
+    const combined = wrapperOf(title[2]);
+    const pageFragment = combined.querySelector('[data-layout-fragment="label"]');
+    check(pageFragment && pageFragment.textContent === "27" &&
+      previewOf(title[2]).textContent === "[THE LONGER CHAPTER TITLE]" && combined.textContent === title[2].text &&
+      glyphHeight(113, 153, 301, 34) > 5,
+      "merged title/page stays a single saved text and draws two visual fragments");
+    const gutterLeft = nodeBounds(pageFragment).left - textBounds(title[2]).right;
+    const rightRail = nodeBounds(pageFragment).right - get("#overlay").getBoundingClientRect().left;
+    check(gutterLeft >= 4 && Math.abs(rightRail - 474) <= 4 &&
+      parseFloat(tocWin.getComputedStyle(pageFragment).fontSize) === sizeOf(number[1]) &&
+      tocWin.getComputedStyle(pageFragment).textAlign === "right" && glyphHeight(440, 153, 35, 34) > 5,
+      "merged page suffix shares page rail, size and gutter");
     check(previewOf(title[8]).textContent.replaceAll(String.fromCharCode(10), "") === title[8].text,
       "an extreme outlier does not truncate saved text or shrink its peers");
     check(sizeOf(title[6]) === 11 && styleOf(title[6]).textAlign === "right" &&

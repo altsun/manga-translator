@@ -28,6 +28,42 @@ function pageNumber(region) {
   return null;
 }
 
+// The detector may leave one source rectangle over a TOC title and its
+// page number. Only recover an explicit terminal marker present with the same
+// number in both strings; digits that belong to the title stay in the title.
+function terminalNumber(value) {
+  if (typeof value !== "string" || value.length > MAX_CELL_LENGTH || /[\r\n\u2028\u2029]/u.test(value)) return null;
+  const match = value.match(/^(.+[\]\)}」』〉》】〕〗］）｝»”])([^\S\r\n]*)([0-9０-９]{1,5})[^\S\r\n]*$/u);
+  if (!match) return null;
+  return { body: match[1], separator: match[2], digits: match[3], number: Number(match[3].normalize("NFKC")) };
+}
+
+function fusedContentsTitle(title, chapter, rights, seeds, anchors, height, pitch) {
+  const style = title.style;
+  if (!chapter || title.custom || title.translationPosition || !style?.autoFit || style.keep ||
+      style.prefix || style.suffix || ["left", "right"].includes(style.align) ||
+      Math.abs(right(title) - anchors.label) > Math.max(6, 0.55 * height) ||
+      rights.some(r => r !== title && sameBand(r, title))) return null;
+  const source = terminalNumber(title.source);
+  const translated = terminalNumber(title.text);
+  if (!source || !translated || source.number !== translated.number) return null;
+  const y = midY(title);
+  const previous = seeds.findLast(row => midY(row.title) < y);
+  const next = seeds.find(row => midY(row.title) > y);
+  const neighborLimit = Math.min(2 * pitch, 5 * height);
+  if (!previous || !next || y - midY(previous.title) > neighborLimit ||
+      midY(next.title) - y > neighborLimit ||
+      !(previous.number < source.number && source.number < next.number)) return null;
+  // Temporary layout cell only: it will never become a guide, OCR target,
+  // erase region, selection, or serialized project record.
+  const w = Math.max(...seeds.map(row => row.label.w));
+  const label = {
+    x: anchors.label - w, y: title.y, w, h: title.h,
+    style, source: source.digits, text: translated.digits,
+  };
+  return { ...translated, label };
+}
+
 function isTableCell(r, page) {
   return r?.cls === "text_free" && r.shape === "rect" && !r.rot && !r.bubble &&
     finiteBox(r) && r.x >= 0 && r.y >= 0 && right(r) <= page.width && bottom(r) <= page.height;
@@ -118,13 +154,15 @@ function tableGroups(regions, page) {
       };
       const chapter = original?.chapter && !claimed.has(original.chapter)
         ? original.chapter : nearest(lefts, "left");
-      const label = original?.label && !claimed.has(original.label)
+      const observedLabel = original?.label && !claimed.has(original.label)
         ? original.label : nearest(rights, "right");
+      const fused = observedLabel ? null : fusedContentsTitle(title, chapter, rights, seed, anchors, height, pitch);
+      const label = observedLabel ?? fused?.label ?? null;
       if (!chapter && !label) continue;
       if (!original && (title.x <= anchors.chapter ||
-          right(title) > anchors.label || title.w < 1.25 * title.h ||
+          (!fused && right(title) > anchors.label) || title.w < 1.25 * title.h ||
           !seed.some(row => Math.abs(midY(row.title) - midY(title)) <= Math.min(2 * pitch, 5 * height)))) continue;
-      rows.push({ chapter, title, label });
+      rows.push({ chapter, title, label, fused });
     }
     // Ambiguous pairs in a single row aren't assigned automatic style.
     const distinct = rows.filter(row => !rows.some(other => other !== row && sameBand(row.title, other.title)));
@@ -145,7 +183,7 @@ function obstacleBoxes(regions, page) {
       const translated = pageTranslationRegion(r, page);
       if (!translated || translated === r) continue;
       const box = regionBounds(translated);
-      if (finiteBox(box)) obstacles.push({ region: r, box });
+      if (finiteBox(box)) obstacles.push({ region: r, box, moved: true });
     }
   }
   return obstacles;
@@ -173,16 +211,16 @@ function slotFor(row, role, group, align, page, obstacles) {
   const startOfTitle = Math.max(0, titleEdge);
   const endOfTitle = labelStart - GUTTER;
   let lo = role === "title" ? startOfTitle
-    : role === "label" ? Math.max(right(row.title) + GUTTER, labelStart) : 0;
+    : role === "label" ? (row.fused ? labelStart : Math.max(right(row.title) + GUTTER, labelStart)) : 0;
   let hi = role === "chapter" ? startOfTitle - GUTTER
     : role === "title" ? Math.min(endOfTitle, labelEnd) : Math.min(page.width, Math.max(right(r), labelEnd));
   // Actual source and moved/rotated text boxes are barriers; untouched source
   // geometry, independent translations and manually drawn art stay separate.
-  for (const { region, box } of obstacles) {
+  for (const { region, box, moved } of obstacles) {
     if (region === r || box.y >= bottom(r) || bottom(box) <= r.y) continue;
     if (right(box) <= r.x) lo = Math.max(lo, Math.min(r.x, right(box) + GUTTER));
     else if (box.x >= right(r)) hi = Math.min(hi, Math.max(right(r), box.x - GUTTER));
-    else if (region !== row.chapter && region !== row.title && region !== row.label) {
+    else if (moved || (region !== row.chapter && region !== row.title && region !== row.label)) {
       return { anchor: r.x, maxWidth: 0 };
     }
   }
@@ -230,14 +268,16 @@ function fitOptions(ctx, row, role, inferred, group, page, obstacles, preferredS
   const style = cell?.style;
   if (!cell || cell.custom || cell.translationPosition || style?.keep || !style?.autoFit ||
       !Number.isFinite(style.lineHeight) || style.lineHeight <= 0 || !cell.text?.trim()) return null;
-  const raw = `${style.prefix || ""}${cell.text}${style.suffix || ""}`;
+  const raw = role === "title" && row.fused
+    ? row.fused.body : `${style.prefix || ""}${cell.text}${style.suffix || ""}`;
   if (raw.length > MAX_CELL_LENGTH || /[\r\n\u2028\u2029]/u.test(raw)) return null;
   const text = applyTransform(raw, regionTextTransform(cell)).trim().replace(/\s+/gu, " ");
   const preferred = effectiveTextSize(cell, preferredSize);
   const cap = Math.floor(Math.min(
     Number.isFinite(preferred) && preferred > 0 ? preferred : 24, cell.h, cell.h / style.lineHeight, MAX_SIZE,
   ));
-  const align = style.align === "left" || style.align === "right" ? style.align : inferred;
+  const align = role === "label" && row.fused ? "right"
+    : style.align === "left" || style.align === "right" ? style.align : inferred;
   const slot = slotFor(row, role, group, align, page, obstacles);
   const atSize = size => oneLineAt(ctx, cell, text, size, slot, align, role);
   for (let size = cap; size >= MIN_SIZE; size--) {
@@ -275,6 +315,14 @@ export function planTableTitleLayouts(getContext, regions, page, preferredSize) 
         for (let i = 0; i < options.length; i++) result.set(options[i].cell, projected[i]);
         break;
       }
+    }
+    for (const group of groups) for (const row of group.rows) {
+      if (!row.fused) continue;
+      const body = result.get(row.title);
+      const label = result.get(row.label);
+      result.delete(row.label);
+      if (body && label) result.set(row.title, { ...body, fragments: [body, label], separator: row.fused.separator });
+      else result.delete(row.title); // Never lose either part on a failed fit.
     }
   } finally {
     ctx.font = font;

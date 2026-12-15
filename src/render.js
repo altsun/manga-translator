@@ -217,8 +217,12 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
   for (const r of regions) {
     if (!r.text || r.style.keep) continue;
     const title = titles.get(r);
-    drawRegionText(ctx, r, title?.layout ?? computeLayout(r, preferredSize),
-      title?.placement ?? pageTranslationPlacement(r, page), title);
+    if (title?.fragments) {
+      for (const fragment of title.fragments) drawRegionText(ctx, r, fragment.layout, fragment.placement, fragment);
+    } else {
+      drawRegionText(ctx, r, title?.layout ?? computeLayout(r, preferredSize),
+        title?.placement ?? pageTranslationPlacement(r, page), title);
+    }
   }
   assertPageCanvasAlive(ctx, W, H);
   return canvas;
