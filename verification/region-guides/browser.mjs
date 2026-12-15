@@ -754,6 +754,193 @@ try {
       }
     }
   }
+  // A deleted page number can still be baked into an old saved clean layer.
+  // Repair the raster through the real editor brush, with no OCR region there.
+  {
+    const W = 246, H = 148;
+    const board = document.createElement("canvas");
+    board.width = W; board.height = H;
+    const paint = board.getContext("2d");
+    const encode = () => new Promise(resolve => board.toBlob(resolve));
+    const snapshot = () => paint.getImageData(0, 0, W, H).data;
+    const draw101 = (color) => {
+      paint.fillStyle = color;
+      paint.fillRect(164, 43, 2, 17);
+      paint.fillRect(171, 43, 10, 2);
+      paint.fillRect(171, 58, 10, 2);
+      paint.fillRect(171, 45, 2, 13);
+      paint.fillRect(179, 45, 2, 13);
+      paint.fillRect(187, 43, 2, 17);
+    };
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, W, H);
+    paint.fillStyle = "#111";
+    paint.fillRect(121, 78, 3, 62); // panel border crosses the brush sample
+    paint.fillStyle = "#d6e8bd";
+    paint.fillRect(17, 85, 41, 43); // colored paper
+    for (let y = 84; y < 130; y += 3) for (let x = 68; x < 109; x += 3) {
+      paint.fillStyle = ((y - 84 + x - 68) / 3) % 2 ? "#fff" : "#b8b8b8";
+      paint.fillRect(x, y, 3, 3); // textured neutral paper
+    }
+    const gold = snapshot();
+    draw101("#222");
+    const original = await encode();
+    paint.putImageData(new ImageData(gold, W, H), 0, 0);
+    draw101("#8a8a8a");
+    paint.fillStyle = "#eeeeee";
+    paint.fillRect(163, 43, 1, 17); // faint fringe around the ghost
+    const ghost = await encode();
+    const ghostBytes = snapshot();
+
+    const keep = makeRegion({
+      cls: "manual", box: {x: 12, y:35, w: 100, h:34}, text: "Retain translation", source: "OCR remains",
+    });
+    const book = makeProject({ name: "Baked 101 brush repair" });
+    book.display.fit = false;
+    book.display.scale = 1;
+    book.pages = [{ id: "ghost", name: "ghost.png", width: W, height: H, mime: "image/png",
+      imageBlob: original, cleanBlob: ghost, regions: [keep] }];
+    book.activeId = "ghost";
+    await persist(book);
+    frame.src = "/index.html?flatBrush=1";
+    await until(() => frame.contentWindow.location.search === "?flatBrush=1" && loaded());
+    const brushWin = frame.contentWindow;
+    brushWin.confirm = () => true;
+    const pixel = (x, y) => get("#resultCanvas").width === W
+      ? get("#resultCanvas").getContext("2d").getImageData(x, y, 1, 1).data[0] : -1;
+    check(pixel(164, 47) === 138 && pixel(163, 47) === 238, "saved ghost is visible without a number region");
+    get("#btnBrush").click();
+    const apply = () => get("#brushApplyFlat");
+    check(apply(), "explicit paper repair is available in the brush UI");
+    const draw = (x, y, toX, size) => {
+      get("#brushSize").value = size;
+      const base = get("#stage").getBoundingClientRect();
+      const event = (target, type, px) => target.dispatchEvent(new brushWin.PointerEvent(type, {
+        clientX: base.left + px, clientY: base.top + y, bubbles: true,
+        pointerId: 7, button: 0, buttons: type === "pointerup" ? 0 : 1,
+      }));
+      event(get("#overlay"), "pointerdown", x);
+      event(brushWin, "pointermove", toX);
+      event(brushWin, "pointerup", toX);
+    };
+    const page = async () => (await restore()).pages[0];
+    const decode = async blob => {
+      const img = await createImageBitmap(blob);
+      check(img.width === W && img.height === H, "repair keeps the original pixel dimensions");
+      paint.drawImage(img, 0, 0);
+      img.close();
+      return snapshot();
+    };
+    const same = (a, b) => a.every((value, i) => value === b[i]);
+
+    for (const [label, x, toX, y, size] of [
+      ["colored", 36, 41, 103, 18],
+      ["textured", 83, 88, 106, 18],
+      ["crossing panel border", 116, 127, 106, 22],
+    ]) {
+      draw(x, y, toX, size);
+      await save();
+      const saved = await page();
+      check(saved.brushMask?.strokes.length === 1, label + " control captures a real stroke");
+      const previous = status();
+      apply().click();
+      await until(() => status() !== previous && !get("#status .spinner") && !apply().disabled);
+      check(status().includes("Chưa thay đổi ảnh"), label + " reports a safety refusal: " + status());
+      await save();
+      const rejected = await page();
+      check(JSON.stringify(rejected.brushMask) === JSON.stringify(saved.brushMask) &&
+        same(await decode(rejected.cleanBlob), ghostBytes), label + " is rejected without editing pixels or clearing the brush");
+      get("#brushClear").click();
+    }
+    draw(163, 51, 189, 32);
+    await save();
+    apply().click();
+    await until(() => pixel(164, 47) === 255 && pixel(163, 47) === 255);
+    await until(async () => (await page()).brushMask === null);
+    const repaired = await page();
+    check(same(await decode(repaired.cleanBlob), gold), "paper repair modifies only the baked ghost and its fringe");
+    check(same(await decode(repaired.imageBlob), await decode(original)) &&
+      JSON.stringify(repaired.regions) === JSON.stringify([keep]), "source image, OCR and translation survive repair");
+
+    if (globalThis.JSZip) {
+      const raster = get("#resultCanvas").getContext("2d").getImageData(0, 0, W, H).data;
+      const blobs = new Map(), files = new Map();
+      const makeUrl = brushWin.URL.createObjectURL.bind(brushWin.URL);
+      brushWin.URL.createObjectURL = blob => {
+        const url = makeUrl(blob);
+        blobs.set(url, blob);
+        return url;
+      };
+      brushWin.HTMLAnchorElement.prototype.click = function () { files.set(this.download, blobs.get(this.href)); };
+      const file = suffix => [...files].find(([name]) => name.endsWith(suffix))?.[1];
+      get("#btnExportPng").click();
+      await until(() => file(".translated.png"));
+      get("#btnExportZip").click();
+      await until(() => file(".zip"));
+      const zip = await JSZip.loadAsync(file(".zip"));
+      check(Object.keys(zip.files).join(",") === "001_ghost.png", "repaired ZIP contains exactly its page");
+      check(same(await decode(file(".translated.png")), raster) &&
+        same(await decode(await zip.file("001_ghost.png").async("blob")), raster),
+        "PNG and ZIP publish the repaired raster while retaining rendered translation");
+    }
+
+    await until(() => !get("#btnUndo").disabled);
+    get("#btnUndo").click();
+    await until(() => pixel(164, 47) === 138);
+    await until(async () => same(await decode((await page()).cleanBlob), ghostBytes));
+    check(!get("#btnRedo").disabled, "repair undo enables redo");
+    get("#btnRedo").click();
+    await until(() => pixel(164, 47) === 255);
+    await until(async () => same(await decode((await page()).cleanBlob), gold));
+    await reload();
+    check(pixel(164, 47) === 255 && pixel(163, 47) === 255,
+      "reloaded paint is flat and the already-deleted number stays gone");
+
+    // Without a saved clean layer this tool must not create one: that would
+    // disable the existing render-time erasure on unrelated source regions.
+    const sourceInk = await decode(original);
+    paint.putImageData(new ImageData(sourceInk, W, H), 0, 0);
+    paint.fillStyle = "#111";
+    paint.fillRect(26, 96, 3, 3);
+    const unerased = await encode();
+    const existingErase = makeRegion({ cls: "manual", box: {x:12,y:90,w:33,h:20}, source: "erase as usual" });
+    const guarded = makeRegion({ cls: "manual", box: {x:159,y:39,w:36,h:26}, source: "Keep original 101" });
+    guarded.style.keep = true;
+    const guardBook = makeProject({ name: "Brush guard fixture" });
+    guardBook.display.fit = false;
+    guardBook.display.scale = 1;
+    guardBook.pages = [
+      { ...repaired, id: "no-clean", imageBlob: unerased, cleanBlob: null, regions: [keep, existingErase] },
+      { ...repaired, id: "keep-region", imageBlob: original, cleanBlob: ghost, regions: [keep, guarded] },
+    ];
+    guardBook.activeId = "no-clean";
+    await persist(guardBook);
+    frame.src = "/index.html?flatBrushGuards=1";
+    await until(() => frame.contentWindow.location.search === "?flatBrushGuards=1" && loaded());
+    check(pixel(27, 97) === 255 && pixel(164, 47) === 34,
+      "ordinary erase works on the uncleaned page while original 101 remains");
+    get("#btnBrush").click();
+    draw(163, 51, 189, 32);
+    await save();
+    apply().click();
+    await until(() => status().startsWith("Chưa có nền đã xoá chữ"));
+    await save();
+    const withoutClean = (await restore()).pages[0];
+    check(!withoutClean.cleanBlob && withoutClean.brushMask?.strokes.length === 1 && pixel(27, 97) === 255,
+      "no-clean refusal preserves ordinary erase and the stroke");
+
+    get('.page-thumb[data-id="keep-region"]').click();
+    await until(() => get('.page-thumb[data-id="keep-region"].active') && loaded());
+    if (get("#brushBar").classList.contains("hidden")) get("#btnBrush").click();
+    draw(163, 51, 189, 32);
+    await save();
+    apply().click();
+    await until(() => status().includes("vùng Giữ nguyên. Chưa thay đổi ảnh"));
+    await save();
+    const kept = (await restore()).pages[1];
+    check(same(await decode(kept.cleanBlob), ghostBytes) && kept.regions[1].style.keep &&
+      kept.brushMask?.strokes.length === 1, "Keep refusal preserves the saved raster, region, and stroke");
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);

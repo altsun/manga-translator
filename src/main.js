@@ -48,6 +48,7 @@ import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
+import { flatBrushBounds, repairFlatBrush } from "./flat-brush.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
   canResetPage,
@@ -2252,15 +2253,16 @@ function renderBrush() {
   ctx.strokeStyle = "rgba(225,29,72,0.45)";
   for (const st of (page.brushMask && page.brushMask.strokes) || []) drawStrokePath(ctx, st, s);
 }
-function strokesToCanvas(page) {
+function strokesToCanvas(page, crop) {
   const c = document.createElement("canvas");
-  c.width = page.width;
-  c.height = page.height;
+  c.width = crop?.w ?? page.width;
+  c.height = crop?.h ?? page.height;
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.fillStyle = "#fff";
   ctx.strokeStyle = "#fff";
+  if (crop) ctx.translate(-crop.x, -crop.y);
   for (const st of (page.brushMask && page.brushMask.strokes) || []) drawStrokePath(ctx, st, 1);
   return c;
 }
@@ -2345,6 +2347,86 @@ async function applyBrush() {
   } catch (err) {
     console.error(err);
     setStatus(`Lỗi xoá cọ: ${err.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// Opt in to small, local cleanup on flat paper. Do not rerun AI, widen a
+// detected box, or restore source pixels under the current clean raster.
+async function applyFlatBrush() {
+  const project = state;
+  const page = activePage();
+  const strokes = page?.brushMask?.strokes;
+  if (!page || pageActionsBlocked() || keepOriginalEnabled(page) || currentStroke || drag || drawStart) return;
+  if (!strokes?.length) {
+    setStatus("Chưa tô vùng có vệt cần dọn.");
+    return;
+  }
+  const { cleanBlob, imageBlob, brushMask, width, height } = page;
+  if (!cleanBlob) {
+    setStatus("Chưa có nền đã xoá chữ để dọn vệt. Thao tác này giữ nguyên phần còn lại của nền đã lưu.");
+    return;
+  }
+  const crop = flatBrushBounds(strokes, width, height);
+  if (!crop) {
+    setStatus("Hãy tô một vùng nhỏ trên nền trắng, không sát mép trang.");
+    return;
+  }
+  const touchesKept = () => page.regions.some(region => {
+    if (!region.style?.keep) return false;
+    const b = regionBounds(region);
+    return b.x < crop.x + crop.w && b.x + b.w > crop.x &&
+      b.y < crop.y + crop.h && b.y + b.h > crop.y;
+  });
+  if (touchesKept()) {
+    setStatus("Nét cọ ở sát vùng Giữ nguyên. Chưa thay đổi ảnh.");
+    return;
+  }
+  const strokesKey = JSON.stringify(strokes);
+  const canPublish = () => !projectOpen.active && state === project &&
+    activePage() === page && state.activeId === page.id && project.pages.includes(page) &&
+    !page.pending && !keepOriginalEnabled(page) && !touchesKept() &&
+    page.width === width && page.height === height &&
+    page.imageBlob === imageBlob && page.cleanBlob === cleanBlob &&
+    page.brushMask === brushMask && JSON.stringify(brushMask.strokes) === strokesKey;
+  setBusy(true);
+  try {
+    setStatus("Đang kiểm tra nền trắng quanh nét cọ…", true);
+    const { img } = await getCleanImage(page);
+    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+    const canvas = repairFlatBrush(img, strokesToCanvas(page, crop), crop, width, height);
+    if (!canvas) {
+      setStatus("Không thấy vệt xám trên nền trắng đều hoặc ảnh nền không cùng kích thước. Chưa thay đổi ảnh.");
+      return;
+    }
+    const cleaned = await canvasToBlob(canvas, "image/png");
+    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
+    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+
+    // Like Reset Page, use an exact before/after pair and cancel deferred
+    // checkpoints so the first Undo restores the current raster and stroke.
+    settlePendingTm(project);
+    const before = cloneModel(project);
+    const after = { ...before, pages: [...before.pages] };
+    const index = project.pages.indexOf(page);
+    after.pages[index] = { ...before.pages[index], cleanBlob: cleaned, brushMask: null };
+    persistSoon.cancel();
+    commitSoon.cancel();
+    recordSnapshot(before);
+    page.cleanBlob = cleaned;
+    page.brushMask = null;
+    recordSnapshot(after);
+    projectDirty = true;
+    dropCleanImage(page.id);
+    renderBrush();
+    renderResult();
+    renderPages();
+    setStatus("Đã dọn vệt trong nét cọ. Chọn Hoàn tác để khôi phục.", false, true);
+    void persistProject(project).catch(reportAutosaveError);
+  } catch (err) {
+    console.error(err);
+    setStatus(`Lỗi dọn vệt: ${err.message}`);
   } finally {
     setBusy(false);
   }
@@ -5126,6 +5208,7 @@ function wire() {
   $("btnBrush").addEventListener("click", () => setBrushMode(!brushMode));
   els.brushDone.addEventListener("click", () => setBrushMode(false));
   els.brushApply.addEventListener("click", applyBrush);
+  $("brushApplyFlat").addEventListener("click", applyFlatBrush);
   els.brushClear.addEventListener("click", () => {
     const page = activePage();
     if (page) page.brushMask = null;

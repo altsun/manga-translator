@@ -342,7 +342,8 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 
 .brush-bar {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20;
-  display: flex; align-items: center; gap: 10px; padding: 6px 10px;
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 6px 10px;
+  width: max-content; max-width: calc(100% - 20px); box-sizing: border-box;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
   white-space: nowrap;
 }
