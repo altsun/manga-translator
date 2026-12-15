@@ -9,15 +9,15 @@ import { width, height, scene, scenes, score } from "./cleanup-scenes.mjs";
 
 const result = document.querySelector("#result");
 const measurements = [];
-let calls = 0;
+let calls = 0, requests = 0, sessions = 0;
 // Exercise the real canvas resize, clip and blend, not neural reconstruction.
 // A contrasting white tile exposes any overwrite of dots or the panel rule.
 Object.defineProperty(globalThis, "caches", { value: undefined });
-globalThis.fetch = async () => new Response(new Uint8Array([0]));
+globalThis.fetch = async () => { requests++; return new Response(new Uint8Array([0])); };
 globalThis.ort = {
   env: { wasm: {} },
   Tensor: class { constructor(type, data) { this.data = data; } },
-  InferenceSession: { create: async () => ({
+  InferenceSession: { create: async () => { sessions++; return ({
     inputNames: ["image"], outputNames: ["tile"],
     async run({ image }) {
       const size = 512 * 512;
@@ -25,9 +25,67 @@ globalThis.ort = {
       calls++;
       return { tile: { data: new Float32Array(3 * size).fill(1) } };
     },
-  }) },
+  }); } },
 };
+
+// Synthetic page number on nearly white paper. Three quarters of the surface
+// are 255, with a spatially mixed 253/254 remainder: a single color is not
+// 80% dominant, but the total variation is just two levels on opaque paper.
+function pageNumber(name) {
+  const W = 56, H = 34;
+  const input = document.createElement("canvas");
+  input.width = W;
+  input.height = H;
+  const source = input.getContext("2d").createImageData(W, H);
+  const core = new Set();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    const isDigit = y >= 9 && y < 22 &&
+      (x >= 14 && x < 16 || x >= 37 && x < 39 ||
+        x >= 22 && x < 32 && (y <= 10 || y >= 20 || x <= 23 || x >= 30));
+    if (isDigit) core.add(i);
+    const nearWhite = (x + 2*y) % 4 === 0 ? 253 + (y % 2) : 255;
+    const gray = isDigit ? 34 :
+      name === "page-number-textured" && (x + y) % 2 === 0 ? 232 :
+      name === "page-number-panel-rule" && x === 12 ? 0 :
+      name === "page-number-paper" && x === 12 && y === 15 ? 244 : nearWhite;
+    source.data.set([gray, gray, gray, 255], i * 4);
+  }
+  input.getContext("2d").putImageData(source, 0, 0);
+  return { W, H, source, core, input, region: {
+    cls: "text_free", shape: "rect", x: 14, y: 9, w: 25, h: 13, rot: 0, text: "101",
+    style: { eraseMode: "text", fill: true },
+  } };
+}
+
+async function checkPageNumber(name) {
+  const { W, H, source, core, input, region } = pageNumber(name);
+  const before = { calls, requests, sessions };
+  const { canvas, flat, processed, fallback } = await inpaintImage(input, [region]);
+  const output = canvas.getContext("2d").getImageData(0, 0, W, H).data;
+  const isPaper = name === "page-number-paper";
+  let residual = 0, outside = 0;
+  for (let i = 0; i < W * H; i++) {
+    const rgba = output.subarray(i * 4, i * 4 + 4);
+    if (core.has(i) && (rgba[3] !== 255 || rgba[0] < 250 || rgba[1] < 250 || rgba[2] < 250)) residual++;
+    const x = i % W, y = Math.floor(i / W);
+    const nearGlyph = [...core].some(k => Math.abs(x - k % W) + Math.abs(y - Math.floor(k / W)) <= 1);
+    if (!nearGlyph && rgba.some((value, c) => value !== source.data[i * 4 + c])) outside++;
+  }
+  const unchangedSource = input.getContext("2d").getImageData(0, 0, W, H).data
+    .every((value, i) => value === source.data[i]);
+  measurements.push(`${name}: residue ${residual}/${core.size}, outside edits ${outside}, flat ${flat}, model stub ${calls - before.calls}`);
+  if (!unchangedSource || outside || residual || processed !== 1 || fallback || flat !== Number(isPaper) ||
+      calls - before.calls !== Number(!isPaper) || isPaper && (sessions !== before.sessions || requests !== before.requests)) {
+    throw Error("unexpected page-number ink, spill, or cleanup route");
+  }
+}
+
 try {
+  // Run first so an accidental model initialization cannot hide behind a cache.
+  for (const name of ["page-number-paper", "page-number-textured", "page-number-panel-rule"]) {
+    await checkPageNumber(name);
+  }
   for (const name of scenes) {
     const fixture = scene(name);
     const input = document.createElement("canvas");

@@ -59,7 +59,8 @@ const faults = ["none", "edited", "replaced", "kept", "obsolete", "opening", "mi
 let schedules = 0, accepted = 0;
 async function check(source, automatic, prior, agrees, translated, fault) {
   const old = prior ? png() : null, candidate = png(), newer = png();
-  const page = { cleanBlob: old, imageBlob: png(), regions: [
+  const brush = { strokes: [{ size: 16, pts: [[44, 12], [47, 14]] }] };
+  const page = { cleanBlob: old, brushMask: brush, imageBlob: png(), regions: [
     { style: {}, text: translated ? "OK" : " " }, { style: { keep: true }, text: "" },
   ] };
   let prompts = 0, work = 0, saves = 0, encodes = 0, current = true;
@@ -121,6 +122,9 @@ async function check(source, automatic, prior, agrees, translated, fault) {
     assert.equal(page.cleanBlob, candidate);
     assert.equal(env.busy, false);
   }
+  assert.strictEqual(page.brushMask, brush, "first-pass cleanup retains unapplied brush strokes");
+  assert.equal(JSON.stringify(page.brushMask), '{"strokes":[{"size":16,"pts":[[44,12],[47,14]]}]}',
+    "first-pass cleanup never mutates queued brush coordinates");
   return publish;
 }
 for (const automatic of flags) for (const prior of flags) for (const agrees of flags)

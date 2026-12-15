@@ -193,7 +193,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           inpaintFringe: true,
           focus: cropBox.focus,
         });
-        if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs);
+        if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
       } catch {
         // An unreadable sparse-mask sample still has a bounded geometric fallback.
       }

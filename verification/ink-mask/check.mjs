@@ -672,7 +672,7 @@ for (const width of [12, 16, 20]) for (const height of [12, 16]) for (const tone
         }
 }
 const checkPaperRouting = (code) => {
-  assert.match(code, /paper = flatPaperColor\(pixels, cropBox\.w, cropBox\.h, runs\)/);
+  assert.match(code, /paper = flatPaperColor\(pixels, cropBox\.w, cropBox\.h, runs, \{ allowQuantized: true \}\)/);
   assert.match(code, /if \(paper\) \{[\s\S]*?pathShape\(octx, shape\);\s*octx\.fill\(\);[\s\S]*?continue;/);
 };
 checkPaperRouting(routine);
