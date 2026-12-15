@@ -196,3 +196,22 @@ test("archive import preserves legacy manual transforms while enabling automatic
     }
   } finally { globalThis.JSZip = prior; }
 });
+
+test("archive import preserves the per-page keep-original flag and defaults legacy pages off", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const decode = async () => ({ width: 30, height: 50 });
+  try {
+    globalThis.JSZip = {
+      loadAsync: async () => archive(entries, null, null, [{ keepOriginal: true }, {}]),
+    };
+    const restored = await importProject({}, decode);
+    assert.deepEqual(restored.pages.map((page) => page.keepOriginal), [true, false]);
+    globalThis.JSZip = {
+      loadAsync: async () => archive(entries, null, null, [{ keepOriginal: "yes" }]),
+    };
+    await assert.rejects(importProject({}, decode), /Trang 1 không hợp lệ/);
+  } finally {
+    globalThis.JSZip = prior;
+  }
+});

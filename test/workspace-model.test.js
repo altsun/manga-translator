@@ -82,6 +82,7 @@ test("partial reader chapters preserve missing page slots and fill gaps in order
     fingerprint: "abc",
   });
   assert.equal(chapter.pages.length, 3);
+  assert.deepEqual(chapter.pages.map((page) => page.keepOriginal), [false, false, false]);
   assert.equal(chapterMissingCount(chapter), 3);
   fillReaderPage(chapter, 0, { id: "temp-a", name: "page-a", imageBlob: "A", regions: [] });
   fillReaderPage(chapter, 2, { id: "temp-c", name: "page-c", imageBlob: "C", regions: [] });
@@ -114,5 +115,6 @@ test("legacy flat projects migrate to a local project with one legacy chapter", 
   assert.equal(project.chapters.length, 1);
   assert.equal(project.chapters[0].kind, "manual");
   assert.equal(project.pages[0].imageBlob, "A");
+  assert.equal(project.pages[0].keepOriginal, false);
   assert.equal(projectSummary(project).pageCount, 1);
 });

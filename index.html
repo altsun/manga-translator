@@ -153,6 +153,7 @@
         <button id="btnNewChapter" title="Tạo chương nhập tay mới"><i data-lucide="file-plus-2"></i>Chương</button>
         <button id="btnRenameChapter" title="Đổi tên chương đang chọn">Đổi tên</button>
         <button id="btnDeleteChapter" title="Xoá chương đang chọn khỏi project">Xoá chương</button>
+        <button id="btnKeepPage" class="keep-page" title="Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc" aria-pressed="false"><i data-lucide="image"></i><span id="btnKeepPageLabel">Giữ nguyên trang</span></button>
         <span id="chapterStatus" class="chapter-status"></span>
       </div>
       <div class="filterbar" id="filterbar">
@@ -162,6 +163,7 @@
           <button type="button" class="legend-item" data-filter="none"><i class="dot none"></i>Chưa dịch <span class="legend-count" data-count="none"></span></button>
           <button type="button" class="legend-item" data-filter="partial"><i class="dot partial"></i>Dở dang <span class="legend-count" data-count="partial"></span></button>
           <button type="button" class="legend-item" data-filter="done"><i class="dot done"></i>Đã dịch <span class="legend-count" data-count="done"></span></button>
+          <button type="button" class="legend-item" data-filter="kept"><i class="dot kept"></i>Giữ gốc <span class="legend-count" data-count="kept"></span></button>
           <button type="button" class="legend-item" data-filter="ai"><i class="dot ai"></i>Đã xoá chữ AI <span class="legend-count" data-count="ai"></span></button>
         </div>
       </div>
@@ -403,6 +405,7 @@
         <p class="muted">
           Mẹo: bật <b>Đối chiếu</b> để xem gốc | dịch cạnh nhau; <b>double-click</b> khung để zoom;
           <b>kéo/xoay/đa giác</b> để khớp chữ; <b>K</b> giữ nguyên vùng; <b>Ctrl/Cmd+Z</b> hoàn tác.
+          Bật <b>Giữ nguyên trang</b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.
           Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu <span class="hb"><i data-lucide="ellipsis"></i></span>.
         </p>
       </div>

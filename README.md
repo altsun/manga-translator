@@ -15,7 +15,8 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
   - Hoặc **Gemini API** (đọc chữ + dịch theo ngữ cảnh) — tuỳ chọn, cần API key.
 - **Tự viết hoa theo bản gốc**: mặc định bật khi nguyên văn viết hoa hết và tắt khi nguyên văn có chữ thường; vẫn có thể đặt thủ công cho từng vùng.
 - **Khung đối chiếu** bản gốc | bản dịch, zoom sát từng vùng (double-click vào khung).
-- **Sắp xếp danh sách trang** đúng thứ tự (natural sort), báo trạng thái từng trang (chưa nhận diện / chưa dịch / dở dang / đã dịch) + **lọc nhanh bằng badge**.
+- **Giữ nguyên trang gốc theo từng trang**: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc cho trang bìa/minh hoạ; vẫn giữ lại vùng chữ và nền sạch nếu bật lại.
+- **Sắp xếp danh sách trang** đúng thứ tự (natural sort), báo trạng thái từng trang (chưa nhận diện / chưa dịch / dở dang / đã dịch / giữ gốc) + **lọc nhanh bằng badge**.
 - **Tăng tốc WebGPU** (mặc định bật): chạy model detect/inpaint trên **GPU (Metal)** — nhanh và mát máy hơn WASM; tự quay về CPU nếu trình duyệt không hỗ trợ (menu ⋯).
 - **Nhiều project / nhiều chương**: mỗi project là một truyện (có thể đồng bộ từ `manga-reader`) gồm nhiều chương; thư viện lưu trong IndexedDB, tự nâng cấp project cũ.
 - **Chuyển từ manga-reader**: nút trong trang quản lý truyện mở translator bằng liên kết một lần, ngắn hạn; không có API catalog công khai. Có thể nhập một chương, khoảng chương hoặc cả truyện, tải bù trang thiếu và giữ snapshot cũ nếu nguồn thay đổi.
@@ -82,7 +83,7 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn và chính sách vùng phân tích/xoá dự phòng khi tách chữ. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc và chính sách vùng phân tích/xoá dự phòng khi tách chữ. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
 Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
 

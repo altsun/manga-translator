@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { exportPageBlob, pageCanvasContext, assertPageCanvasAlive } from "../../src/render.js";
+import { pageRenderPolicy } from "../../src/page-policy.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const handlers = main.slice(main.indexOf("function pageRasterError("), main.indexOf("function maybeNameProject("))
@@ -62,6 +63,7 @@ async function observe(source, input, action, selected = 0) {
     setBusy: v => { globals.busy = v; }, setStatus: (...s) => statuses.push(s),
     workingImage: async p => ({ mode:p.mode }), getPageImage: async () => ({img:{}}),
     globalTextStyle: () => ({size:24}), nextFrame: async () => {}, console: {error(){}},
+    pageRenderPolicy,
     download: (blob, name) => exports.push({blob,name}),
     exportPageBlob: async image => {
       if (image.mode !== "ok") throw new Error("failed raster");
@@ -99,6 +101,31 @@ await assert.rejects(observe(handlers.replace("setStatus(`Lỗi xuất PNG: ${er
   'setStatus("Đã xuất PNG.", false, true);'), ["silent","ok","ok"], "exportPng"), /only on success/);
 console.log(`Raster failure: ${outcomes.length} renderer outcomes, ${cases} handler traces, two broken handlers rejected.`);
 
+let keptWorkingCalls = 0;
+let keptExport = null;
+await runInNewContext(handlers + "\nencodePagePng(page, 24)", {
+  pageRenderPolicy,
+  page: {
+    name: "cover.png", keepOriginal: true, cleanBlob: {}, imageBlob: {},
+    regions: [{ id: "r", text: "Translated", style: {} }],
+  },
+  workingImage: async () => {
+    keptWorkingCalls++;
+    return { tag: "clean" };
+  },
+  getPageImage: async () => ({ img: { tag: "original" } }),
+  exportPageBlob: async (image, regions, options) => {
+    keptExport = { image, regions, options };
+    return { type: "image/png" };
+  },
+});
+assert.equal(keptWorkingCalls, 0, "kept export never decodes or uses the clean layer");
+assert.equal(keptExport.image.tag, "original");
+assert.deepEqual(keptExport.regions, [], "kept export ignores translated regions");
+assert.equal(keptExport.options.skipErase, false);
+assert.equal(keptExport.options.originalImage, null);
+assert.equal(keptExport.options.preferredSize, 24);
+
 // Independently schedule one project change at a controlled await. Neither
 // cancelled work nor error handling may publish into the replacement project.
 async function observeReplacement(source, { kind, at, error, rename = false, change }) {
@@ -134,6 +161,7 @@ async function observeReplacement(source, { kind, at, error, rename = false, cha
     setBusy: value => { ctx.busy = value; },
     setStatus: message => events.push("status:"+message),
     globalTextStyle: () => ({ size:24 }),
+    pageRenderPolicy,
     workingImage: async () => ({}),
     nextFrame: async () => hit("yield"),
     exportPageBlob: async () => { hit("encode"); return {}; },

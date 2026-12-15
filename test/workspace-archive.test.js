@@ -47,12 +47,12 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
     });
     fillReaderPage(reader, 0, {
       id: "temporary", name: "001.webp", imageBlob: new Blob(["page-one"], { type: "image/webp" }),
-      cleanBlob: null, width: 10, height: 20, regions: [], thumb: "thumb",
+      cleanBlob: null, width: 10, height: 20, regions: [], thumb: "thumb", keepOriginal: true,
     });
     addManualChapter(project, "Ngoại truyện");
     activeChapter(project).pages.push({
       id: "m1", name: "manual.png", imageBlob: new Blob(["manual"], { type: "image/png" }),
-      cleanBlob: null, width: 5, height: 7, regions: [], thumb: "manual-thumb",
+      cleanBlob: null, width: 5, height: 7, regions: [], thumb: "manual-thumb", keepOriginal: true,
     });
     const archive = await exportWorkspaceProject(project);
     assert.equal(archive.__fakeZip["project.json"] !== undefined, true);
@@ -67,8 +67,10 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
     assert.equal(readerChapter.fingerprint, "f".repeat(64));
     assert.deepEqual(readerChapter.pages.map((page) => Boolean(page.pending)), [false, true]);
     assert.equal(await readerChapter.pages[0].imageBlob.text(), "page-one");
+    assert.equal(readerChapter.pages[0].keepOriginal, true);
     assert.equal(manualChapter.kind, "manual");
     assert.equal(await manualChapter.pages[0].imageBlob.text(), "manual");
+    assert.equal(manualChapter.pages[0].keepOriginal, true);
   } finally {
     globalThis.JSZip = prior;
   }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { normalizeKeepOriginal } from "../src/page-policy.js";
 
 const source = readFileSync(new URL("../src/project.js", import.meta.url), "utf8");
 const storage = source.slice(source.indexOf("const DB_NAME"), source.indexOf("export async function createPageFromBlob"))
@@ -75,6 +76,7 @@ function database(initial) {
 function tab(db, script = storage) {
   return runInNewContext(script + "\n({persist, restore})", {
     indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
+    normalizeKeepOriginal,
   });
 }
 const fixture = { meta: { name: "initial", order: ["a"] }, pages: { a: { id: "a" } } };
@@ -175,4 +177,26 @@ test("restore migrates legacy text transforms without overriding explicit manual
   assert.equal(restored.settings.style.autoUppercase, false);
   assert.deepEqual(restored.pages[0].regions.map(region => region.style.autoUppercase),
     [true, false, true]);
+});
+
+test("restore normalizes legacy page keep flags and persistence writes strict booleans", async () => {
+  const legacy = database({
+    meta: { name: "legacy", order: ["a", "b"] },
+    pages: {
+      a: { id: "a" },
+      b: { id: "b", keepOriginal: true },
+    },
+  });
+  const restoredLegacy = await tab(legacy).restore();
+  assert.deepEqual(restoredLegacy.pages.map((page) => page.keepOriginal), [false, true]);
+
+  const current = database(fixture);
+  const writer = tab(current);
+  await writer.restore();
+  await writer.persist({
+    name: "current",
+    pages: [{ id: "m", keepOriginal: true }, { id: "n", keepOriginal: "legacy" }],
+  });
+  assert.equal(current.current().pages.m.keepOriginal, true);
+  assert.equal(current.current().pages.n.keepOriginal, false);
 });

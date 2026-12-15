@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.js";
 import { downsamplePreview, previewRasterSize } from "../src/preview-downsample.js";
+import { keepOriginalEnabled, pageRenderPolicy } from "../src/page-policy.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
@@ -50,6 +51,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     applyToolsPos: noop, renderPages: async () => { if (failure === "pages") throw Error("pages"); rows = ["new"]; },
     activePage: () => ctx.state.pages[0], applyScale: noop, renderOverlay: noop, renderRegionsList: () => { regionRows = ["new"]; },
     renderFields: () => { inspector = ["new"]; }, makeThumb: noop, imageDisplay: { begin: noop, commit: () => true },
+    syncPageKeepUI: noop, keepOriginalEnabled, pageRenderPolicy,
     getPageImage: async () => {
       if (failure === "original") throw Error("original");
       return { img };

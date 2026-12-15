@@ -604,7 +604,7 @@ function runModel(rules) {
         }
       });
       controlsSeen = controls.length;
-      assert.equal(controls.length, 16, "all 16 toolbar/chapterbar controls are in the model");
+      assert.equal(controls.length, 17, "all 17 toolbar/chapterbar controls are in the model");
       for (let mask = 0; mask < flagMasks; mask++) {
         const state = { viewport, theme };
         SPEC.flags.forEach((flag, bit) => { state[flag] = Boolean(mask & (1 << bit)); });

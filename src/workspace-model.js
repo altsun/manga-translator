@@ -1,5 +1,6 @@
 import { createState } from "./project.js";
 import { uid } from "./util.js";
+import { normalizeKeepOriginal } from "./page-policy.js";
 
 export const READER_SOURCE = "manga-reader";
 const CHAPTER_KINDS = new Set(["manual", "reader"]);
@@ -230,6 +231,7 @@ export function hydrateProject(metadata, assets = []) {
       const asset = byPage.get(page.id);
       return {
         ...page,
+        keepOriginal: normalizeKeepOriginal(page.keepOriginal),
         regions: Array.isArray(page.regions) ? page.regions : [],
         imageBlob: asset?.imageBlob || null,
         cleanBlob: asset?.cleanBlob || null,
@@ -264,6 +266,7 @@ export function migrateLegacyProject(legacy, name = "") {
   chapter.title = "Chương cũ";
   chapter.pages = legacy.pages.map((page) => ({
     ...page,
+    keepOriginal: normalizeKeepOriginal(page.keepOriginal),
     regions: Array.isArray(page.regions) ? page.regions : [],
     pending: false,
   }));
@@ -314,6 +317,7 @@ export function manifestPlaceholders(readerPages, chapterId) {
     cleanBlob: null,
     sourceUrl: item.sourceUrl || null,
     brushMask: null,
+    keepOriginal: false,
     thumb: null,
     regions: [],
     pending: true,
@@ -348,6 +352,7 @@ export function fillReaderPage(chapter, index, page) {
   if (!expected?.pending) throw new Error("Vị trí trang không còn chờ tải.");
   chapter.pages[index] = {
     ...page,
+    keepOriginal: normalizeKeepOriginal(page.keepOriginal),
     id: expected.id,
     readerPageId: expected.readerPageId,
     readerIndex: index,

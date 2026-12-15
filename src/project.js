@@ -1,6 +1,7 @@
 import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
+import { normalizeKeepOriginal } from "./page-policy.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -103,6 +104,7 @@ async function writeProject(state) {
             cleanBlob: page.cleanBlob || null,
             sourceUrl: page.sourceUrl || null,
             brushMask: page.brushMask || null,
+            keepOriginal: normalizeKeepOriginal(page.keepOriginal),
             regions: page.regions,
           });
         }
@@ -138,6 +140,7 @@ export async function restore() {
   state.pages = order.filter((id) => byId.has(id)).map((id) => byId.get(id));
   for (const p of pages) if (!byId.has(p.id)) state.pages.push(p);
   state.pages.forEach((p) => {
+    p.keepOriginal = normalizeKeepOriginal(p.keepOriginal);
     p.regions = p.regions || [];
     for (const r of p.regions) r.style = normalizeStoredStyle(r.style, r.h);
   });
@@ -166,6 +169,7 @@ export async function createPageFromBlob(blob, name, sourceUrl = null) {
       cleanBlob: null,
       sourceUrl,
       brushMask: null,
+      keepOriginal: false,
       thumb: makeThumb(img),
       regions: [],
     };
@@ -198,6 +202,7 @@ export async function exportProject(state) {
       cleanFile,
       sourceUrl: page.sourceUrl || null,
       brushMask: page.brushMask || null,
+      keepOriginal: normalizeKeepOriginal(page.keepOriginal),
       regions: page.regions,
     });
   }
@@ -336,7 +341,10 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
     onProgress?.(pageLabel, importedPages.length);
     if (!archiveObject(p) || typeof p.imageFile !== "string" ||
         (p.cleanFile != null && typeof p.cleanFile !== "string") ||
-        (p.id != null && typeof p.id !== "string")) throw new Error(`Trang ${pageLabel} không hợp lệ.`);
+        (p.id != null && typeof p.id !== "string") ||
+        (p.keepOriginal != null && typeof p.keepOriginal !== "boolean")) {
+      throw new Error(`Trang ${pageLabel} không hợp lệ.`);
+    }
     const id = p.id || uid("p");
     if (ids.has(id)) throw new Error(`Mã trang ${pageLabel} bị trùng.`);
     ids.add(id);
@@ -381,6 +389,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
       cleanBlob,
       sourceUrl: p.sourceUrl || null,
       brushMask: p.brushMask || null,
+      keepOriginal: normalizeKeepOriginal(p.keepOriginal),
       thumb: null,
       regions,
     });

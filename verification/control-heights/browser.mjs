@@ -17,12 +17,12 @@ const mount = new URL("../../", import.meta.url);
 const EXPECTED_HEIGHT = 32;
 const ICON_SIZES = new Set([15, 17]);
 const STATES = [
-  { width: 1600, visible: 12 },
-  { width: 1150, visible: 12 },
-  { width: 980, visible: 12 },
-  { width: 860, visible: 14 },
-  { width: 820, visible: 13 },
-  { width: 390, visible: 13 },
+  { width: 1600, visible: 13 },
+  { width: 1150, visible: 13 },
+  { width: 980, visible: 13 },
+  { width: 860, visible: 15 },
+  { width: 820, visible: 14 },
+  { width: 390, visible: 14 },
 ];
 
 const lucideStub = `

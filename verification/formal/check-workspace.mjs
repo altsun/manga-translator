@@ -23,6 +23,14 @@ import {
   fallbackEraseShape,
 } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
+import {
+  keepOriginalEnabled,
+  normalizeKeepOriginal,
+  pageAutomationEligible,
+  pageMatchesFilter,
+  pageRenderPolicy,
+  pageStatus,
+} from "../../src/page-policy.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -790,6 +798,191 @@ function verifyFocusInkPolicy() {
   return { states, transitions };
 }
 
+/* ---------- 9. Per-page keep-original policy ---------- */
+
+function verifyPageKeepPolicy() {
+  const normalizeDomain = [undefined, null, false, true, "true", 1, {}, []];
+  for (const value of normalizeDomain) {
+    assert.equal(normalizeKeepOriginal(value), value === true,
+      "only the literal boolean true opts a page into keep-original");
+    assert.equal(normalizeKeepOriginal(normalizeKeepOriginal(value)), normalizeKeepOriginal(value),
+      "persistence normalization is idempotent for every bounded raw value");
+  }
+
+  const projectPage = (page, index) => ({
+    id: `p${index + 1}`,
+    pending: false,
+    keepOriginal: page.keep,
+    cleanBlob: page.clean ? {} : null,
+    regions: page.work ? [{ id: `r${index + 1}`, text: "Translated", style: {} }] : [],
+  });
+
+  const assertStateInvariants = (state) => {
+    for (let index = 0; index < state.pages.length; index++) {
+      const stored = state.pages[index];
+      const page = projectPage(stored, index);
+      assert.equal(typeof stored.keep, "boolean");
+      assert.equal(keepOriginalEnabled(page), stored.keep);
+      assert.equal(pageAutomationEligible(page), !stored.keep);
+      assert.equal(pageStatus(page), stored.keep ? "kept" : stored.work ? "done" : "empty");
+      const policy = pageRenderPolicy(page);
+      if (stored.keep) {
+        assert.equal(policy.keepOriginal, true);
+        assert.equal(policy.source, "original", "kept page ignores any clean layer");
+        assert.deepEqual(policy.regions, [], "kept page ignores translated regions");
+        assert.equal(policy.skipErase, false, "kept page never reuses cleaned text regions");
+        assert.equal(policy.showTranslation, false, "kept page hides translation overlays");
+      } else {
+        assert.equal(policy.keepOriginal, false);
+        assert.equal(policy.source, stored.clean ? "clean" : "original");
+        assert.equal(policy.regions.length, stored.work);
+        assert.equal(policy.skipErase, stored.clean);
+        assert.equal(policy.showTranslation, true);
+      }
+    }
+  };
+
+  // Seed every bounded per-page state (keep × clean layer × saved work) so
+  // every legal two-page combination is checked, not only one monotone path.
+  const pageStates = [];
+  for (const keep of [false, true]) for (const clean of [false, true])
+    for (const work of [0, 1]) pageStates.push({ keep, clean, work });
+  const filters = [null, "", "empty", "none", "partial", "done", "kept", "ai"];
+  for (const stored of pageStates) {
+    const page = projectPage(stored, 0);
+    const status = pageStatus(page);
+    for (const filter of filters) {
+      const expected = filter === "ai" ? !stored.keep && stored.clean : !filter || status === filter;
+      assert.equal(pageMatchesFilter(page, filter), expected,
+        "page-list filtering follows kept status and hides kept pages from the AI filter");
+      if (stored.keep) {
+        assert.equal(pageMatchesFilter(page, filter), !filter || filter === "kept",
+          "a kept page is visible only in the unfiltered or keep-original list");
+      }
+    }
+    assert.equal(pageMatchesFilter({ ...page, pending: true }, null), false,
+      "pending placeholders never pass the page-list filter");
+  }
+  const initialStates = pageStates.flatMap((first) =>
+    pageStates.map((second) => ({ pages: [{ ...first }, { ...second }] })));
+  const candidates = () => [
+    { type: "toggle", index: 0 },
+    { type: "toggle", index: 1 },
+    { type: "auto", index: 0 },
+    { type: "auto", index: 1 },
+    { type: "autoAll" },
+    { type: "preview", index: 0 },
+    { type: "preview", index: 1 },
+    { type: "export", index: 0 },
+    { type: "export", index: 1 },
+  ];
+  const transition = (state, action) => {
+    const next = clone(state);
+    if (action.type === "toggle") {
+      next.pages[action.index].keep = !state.pages[action.index].keep;
+      return { next, info: { kind: "toggle", index: action.index } };
+    }
+    if (action.type === "auto" || action.type === "autoAll") {
+      const indices = action.type === "auto" ? [action.index] : [0, 1];
+      const mutated = [];
+      for (const index of indices) {
+        const page = projectPage(state.pages[index], index);
+        if (!pageAutomationEligible(page)) continue;
+        if (!next.pages[index].clean || !next.pages[index].work) mutated.push(index);
+        next.pages[index].clean = true;
+        next.pages[index].work = 1;
+      }
+      return { next, info: { kind: action.type, indices, mutated } };
+    }
+    const index = action.index;
+    return {
+      next,
+      info: {
+        kind: action.type,
+        index,
+        policy: pageRenderPolicy(projectPage(state.pages[index], index)),
+      },
+    };
+  };
+  const check = (before, action, after, info) => {
+    assertStateInvariants(after);
+    if (info.kind === "toggle") {
+      const index = info.index;
+      assert.equal(after.pages[index].keep, !before.pages[index].keep);
+      assert.equal(after.pages[index].clean, before.pages[index].clean,
+        "toggling keep-original never discards the saved clean layer");
+      assert.equal(after.pages[index].work, before.pages[index].work,
+        "toggling keep-original never discards saved translations");
+      for (let other = 0; other < after.pages.length; other++) {
+        if (other !== index) assert.deepEqual(after.pages[other], before.pages[other],
+          "toggling one page never changes another page");
+      }
+      return;
+    }
+    if (info.kind === "auto" || info.kind === "autoAll") {
+      for (let index = 0; index < before.pages.length; index++) {
+        if (before.pages[index].keep) {
+          assert.deepEqual(after.pages[index], before.pages[index],
+            "single and batch automation never mutate a kept page");
+        }
+      }
+      for (const index of info.mutated) {
+        assert.equal(before.pages[index].keep, false, "kept pages are never selected for automation");
+      }
+      return;
+    }
+    assert.deepEqual(after, before, "preview/export policy resolution is read-only");
+    const policy = info.policy;
+    if (before.pages[info.index].keep) {
+      assert.equal(policy.keepOriginal, true);
+      assert.equal(policy.source, "original", `${info.kind} of a kept page uses the original image`);
+      assert.deepEqual(policy.regions, [], `${info.kind} of a kept page ignores regions`);
+      assert.equal(policy.skipErase, false);
+      assert.equal(policy.showTranslation, false);
+    } else {
+      assert.equal(policy.keepOriginal, false);
+      assert.equal(policy.source, before.pages[info.index].clean ? "clean" : "original");
+      assert.equal(policy.regions.length, before.pages[info.index].work);
+      assert.equal(policy.skipErase, before.pages[info.index].clean);
+      assert.equal(policy.showTranslation, true);
+    }
+  };
+  const result = explore(initialStates, candidates, transition, check);
+
+  // Negative controls: non-boolean legacy values must stay off, and an export
+  // policy that ignores the page flag must violate the kept-page invariant.
+  assert.throws(() => assert.equal(normalizeKeepOriginal("true"), true));
+  const kept = projectPage({ keep: true, clean: true, work: 1 }, 0);
+  const ignoringKeep = pageRenderPolicy({ ...kept, keepOriginal: false });
+  assert.equal(ignoringKeep.source, "clean");
+  assert.throws(() => assert.equal(ignoringKeep.source, "original"));
+
+  // Wiring assertions tie the executable model to the production call sites.
+  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+  const project = readFileSync(new URL("../../src/project.js", import.meta.url), "utf8");
+  const workspaceModel = readFileSync(new URL("../../src/workspace-model.js", import.meta.url), "utf8");
+  assert.ok((main.match(/pageRenderPolicy\(page\)/g) || []).length >= 3,
+    "compare preview, PNG export and filename policy must share pageRenderPolicy");
+  assert.equal((main.match(/const render = pageRenderPolicy\(page\)/g) || []).length, 2,
+    "compare preview and PNG export must both resolve the shared render policy");
+  assert.equal(
+    (main.match(/const img = keepOriginal \? \(await getPageImage\(page\)\)\.img : await workingImage\(page\)/g) || []).length,
+    2,
+    "compare preview and PNG export must bypass the clean layer for a kept page",
+  );
+  assert.match(main, /pageAutomationEligible\(p\)/);
+  assert.match(main, /pageMatchesFilter\(page, filter\)/);
+  assert.match(main, /if \(keepOriginalEnabled\(page\)\) return \{ kept: true \};/);
+  assert.match(main, /const showResultOnOrig = !state\.display\.compare && !keepOriginalEnabled\(page\)/);
+  assert.match(main, /page\.keepOriginal = !keepOriginalEnabled\(page\)/);
+  assert.match(main, /pageRenderPolicy\(page\)\.keepOriginal \? "original" : "translated"/);
+  assert.match(project, /normalizeKeepOriginal\(page\.keepOriginal\)/);
+  assert.match(project, /p\.keepOriginal = normalizeKeepOriginal\(p\.keepOriginal\)/);
+  assert.match(project, /keepOriginal: normalizeKeepOriginal\(p\.keepOriginal\)/);
+  assert.match(workspaceModel, /normalizeKeepOriginal\(page\.keepOriginal\)/);
+  return result;
+}
+
 const results = {
   workspaceRevisions: verifyWorkspaceRevisions(),
   chapterIntegrity: verifyChapterIntegrity(),
@@ -799,6 +992,7 @@ const results = {
   uppercasePolicy: verifyUppercasePolicy(),
   cleanupPolicy: verifyCleanupPolicy(),
   focusInkPolicy: verifyFocusInkPolicy(),
+  pageKeepPolicy: verifyPageKeepPolicy(),
 };
 console.log(JSON.stringify({
   model: "translator-workspace",

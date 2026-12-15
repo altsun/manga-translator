@@ -1,10 +1,10 @@
 # Formal verification: client workspace, cleanup and text-case policies
 
 This directory contains executable finite-state models for the stateful behavior changed by the
-multi-chapter project, `manga-reader` transfer work, automatic uppercase policy and detected-text
-cleanup fallback. The models are deliberately smaller than production state spaces, but preserve
-every safety-relevant transition. They are checked by an exhaustive transition explorer written
-in plain Node.js (no external solver).
+multi-chapter project, `manga-reader` transfer work, automatic uppercase policy, detected-text
+cleanup fallback and the per-page keep-original policy. The models are deliberately smaller than
+production state spaces, but preserve every safety-relevant transition. They are checked by an
+exhaustive transition explorer written in plain Node.js (no external solver).
 
 ## Reproduce
 
@@ -28,6 +28,7 @@ throws with the shortest action trace that reaches it.
 | `uppercasePolicy` | `src/text-case.js`; `regionTextTransform` in `src/regions.js`, `computeLayout` in `src/render.js`, and the uppercase controls in `src/main.js` | Only cased letters vote: at least one uppercase cased letter and no lowercase cased letter selects uppercase; digits, punctuation and uncased scripts neither enable nor disable it. Automatic mode resolves to uppercase exactly for all-caps sources and normal otherwise; manual mode preserves the selected transform; resolving a transform never mutates stored style; uppercase applies to the complete prefixed/suffixed translation. |
 | `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
+| `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 
 The chapter model uses three slots and bounded manual additions, the revision model uses two
 projects/two tabs with revision bounded at two, and the import model uses one chapter of three
@@ -39,9 +40,12 @@ The uppercase model enumerates every string of length 0–3 over a ten-class Uni
 against all automatic/manual transform states: 8,888 states. The cleanup model enumerates 4,050
 bounded page/region/context geometries plus 144 eligibility states and 10 mask/fallback choices:
 4,204 states. The focus model exhaustively checks 70 interior component positions × 180 focus
-rectangles = 12,600 states. Negative controls assert that uncased sources are not all-caps, that
-context outside focus is excluded, and that the former `!runs` skip cannot satisfy the fallback
-invariant.
+rectangles = 12,600 states. The page keep-original model enumerates every two-page combination of
+keep flag × clean layer present/absent × saved translation work present/absent = 64 states and
+9 actions per state (576 transitions), with negative controls for non-boolean legacy values and a
+render policy that ignores the flag; it also exhaustively checks all 8 page states × 8 list
+filters. Negative controls also assert that uncased sources are not all-caps, that context outside
+focus is excluded, and that the former `!runs` skip cannot satisfy the fallback invariant.
 
 ## Tool and result
 
@@ -49,9 +53,9 @@ invariant.
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of the production preview sizing
   and resampling-plan functions.
-- Checked properties: the eight rows in the table above; the current run reports PASS for
+- Checked properties: the nine rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), and `focusInkPolicy`
-  (12,600 states).
+  (12,600 states), plus `pageKeepPolicy` (64 states, 576 transitions).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -77,6 +81,9 @@ invariant.
   glyphs or prove that LaMa restores artistic detail; the bounded fallback guarantees removal of
   the original text box, while browser pixels, texture appearance and ONNX inference quality remain
   outside the finite model and are covered only by unit/synthetic checks.
+- The page keep-original model verifies the shared policy, automation eligibility and production
+  call-site wiring. IndexedDB/archive field round-trips and chapter-bar control geometry are outside
+  this finite-state model and are exercised by unit tests and `verify:controls`.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 

@@ -15,7 +15,8 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
   - Or **Gemini API** (reads the text and translates with context) — optional, needs an API key.
 - **Source-aware uppercase**: defaults on when the original is all uppercase and off when it contains lowercase, with a per-region manual override.
 - **Compare frame** original | translated, zoom into a single region (double-click a box).
-- **Page list** with natural sort and a status badge per page (not detected / untranslated / in progress / translated). Click a status badge to **filter** the list.
+- **Per-page keep-original mode**: skip automation, leave text untouched and export the original page for covers or illustrations; existing regions and clean backgrounds remain stored if you switch it off later.
+- **Page list** with natural sort and a status badge per page (not detected / untranslated / in progress / translated / kept original). Click a status badge to **filter** the list.
 - **WebGPU acceleration** (on by default): run the detect/inpaint models on the **GPU (Metal)** — faster and cooler than WASM; automatically falls back to CPU when the browser lacks support (menu ⋯).
 - **Quick text-style presets**: save a style (font, size, weight, color, alignment, outline, plus optional prefix/suffix characters) and apply it to a region in one click. The active preset is highlighted; click it again to revert to the shared style.
 - **Undo / redo**.
@@ -87,7 +88,7 @@ Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 npm run verify:formal
 ```
 
-The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, and analysis/fallback cleanup routing. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, and analysis/fallback cleanup routing. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
 Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
 

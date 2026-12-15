@@ -5,6 +5,7 @@ await import("../translation-placement/check-render-space.mjs");
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
+import { keepOriginalEnabled } from "../../src/page-policy.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function fitPreview("));
@@ -34,14 +35,16 @@ function run(code, model) {
   const body = new Function("document", "els", "state", "activePage", "SVGNS", "regionClass",
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
-    "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches", code + "\nrenderOverlay();");
+    "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches",
+    "keepOriginalEnabled", code + "\nrenderOverlay();");
   const { compare, boxes, labels, scale, shape, keep, rot, present, cls } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
   const before = JSON.stringify(r);
   body(document, els, { display: { compare, showBoxes: boxes, scale } },
     () => present ? { width: 200, height: 300, regions: [r] } : null,
     "svg", () => "", "r", labels, noop, noop, noop, preview,
-    shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion, pageTranslationPlacement, p => !!p);
+    shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion,
+    pageTranslationPlacement, p => !!p, keepOriginalEnabled);
   assert.equal(JSON.stringify(r), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
@@ -282,14 +285,14 @@ function checkRefresh(code, compare, hasText, keep, hasNode) {
   let replaced = false;
   const replacement = {};
   const current = {replaceWith(node) {assert.equal(node, replacement); replaced = true;}};
-  const get = new Function("state", "els", "CSS", "translatedPreview",
+  const get = new Function("state", "els", "CSS", "translatedPreview", "activePage", "keepOriginalEnabled",
     code + "\nreturn refreshSinglePanePreview;");
   get({display:{compare}}, {overlay:{querySelector(selector) {
     assert.equal(selector, '[data-preview-for="r"]');
     return hasNode ? current : null;
   }}}, {escape:s => s}, (r,s) => {
     assert.equal(r,region); assert.equal(s,2); return replacement;
-  })(region, 2);
+  }, () => ({ keepOriginal: false }), keepOriginalEnabled)(region, 2);
   assert.equal(replaced, expected);
 }
 for (const compare of [true,false])
@@ -312,9 +315,9 @@ function checkHit(source, model) {
   const r={id:"reused-id"};
   const shown={imageBlob:{},cleanBlob:{},regions:[r]};
   const page=active ? (samePage?shown:{...shown,regions:[{id:"reused-id"}]}) : null;
-  const render = new Function("els","state","activePage","renderResultRegions",
+  const render = new Function("els","state","activePage","renderResultRegions","keepOriginalEnabled",
     rasterCode+source+"\nreturn {publishResultRaster,resultRegionForEvent};");
-  const fixture=render({}, {display:{compare,showBoxes:boxes}},()=>page,noop);
+  const fixture=render({}, {display:{compare,showBoxes:boxes}},()=>page,noop,keepOriginalEnabled);
   fixture.publishResultRaster(shown,shown.imageBlob,shown.cleanBlob);
   if (page && !sameSource) page.imageBlob={};
   if (page && !sameClean) page.cleanBlob={};

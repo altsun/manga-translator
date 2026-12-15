@@ -42,6 +42,13 @@ import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
+  keepOriginalEnabled,
+  pageAutomationEligible,
+  pageMatchesFilter,
+  pageRenderPolicy,
+  pageStatus,
+} from "./page-policy.js";
+import {
   createPageFromBlob,
 } from "./project.js";
 import {
@@ -97,6 +104,8 @@ const els = {
   btnRenameChapter: $("btnRenameChapter"),
   btnDeleteChapter: $("btnDeleteChapter"),
   chapterStatus: $("chapterStatus"),
+  btnKeepPage: $("btnKeepPage"),
+  btnKeepPageLabel: $("btnKeepPageLabel"),
   transferModal: $("transferModal"),
   transferTitle: $("transferTitle"),
   transferSummary: $("transferSummary"),
@@ -731,6 +740,7 @@ function setBusy(v) {
     if (b) b.disabled = v;
   }
   syncOcrButton();
+  syncPageKeepUI();
 }
 
 // Khi hàng đợi Tự động chạy nền: chỉ sửa dữ liệu, KHÔNG dựng lại UI (tránh cướp focus/nháy).
@@ -804,6 +814,7 @@ function cloneModel(s) {
       cleanBlob: p.cleanBlob || null,
       sourceUrl: p.sourceUrl || null,
       brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
+      keepOriginal: keepOriginalEnabled(p),
       thumb: null,
       regions: structuredClone(p.regions),
     })),
@@ -1420,21 +1431,23 @@ async function renderPages() {
       els.pagesList.appendChild(div);
       continue;
     }
-    if (filter === "ai" ? !page.cleanBlob : (filter && pageStatus(page) !== filter)) continue;
+    const kept = keepOriginalEnabled(page);
+    if (!pageMatchesFilter(page, filter)) continue;
     const div = document.createElement("div");
     div.className = "page-thumb" + (page.id === state.activeId ? " active" : "");
     div.dataset.id = page.id;
     if (page.width && page.height) div.style.aspectRatio = `${page.width} / ${page.height}`;
     const status = pageStatus(page);
-    const count = (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
-    const hasClean = !!page.cleanBlob || !!(page.brushMask && (page.brushMask.strokes || []).length);
+    const count = kept ? 0 : (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
+    const hasClean = !kept && (!!page.cleanBlob || !!(page.brushMask && (page.brushMask.strokes || []).length));
     div.innerHTML = `
       <img alt="">
       <span class="num ${status}" title="${STATUS_LABEL[status]}">${i + 1}</span>
       <button class="del" title="Xoá trang">×</button>
       ${page.sourceUrl ? '<button class="copy" title="Sao chép URL nguồn">URL</button>' : ""}
       ${hasClean ? '<button class="restore" title="Phục hồi ảnh gốc (bỏ nền đã xoá chữ AI)">↺</button>' : ""}
-      ${page.cleanBlob ? '<span class="badge ai" title="Đã xoá chữ bằng AI">AI</span>' : ""}
+      ${kept ? '<span class="badge original" title="Giữ nguyên trang gốc">GỐC</span>'
+        : page.cleanBlob ? '<span class="badge ai" title="Đã xoá chữ bằng AI">AI</span>' : ""}
       ${count ? `<span class="badge" title="${count} vùng đã dịch">${count}</span>` : ""}`;
     const thumbnail = div.querySelector("img");
     if (page.thumb) thumbnail.src = page.thumb;
@@ -1462,6 +1475,7 @@ async function renderPages() {
   if (activeThumb) activeThumb.scrollIntoView({ block: "nearest" });
   updatePageInfo();
   updateLegendUI();
+  syncPageKeepUI();
 }
 
 let thumbQueue = [];
@@ -1496,18 +1510,7 @@ function pumpThumbs() {
       });
   }
 }
-const STATUS_LABEL = { empty: "chưa nhận diện", none: "chưa dịch", partial: "dở dang", done: "đã dịch" };
-
-function pageStatus(page) {
-  const regions = page.regions || [];
-  if (!regions.length) return "empty";
-  const active = regions.filter((r) => !r.style.keep);
-  if (!active.length) return "done";
-  const translated = active.filter((r) => (r.text || "").trim()).length;
-  if (translated === 0) return "none";
-  if (translated < active.length) return "partial";
-  return "done";
-}
+const STATUS_LABEL = { empty: "chưa nhận diện", none: "chưa dịch", partial: "dở dang", done: "đã dịch", kept: "giữ nguyên trang gốc" };
 
 function updatePageBadge(pageId) {
   const page = state.pages.find((p) => p.id === pageId);
@@ -1519,8 +1522,9 @@ function updatePageBadge(pageId) {
     num.className = `num ${status}`;
     num.title = STATUS_LABEL[status];
   }
-  const count = (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
-  let badge = el.querySelector(".badge:not(.ai)");
+  const count = keepOriginalEnabled(page) ? 0
+    : (page.regions || []).filter((r) => (r.text || "").trim() && !r.style.keep).length;
+  let badge = el.querySelector(".badge:not(.ai):not(.original)");
   if (count) {
     if (!badge) {
       badge = document.createElement("span");
@@ -1532,6 +1536,52 @@ function updatePageBadge(pageId) {
   } else if (badge) {
     badge.remove();
   }
+}
+
+function syncPageKeepUI() {
+  const page = activePage();
+  const kept = keepOriginalEnabled(page);
+  if (els.btnKeepPage) {
+    els.btnKeepPage.disabled = !page || busy || projectOpen.active || queueRunning || autoRunning;
+    els.btnKeepPage.setAttribute("aria-pressed", String(kept));
+    els.btnKeepPage.classList.toggle("active", kept);
+    els.btnKeepPage.title = kept
+      ? "Đang giữ nguyên trang này — bấm để bỏ chế độ giữ nguyên"
+      : "Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc";
+  }
+  if (els.btnKeepPageLabel) els.btnKeepPageLabel.textContent = kept ? "Đang giữ gốc" : "Giữ nguyên trang";
+}
+
+function togglePageKeep() {
+  const page = activePage();
+  if (!page || projectOpen.active) return;
+  if (busy || queueRunning || autoRunning) {
+    setStatus("Đang xử lý — đợi xong rồi đổi chế độ giữ nguyên trang.");
+    return;
+  }
+  page.keepOriginal = !keepOriginalEnabled(page);
+  if (page.keepOriginal) {
+    if (brushMode) setBrushMode(false);
+    if (drawMode) {
+      drawMode = false;
+      $("btnAddRegion").classList.remove("primary");
+      ghostEl?.remove();
+      ghostEl = null;
+    }
+  }
+  schedulePersist();
+  renderPages();
+  renderOverlay();
+  renderRegionsList();
+  renderFields();
+  updatePageInfo();
+  updateResultEmpty();
+  if (state.display.compare) renderResult();
+  syncPageKeepUI();
+  const n = pageNumber(page.id);
+  setStatus(page.keepOriginal
+    ? `Đã giữ nguyên trang ${n}: bỏ qua tự động và xuất đúng ảnh gốc.`
+    : `Đã tắt giữ nguyên trang ${n}: trang dùng bản dịch/nền đã xử lý khi xem và xuất.`, false, true);
 }
 
 async function setActivePage(id) {
@@ -1551,6 +1601,7 @@ els.pageImg.addEventListener("load", scheduleOverlayFills);
 
 async function renderActive({ throwOnError = false } = {}) {
   const page = activePage();
+  syncPageKeepUI();
   const ticket = imageDisplay.begin(page);
   if (!resultRasterMatches(page)) clearResultRaster();
   els.overlay.replaceChildren();
@@ -1589,6 +1640,7 @@ async function renderActive({ throwOnError = false } = {}) {
   renderOverlay();
   renderRegionsList();
   renderFields();
+  syncPageKeepUI();
   if (state.display.compare) {
     if (throwOnError) await renderResult({ throwOnError: true });
     else renderResult();
@@ -1713,7 +1765,8 @@ function previewDevicePixelRatio() {
 
 function resultRasterMatches(page) {
   return !!page && resultRaster?.page === page &&
-    resultRaster.imageBlob === page.imageBlob && resultRaster.cleanBlob === page.cleanBlob;
+    resultRaster.imageBlob === page.imageBlob && resultRaster.cleanBlob === page.cleanBlob &&
+    resultRaster.keepOriginal === keepOriginalEnabled(page);
 }
 
 function clearResultRaster() {
@@ -1724,7 +1777,7 @@ function clearResultRaster() {
 }
 
 function publishResultRaster(page, imageBlob, cleanBlob) {
-  resultRaster = { page, imageBlob, cleanBlob };
+  resultRaster = { page, imageBlob, cleanBlob, keepOriginal: keepOriginalEnabled(page) };
   renderResultRegions(page, state.display.scale);
 }
 
@@ -1737,11 +1790,16 @@ function scheduleResult() {
   });
 }
 
+const RESULT_EMPTY_DEFAULT = 'Chưa có bản dịch — bấm <b>Dịch</b>';
+
 function updateResultEmpty() {
   if (!els.resultEmpty) return;
   const page = activePage();
+  const kept = keepOriginalEnabled(page);
+  els.resultEmpty.innerHTML = kept ? "Đang giữ nguyên trang gốc" : RESULT_EMPTY_DEFAULT;
+  els.resultEmpty.classList.toggle("kept", kept);
   const hasText = !!(page && page.regions.some((r) => !r.style.keep && (r.text || "").trim()));
-  els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && !hasText));
+  els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && (kept || !hasText)));
 }
 
 async function renderResult({ throwOnError = false } = {}) {
@@ -1754,18 +1812,21 @@ async function renderResult({ throwOnError = false } = {}) {
   const dpr = previewDevicePixelRatio();
   const imageBlob = page.imageBlob;
   const cleanBlob = page.cleanBlob;
+  const render = pageRenderPolicy(page);
+  const keepOriginal = render.keepOriginal;
   const isCurrent = () => request === resultRequest && state.display.compare &&
     state.display.scale === scale && previewDevicePixelRatio() === dpr &&
-    activePage() === page && page.imageBlob === imageBlob && page.cleanBlob === cleanBlob;
+    activePage() === page && page.imageBlob === imageBlob && page.cleanBlob === cleanBlob &&
+    keepOriginalEnabled(page) === keepOriginal;
   updateResultEmpty();
   try {
-    const img = await workingImage(page);
-    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
+    const img = keepOriginal ? (await getPageImage(page)).img : await workingImage(page);
+    const originalImage = render.skipErase ? (await getPageImage(page)).img : null;
     if (!isCurrent()) {
       if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
       return;
     }
-    const canvas = renderPage(img, page.regions, { skipErase: !!cleanBlob, originalImage, preferredSize: globalTextStyle().size });
+    const canvas = renderPage(img, render.regions, { skipErase: render.skipErase, originalImage, preferredSize: globalTextStyle().size });
     const target = previewRasterSize(canvas.width, canvas.height, scale, dpr);
     const previewCanvas = await downsamplePreview(canvas, target.width, target.height);
     if (!isCurrent()) {
@@ -1805,7 +1866,7 @@ function scheduleOverlayFills() {
     fillOverlayFrame = null;
     const page = activePage();
     const layer = els.overlay.querySelector("g[data-region-fills]");
-    if (!page || !layer || state.display.compare) return;
+    if (!page || !layer || state.display.compare || keepOriginalEnabled(page)) return;
     const img = imageDisplay.imageFor(page, els.pageImg);
     if (img) paintOverlayFills(layer, img, page.regions);
     else layer.replaceChildren();
@@ -1892,7 +1953,8 @@ function regionBox(r, s, selected = false) {
 }
 
 function renderResultRegions(page, scale) {
-  if (!resultRasterMatches(page) || !state.display.compare || !state.display.showBoxes) {
+  if (!resultRasterMatches(page) || !state.display.compare || !state.display.showBoxes ||
+      keepOriginalEnabled(page)) {
     els.resultRegions.replaceChildren();
     return;
   }
@@ -1922,6 +1984,7 @@ function renderResultRegions(page, scale) {
 }
 
 function translatedPreview(r, scale, page = activePage()) {
+  if (keepOriginalEnabled(page)) return null;
   const placement = pageTranslationPlacement(r, page);
   if (!placement) return null;
   const { w, h } = regionSize(r);
@@ -1931,7 +1994,7 @@ function translatedPreview(r, scale, page = activePage()) {
 }
 
 function refreshSinglePanePreview(r, scale) {
-  if (state.display.compare || !r.text || r.style.keep) return;
+  if (state.display.compare || !r.text || r.style.keep || keepOriginalEnabled(activePage())) return;
   // Do not rebuild the original overlay: the in-progress resize owns its box.
   const current = els.overlay.querySelector(`[data-preview-for="${CSS.escape(r.id)}"]`);
   if (current) {
@@ -1954,7 +2017,7 @@ function renderOverlay() {
   const W = page.width;
   const H = page.height;
   const frag = document.createDocumentFragment();
-  const showResultOnOrig = !state.display.compare;
+  const showResultOnOrig = !state.display.compare && !keepOriginalEnabled(page);
 
   const svg = regionSvg(W, H, s, showResultOnOrig);
 
@@ -2105,6 +2168,10 @@ function strokesToCanvas(page) {
   return c;
 }
 function setBrushMode(on) {
+  if (on && keepOriginalEnabled(activePage())) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dùng cọ tẩy.");
+    return;
+  }
   brushMode = on;
   els.overlay.classList.toggle("brushing", on);
   els.brushBar.classList.toggle("hidden", !on);
@@ -2113,7 +2180,7 @@ function setBrushMode(on) {
 }
 function startStroke(e) {
   const page = activePage();
-  if (!page) return;
+  if (!page || keepOriginalEnabled(page)) return;
   const p = toImageCoords(e);
   currentStroke = { size: Number(els.brushSize.value) || 48, pts: [[Math.round(p.x), Math.round(p.y)]] };
   brushStrokes(page).push(currentStroke);
@@ -2133,6 +2200,10 @@ function endStroke() {
 async function applyBrush() {
   const page = activePage();
   const strokes = (page && page.brushMask && page.brushMask.strokes) || [];
+  if (page && keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi xoá bằng cọ.");
+    return;
+  }
   if (!page || !strokes.length) {
     setStatus("Chưa tô vùng nào.");
     return;
@@ -2514,7 +2585,11 @@ function finishDraw(a, b) {
     h = 90;
   }
   const page = activePage();
-  if (!page) return;
+  if (!page || keepOriginalEnabled(page)) {
+    drawMode = false;
+    $("btnAddRegion").classList.remove("primary");
+    return;
+  }
   const region = makeRegion({ cls: "manual", box: { x, y, w, h } });
   applyGlobalToRegion(region);
   page.regions.push(region);
@@ -3088,16 +3163,16 @@ const refresh = debounce(() => {
   persistSoon();
 }, 120);
 
-const LEGEND_NAME = { empty: "Chưa nhận diện", none: "Chưa dịch", partial: "Dở dang", done: "Đã dịch", ai: "Đã xoá chữ AI" };
+const LEGEND_NAME = { empty: "Chưa nhận diện", none: "Chưa dịch", partial: "Dở dang", done: "Đã dịch", kept: "Giữ nguyên trang gốc", ai: "Đã xoá chữ AI" };
 
 function updateLegendUI() {
   const f = state.display.filter || null;
-  const counts = { empty: 0, none: 0, partial: 0, done: 0, ai: 0 };
+  const counts = { empty: 0, none: 0, partial: 0, done: 0, kept: 0, ai: 0 };
   for (const p of state.pages) {
     if (p.pending) continue;
     const s = pageStatus(p);
     counts[s] = (counts[s] || 0) + 1;
-    if (p.cleanBlob) counts.ai++;
+    if (!keepOriginalEnabled(p) && p.cleanBlob) counts.ai++;
   }
   document.querySelectorAll("#legend .legend-item").forEach((el) => {
     const key = el.dataset.filter;
@@ -3112,9 +3187,20 @@ function updatePageInfo() {
   const realPages = state.pages.filter((item) => !item.pending);
   const total = realPages.length;
   let done = 0;
-  for (const p of realPages) if (pageStatus(p) === "done") done++;
-  const active = page ? `${page.width}×${page.height}px · ${page.regions.length} vùng · ` : "";
-  els.pageInfo.textContent = total ? `${active}${done}/${total} trang đã dịch` : "";
+  let kept = 0;
+  for (const p of realPages) {
+    const status = pageStatus(p);
+    if (status === "done") done++;
+    else if (status === "kept") kept++;
+  }
+  const active = page
+    ? `${page.width}×${page.height}px · ${keepOriginalEnabled(page) ? "giữ nguyên trang gốc" : `${page.regions.length} vùng`} · `
+    : "";
+  const translatedTotal = total - kept;
+  const progress = translatedTotal
+    ? `${done}/${translatedTotal} trang đã dịch${kept ? ` · ${kept} giữ gốc` : ""}`
+    : `${kept} trang giữ gốc`;
+  els.pageInfo.textContent = total ? `${active}${progress}` : "";
 }
 
 /* ---------------- Detection ---------------- */
@@ -3122,6 +3208,10 @@ function updatePageInfo() {
 async function runDetect(pageArg) {
   const page = pageArg || activePage();
   if (!page || busy) return;
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi nhận diện.");
+    return;
+  }
   const { img } = await getPageImage(page);
   const t0 = performance.now();
   setBusy(true);
@@ -3204,6 +3294,10 @@ function looksGarbled(text) {
 async function runOcr(pageArg) {
   const page = pageArg || activePage();
   if (!page || busy) return;
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi OCR.");
+    return;
+  }
   if (!page.regions.length) {
     setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
     return;
@@ -3311,9 +3405,14 @@ function prefillFromTM(page) {
 }
 
 async function runTranslate(pageArg) {
+  const page = pageArg || activePage();
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dịch.");
+    return;
+  }
   const provider = state.settings.transProvider || "offline";
-  if (provider === "gemini") return runGeminiTranslate(pageArg);
-  return runOfflineTranslate(pageArg);
+  if (provider === "gemini") return runGeminiTranslate(page);
+  return runOfflineTranslate(page);
 }
 
 // Tự động 1 trang: Nhận diện → (OCR nếu Offline) → Dịch → Xoá chữ
@@ -3325,6 +3424,7 @@ function providerNeedsKey() {
 }
 
 async function autoProcessPage(page) {
+  if (keepOriginalEnabled(page)) return { kept: true };
   if (providerNeedsKey()) return false;
   if (!page.regions.length) {
     await runDetect(page);
@@ -3347,11 +3447,16 @@ async function runAuto() {
     setStatus("Chưa có trang nào. Thêm ảnh trước.");
     return;
   }
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang này đang được giữ nguyên — bấm “Giữ nguyên trang” để tắt trước khi tự động xử lý.");
+    return;
+  }
   if (providerNeedsKey()) {
     setStatus("Đang dùng Gemini nhưng chưa có API key — mở menu ⋯ để nhập (hoặc đổi Nguồn dịch sang Offline).");
     return;
   }
   autoRunning = true;
+  syncPageKeepUI();
   els.btnAuto.disabled = true;
   try {
     const ok = await autoProcessPage(page);
@@ -3364,6 +3469,7 @@ async function runAuto() {
   } finally {
     autoRunning = false;
     els.btnAuto.disabled = busy;
+    syncPageKeepUI();
     refreshIcons();
   }
 }
@@ -3408,9 +3514,10 @@ function queueAutoPages(ids) {
   }
 }
 function queueAutoAll() {
-  const ids = state.pages.filter((p) => !p.pending && pageStatus(p) !== "done").map((p) => p.id);
+  const ids = state.pages.filter((p) => pageAutomationEligible(p) && pageStatus(p) !== "done")
+    .map((p) => p.id);
   if (!ids.length) {
-    setStatus("Không có trang nào cần tự động (tất cả đã xong).");
+    setStatus("Không có trang nào cần tự động (tất cả đã xong hoặc được giữ nguyên).");
     return;
   }
   if (providerNeedsKey()) {
@@ -3433,6 +3540,7 @@ async function runQueue() {
   queueTotal = queue.length;
   let skippedMasks = 0;
   let failedCleanup = 0;
+  syncPageKeepUI();
   els.btnAuto.disabled = true;
   els.btnAutoAll.disabled = true;
   try {
@@ -3472,6 +3580,7 @@ async function runQueue() {
     if (state.display.compare) renderResult();
     els.btnAuto.disabled = busy;
     els.btnAutoAll.disabled = false;
+    syncPageKeepUI();
     setTimeout(() => updateQueueUI(), 4000);
     refreshIcons();
   }
@@ -3694,6 +3803,10 @@ async function runGeminiTranslate(pageArg) {
 async function runInpaint(pageArg) {
   const page = pageArg || activePage();
   if (!page || busy) return;
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi xoá chữ.");
+    return;
+  }
   if (!page.regions.length) {
     setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
     return;
@@ -3743,6 +3856,10 @@ async function runInpaint(pageArg) {
 function undoInpaint() {
   const page = activePage();
   if (!page || !page.cleanBlob) return;
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi hoàn tác nền.");
+    return;
+  }
   page.cleanBlob = null;
   dropCleanImage(page.id);
   schedulePersist();
@@ -3779,11 +3896,12 @@ function pageRasterError(page, err) {
 
 async function encodePagePng(page, preferredSize) {
   try {
-    const cleanBlob = page.cleanBlob;
-    const img = await workingImage(page);
-    const originalImage = cleanBlob ? (await getPageImage(page)).img : null;
-    return await exportPageBlob(img, page.regions, {
-      skipErase: !!cleanBlob, originalImage, preferredSize,
+    const render = pageRenderPolicy(page);
+    const { keepOriginal } = render;
+    const img = keepOriginal ? (await getPageImage(page)).img : await workingImage(page);
+    const originalImage = render.skipErase ? (await getPageImage(page)).img : null;
+    return await exportPageBlob(img, render.regions, {
+      skipErase: render.skipErase, originalImage, preferredSize,
     });
   } catch (err) {
     throw new Error(pageRasterError(page, err), { cause: err });
@@ -3795,7 +3913,8 @@ async function exportPng() {
   const page = activePage();
   if (!page) return;
   const canContinue = () => state === project && project.pages.includes(page);
-  const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.translated.png`;
+  const suffix = pageRenderPolicy(page).keepOriginal ? "original" : "translated";
+  const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.${suffix}.png`;
   try {
     const blob = await encodePagePng(page, globalTextStyle().size);
     if (!canContinue()) return;
@@ -4834,6 +4953,7 @@ function wire() {
   els.btnNewChapter.addEventListener("click", addChapterInteractive);
   els.btnRenameChapter.addEventListener("click", renameChapterInteractive);
   els.btnDeleteChapter.addEventListener("click", deleteChapterInteractive);
+  els.btnKeepPage?.addEventListener("click", togglePageKeep);
   els.transferClose.addEventListener("click", closeTransferModal);
   els.transferCancel.addEventListener("click", closeTransferModal);
   els.transferModal.addEventListener("click", (e) => { if (e.target === els.transferModal) closeTransferModal(); });
@@ -4856,6 +4976,10 @@ function wire() {
     renderTransferPicker();
   });
   $("btnAddRegion").addEventListener("click", () => {
+    if (keepOriginalEnabled(activePage())) {
+      setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi thêm vùng.");
+      return;
+    }
     drawMode = !drawMode;
     $("btnAddRegion").classList.toggle("primary", drawMode);
     setStatus(drawMode ? "Kéo trên ảnh để vẽ vùng dịch mới." : "Sẵn sàng");

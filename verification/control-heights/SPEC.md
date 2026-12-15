@@ -28,9 +28,9 @@ The bounding state space is:
 - **Themes:** light and dark.
 - **Interaction flags:** all 16 combinations of hover, focus-visible, active,
   and disabled.
-- **Controls:** all 16 production controls parsed from `index.html`
+- **Controls:** all 17 production controls parsed from `index.html`
   (9 toolbar buttons, 2 toolbar selects, 1 toolbar text input, 1 chapter-bar
-  select, and 3 chapter-bar buttons).
+  select, and 4 chapter-bar buttons).
 
 ## Model and implementation mapping
 
@@ -42,14 +42,14 @@ to the winning declarations. It does not hard-code each control's height.
 
 | Model component | Production input checked | Required property |
 | --- | --- | --- |
-| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 16 target controls are present and modeled. |
+| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 17 target controls are present and modeled. |
 | Finite cascade | `src/style.css`, including `@media` and `:hover` / `:focus-visible` / `:active` / `:disabled` | Winning `height`, `box-sizing`, padding, borders, button flex alignment, and SVG dimensions match the specification in every bounded state. |
 | Custom-property resolver | `:root`, `[data-theme="dark"]`, and `var(...)` references | `--control-h` resolves to a concrete 32px length in both themes. |
 | Box-model checker | Computed declarations | Every visible target control has outer height 32px and a non-negative content height; buttons and icons meet the alignment and fit properties. |
 
 The model is an exhaustive breadth-first/enumerative check over the finite
 state product: **18 viewports × 2 themes × 16 interaction masks = 576 states**,
-with **8,352 visible control checks** and **4,992 icon checks** on the current
+with **8,928 visible control checks** and **5,568 icon checks** on the current
 production files. The checker also runs three negative controls (mutating the
 shared height, removing the chapter-bar icon rule, and changing the global box
 sizing) and requires each mutant to fail.
