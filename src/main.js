@@ -17,7 +17,12 @@ import { splitImageTextDetectionRows } from "./detection-rows.js";
 import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
 import { geminiTranslatePage, listGeminiModels } from "./gemini.js";
-import { geminiTargets, translateGeminiTargets } from "./gemini-batch.js";
+import {
+  geminiTargets,
+  geminiVisualKeys,
+  normalizeGeminiKeyedMap,
+  translateGeminiTargets,
+} from "./gemini-batch.js";
 import { automaticMessage, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
@@ -3669,51 +3674,50 @@ async function runOfflineTranslate(pageArg, { canPublish } = {}) {
   }
 }
 
-// Vẽ ảnh trang + khung đỏ đánh số quanh từng vùng để gửi cho Gemini.
-async function buildNumberedImage(page, targets) {
+// Vẽ ảnh trang: gửi từng crop tách biệt, có header khóa riêng nằm ngoài vùng chữ. Cách này
+// tránh nhãn đỏ chồng lên hàng kế cận và tránh nhầm số trang với số thứ tự.
+async function buildGeminiCropImages(page, targets, keys) {
   const { img } = await getPageImage(page);
-  const W = img.naturalWidth;
-  const H = img.naturalHeight;
-  const s = Math.min(1, 1400 / Math.max(W, H));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(W * s);
-  canvas.height = Math.round(H * s);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const lw = Math.max(2, Math.round(3 * s));
-  const fs = Math.max(16, Math.round(20 * s));
-  ctx.lineWidth = lw;
-  ctx.font = `bold ${fs}px sans-serif`;
-  ctx.textBaseline = "middle";
-  targets.forEach((r, i) => {
+  const W = img.naturalWidth || img.width;
+  const H = img.naturalHeight || img.height;
+  return targets.map((r, index) => {
     const b = regionBounds(r);
-    const x = b.x * s;
-    const y = b.y * s;
-    const w = b.w * s;
-    const h = b.h * s;
-    ctx.strokeStyle = "#e11d48";
-    if (r.shape === "quad" && r.quad) {
-      ctx.beginPath();
-      r.quad.forEach((pt, k) => (k ? ctx.lineTo(pt[0] * s, pt[1] * s) : ctx.moveTo(pt[0] * s, pt[1] * s)));
-      ctx.closePath();
-      ctx.stroke();
-    } else if (r.rot) {
-      const corners = rectCorners(r);
-      ctx.beginPath();
-      corners.forEach((pt, k) => (k ? ctx.lineTo(pt[0] * s, pt[1] * s) : ctx.moveTo(pt[0] * s, pt[1] * s)));
-      ctx.closePath();
-      ctx.stroke();
-    } else {
-      ctx.strokeRect(x, y, w, h);
-    }
-    const label = String(i + 1);
-    const bw = ctx.measureText(label).width + fs * 0.6;
-    ctx.fillStyle = "#e11d48";
-    ctx.fillRect(x, Math.max(0, y - fs * 1.3), bw, fs * 1.3);
-    ctx.fillStyle = "#fff";
-    ctx.fillText(label, x + fs * 0.3, Math.max(0, y - fs * 1.3) + fs * 0.65);
+    const cropX = Math.max(0, Math.floor(b.x - 4));
+    const cropY = Math.max(0, Math.floor(b.y - 4));
+    const cropW = Math.max(1, Math.min(W, Math.ceil(b.x + b.w + 4)) - cropX);
+    const cropH = Math.max(1, Math.min(H, Math.ceil(b.y + b.h + 4)) - cropY);
+    let scale = Math.min(6, Math.max(1, 480 / Math.max(cropW, cropH)));
+    if (cropH * scale < 64) scale = Math.min(6, 64 / cropH);
+    if (cropW * scale > 800) scale = 800 / cropW;
+    if (cropH * scale > 640) scale = 640 / cropH;
+    scale = Math.max(0.1, scale);
+    const bodyW = Math.max(1, Math.round(cropW * scale));
+    const bodyH = Math.max(1, Math.round(cropH * scale));
+    const margin = 14;
+    const headerH = 44;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(220, bodyW + margin * 2);
+    canvas.height = headerH + bodyH + margin * 2;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#7c3aed";
+    ctx.fillRect(0, 0, canvas.width, headerH);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 26px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`REGION ${keys[index]}`, canvas.width / 2, headerH / 2 + 1);
+    const bodyX = Math.round((canvas.width - bodyW) / 2);
+    const bodyY = headerH + margin;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, cropX, cropY, cropW, cropH, bodyX, bodyY, bodyW, bodyH);
+    ctx.strokeStyle = "#7c3aed";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bodyX - 1.5, bodyY - 1.5, bodyW + 3, bodyH + 3);
+    return canvas.toDataURL("image/png");
   });
-  return canvas;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3820,14 +3824,19 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
       targets,
       runBatch: async (batch) => {
         requireCurrent();
-        const canvas = await buildNumberedImage(page, batch);
+        const keys = geminiVisualKeys(batch.length);
+        const images = await buildGeminiCropImages(page, batch, keys);
         requireCurrent();
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-        return await callGeminiWithRetry({
+        const result = await callGeminiWithRetry({
           ...baseOpts,
-          imageDataUrl: dataUrl,
+          images: images.map((dataUrl, index) => ({ key: keys[index], dataUrl })),
+          keys,
           count: batch.length,
         }, modelOrder, batch.length);
+        return {
+          ...result,
+          map: normalizeGeminiKeyedMap(result?.map, keys),
+        };
       },
       onUsage: (usage) => {
         if (usage) addGeminiUsage(usage);

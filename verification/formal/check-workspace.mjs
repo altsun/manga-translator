@@ -41,9 +41,12 @@ import {
 import {
   geminiBatches,
   geminiTargets,
+  geminiVisualKeys,
   mergeGeminiResults,
+  normalizeGeminiKeyedMap,
   translateGeminiTargets,
 } from "../../src/gemini-batch.js";
+import { buildGeminiParts, buildGeminiPrompt } from "../../src/gemini.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -1214,6 +1217,70 @@ async function verifyGeminiCompletionPolicy() {
     batchingStates++;
   }
 
+  // Opaque crop keys must survive omission without falling back to ordinals.
+  let keyedStates = 0;
+  for (let n = 1; n <= 4; n++) {
+    const keys = geminiVisualKeys(n);
+    assert.deepEqual(keys, Array.from({ length: n }, (_, index) => `K${index + 1}`));
+    assert.equal(new Set(keys).size, n);
+    const mapCount = 4 ** n;
+    for (let encoded = 0; encoded < mapCount; encoded++) {
+      let value = encoded;
+      const raw = {};
+      for (let index = 0; index < n; index++) {
+        const form = value % 4;
+        value = Math.floor(value / 4);
+        if (form === 1) raw[keys[index]] = `đúng-${index}`;
+        else if (form === 2) raw[String(index + 1)] = `thứ-tự-${index}`;
+        else if (form === 3) raw[keys[(index + 1) % n]] = `lệch-${index}`;
+      }
+      const expected = {};
+      for (let index = 0; index < n; index++) {
+        if (Object.hasOwn(raw, keys[index])) expected[String(index + 1)] = raw[keys[index]];
+      }
+      assert.deepEqual(normalizeGeminiKeyedMap(raw, keys), expected,
+        "only exact opaque keys have meaning; ordinal and shifted keys never alias");
+      keyedStates++;
+    }
+  }
+  assert.deepEqual(geminiVisualKeys(0), []);
+  assert.deepEqual(normalizeGeminiKeyedMap({ K1: "x" }, ["K1", "K2"]), { 1: "x" });
+  assert.throws(() => assert.deepEqual(
+    normalizeGeminiKeyedMap({ "1": "ordinal" }, ["K1"]), { 1: "ordinal" },
+  ), "an ordinal response cannot substitute for an opaque crop key");
+
+  // Every numbered key text part must sit immediately before its own crop.
+  let requestStates = 0;
+  for (let count = 1; count <= 4; count++) {
+    const keys = geminiVisualKeys(count);
+    const prompt = buildGeminiPrompt({ count, targetLang: "Vietnamese", cropped: true, keys });
+    assert.match(prompt, new RegExp(`exactly ${count} separate cropped images`));
+    for (const key of keys) assert.ok(prompt.includes(`"${key}"`));
+    const images = keys.map((key, index) => ({
+      key,
+      dataUrl: `data:image/png;base64,payload${index}`,
+    }));
+    const parts = buildGeminiParts({ prompt, images });
+    assert.equal(parts.length, 1 + count * 2);
+    assert.equal(parts[0].text, prompt);
+    for (let index = 0; index < count; index++) {
+      const label = parts[1 + index * 2];
+      const inline = parts[2 + index * 2];
+      assert.ok(label.text.includes(`REGION KEY ${keys[index]}`));
+      assert.equal(inline.inline_data.data, `payload${index}`);
+      assert.equal(inline.inline_data.mime_type, "image/png");
+    }
+    const swapped = [...parts];
+    swapped[2] = parts[4];
+    swapped[4] = parts[2];
+    assert.throws(() => {
+      for (let index = 0; index < count; index++) {
+        assert.equal(swapped[2 + index * 2].inline_data.data, `payload${index}`);
+      }
+    }, "swapping adjacent crop parts must be rejected");
+    requestStates++;
+  }
+
   // Exhaust eligibility combinations including duplicate IDs and existing work.
   let eligibilityStates = 0;
   for (let first = 0; first < 4; first++) for (let second = 0; second < 4; second++) {
@@ -1283,14 +1350,15 @@ async function verifyGeminiCompletionPolicy() {
       maxPasses,
       runBatch: async (batch, meta) => {
         called.push({ pass: meta.pass, ids: batch.map((target) => target.id) });
-        const map = {};
+        const keys = geminiVisualKeys(batch.length);
+        const raw = {};
         batch.forEach((target, index) => {
           const code = digits[(meta.pass - 1) * n + Number(target.id.slice(1))];
-          if (code === 1) map[String(index + 1)] = `Bản ${target.id}`;
-          if (code === 2) map[String(index + 1)] = { src: `Gốc ${target.id}`, vi: `Bản ${target.id}` };
-          if (code === 3) map[String(index + 1)] = { vi: "   " };
+          if (code === 1) raw[keys[index]] = `Bản ${target.id}`;
+          if (code === 2) raw[keys[index]] = { src: `Gốc ${target.id}`, vi: `Bản ${target.id}` };
+          if (code === 3) raw[keys[index]] = { vi: "   " };
         });
-        return { map };
+        return { map: normalizeGeminiKeyedMap(raw, keys) };
       },
       applyUpdates: (updates) => {
         for (const update of updates) {
@@ -1345,17 +1413,33 @@ async function verifyGeminiCompletionPolicy() {
 
   const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
   const geminiSource = readFileSync(new URL("../../src/gemini.js", import.meta.url), "utf8");
-  assert.match(main, /import \{ geminiTargets, translateGeminiTargets \} from "\.\/gemini-batch\.js";/);
+  assert.match(main, /import \{\s*geminiTargets,\s*geminiVisualKeys,\s*normalizeGeminiKeyedMap,\s*translateGeminiTargets,\s*\} from "\.\/gemini-batch\.js";/);
   assert.match(main, /const targets = geminiTargets\(page\.regions\)\.filter\(r => !matches\.has\(r\)\);/);
+  assert.match(main, /async function buildGeminiCropImages\(page, targets, keys\)/);
   assert.match(main, /await translateGeminiTargets\(\{/);
   assert.match(main, /runBatch: async \(batch\) =>/);
+  assert.match(main, /const keys = geminiVisualKeys\(batch\.length\);/);
+  assert.match(main, /const images = await buildGeminiCropImages\(page, batch, keys\);/);
+  assert.match(main,
+    /images: images\.map\(\(dataUrl, index\) => \(\{ key: keys\[index\], dataUrl \}\)\),\s*keys,/);
+  assert.match(main, /map: normalizeGeminiKeyedMap\(result\?\.map, keys\)/,
+    "Gemini keys must be normalized only from this batch's opaque keys");
+  assert.doesNotMatch(main, /function buildNumberedImage/,
+    "the overlapping full-page number overlay must not remain");
+  assert.doesNotMatch(main, /buildNumberedImage\(/);
   assert.doesNotMatch(main, /const entry = map\[String\(i \+ 1\)\]/,
     "the old one-shot map application must not remain");
+  assert.match(geminiSource, /export function buildGeminiPrompt/);
+  assert.match(geminiSource, /export function buildGeminiParts/);
   assert.match(geminiSource, /Return exactly \$\{count\} entries/);
+  const auditedStates = batchingStates + keyedStates + requestStates + eligibilityStates +
+    mergeStates + scheduleStates;
   return {
-    states: batchingStates + eligibilityStates + mergeStates + scheduleStates,
-    transitions: batchingStates + eligibilityStates + mergeStates + scheduleStates,
+    states: auditedStates,
+    transitions: auditedStates,
     batchingStates,
+    keyedStates,
+    requestStates,
     eligibilityStates,
     mergeStates,
     scheduleStates,

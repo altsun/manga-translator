@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as automation from "../src/automation.js";
-import { geminiTargets, translateGeminiTargets } from "../src/gemini-batch.js";
+import {
+  geminiTargets,
+  geminiVisualKeys,
+  normalizeGeminiKeyedMap,
+  translateGeminiTargets,
+} from "../src/gemini-batch.js";
 import { keepOriginalEnabled } from "../src/page-policy.js";
 
 // Exercise the real click/queue handlers, OCR and both translators offline.
@@ -29,7 +34,9 @@ function fixture(pages, overrides = {}) {
   };
   const projectOpen = { active: false };
   const env = {
-    ...automation, state, els, projectOpen, geminiTargets, translateGeminiTargets,
+    ...automation, state, els, projectOpen, geminiTargets, geminiVisualKeys,
+    normalizeGeminiKeyedMap, translateGeminiTargets,
+    buildGeminiCropImages: async (_page, targets) => targets.map(() => "data:image/png;base64,AA"),
     splitImageTextDetectionRows: (_img, dets) => dets, keepOriginalEnabled, activePage: () => pages[0],
     busy: false, bgMode: false, console: { error: noop }, debounce: () => noop,
     geminiCooldownUntil: 0, DIRECTIONS: {}, setTimeout: noop, setBusy: noop,
@@ -110,11 +117,11 @@ test("Gemini retries only absent entries; cleanup retry does not request an API 
   const page = { regions: [region(), region()] };
   const counts = [];
   const app = fixture([page], {
-    buildNumberedImage: async (_, targets) => {
+    buildGeminiCropImages: async (_, targets) => {
       counts.push(targets.length);
-      return { toDataURL: noop };
+      return targets.map(() => "data:image/png;base64,AA");
     },
-    callGeminiWithRetry: async () => ({ map: counts.length === 2 ? {} : { 1: "ok" } }),
+    callGeminiWithRetry: async () => ({ map: counts.length === 2 ? {} : { K1: "ok" } }),
     runInpaint: async () => ({ failed: true }),
   });
   app.state.settings.transProvider = "gemini";
@@ -254,7 +261,7 @@ test("a stale Gemini response cannot change text or translation memory", async (
   const started = deferred();
   const result = deferred();
   const app = fixture([page], {
-    buildNumberedImage: async () => ({ toDataURL: noop }),
+    buildGeminiCropImages: async () => ["data:image/png;base64,AA"],
     callGeminiWithRetry: async () => {
       started.resolve();
       return result.promise;
@@ -265,7 +272,7 @@ test("a stale Gemini response cannot change text or translation memory", async (
   const pass = app.autoProcessPage(page);
   await started.promise;
   app.state.settings.transProvider = "offline";
-  result.resolve({ map: { 1: "stale" } });
+  result.resolve({ map: { K1: "stale" } });
   assert.equal((await pass).status, "interrupted");
   assert.equal(page.regions[0].text, "");
   assert.deepEqual(app.state.tm, []);
@@ -276,13 +283,13 @@ test("Gemini atomic auto publication drops an accepted chunk if the next chunk g
   const second = deferred();
   const sizes = [];
   const app = fixture([page], {
-    buildNumberedImage: async (_page, targets) => {
+    buildGeminiCropImages: async (_page, targets) => {
       sizes.push(targets.length);
-      return { toDataURL: noop };
+      return targets.map(() => "data:image/png;base64,AA");
     },
-    callGeminiWithRetry: async (_opts, _models, size) => {
+    callGeminiWithRetry: async (opts) => {
       if (sizes.length === 1) return { map: Object.fromEntries(
-        Array.from({ length: size }, (_, i) => [i + 1, "valid before change"]),
+        opts.keys.map((key) => [key, "valid before change"]),
       ) };
       started.resolve();
       return second.promise;
@@ -295,9 +302,9 @@ test("Gemini atomic auto publication drops an accepted chunk if the next chunk g
   await started.promise;
   assert.deepEqual(page.regions.map(r => r.text), Array(25).fill(""));
   app.els.transDir.value = "vi-en";
-  second.resolve({ map: { 1: "stale" } });
+  second.resolve({ map: { K1: "stale" } });
   assert.equal((await pass).status, "interrupted");
-  assert.deepEqual(sizes, [24, 1]);
+  assert.deepEqual(sizes, [12, 12]);
   assert.deepEqual(page.regions.map(r => r.text), Array(25).fill(""));
   assert.deepEqual(app.state.tm, []);
 });
@@ -306,15 +313,15 @@ test("a current Gemini transport failure preserves successful chunks without era
   const page = { regions: Array.from({ length: 25 }, () => region("source")) };
   let calls = 0;
   const app = fixture([page], {
-    buildNumberedImage: async () => ({ toDataURL: noop }),
-    callGeminiWithRetry: async (_opts, _models, size) => {
+    buildGeminiCropImages: async (_page, targets) => targets.map(() => "data:image/png;base64,AA"),
+    callGeminiWithRetry: async (opts) => {
       if (++calls === 2) throw new Error("synthetic provider failure");
-      return { map: Object.fromEntries(Array.from({ length: size }, (_, i) => [i + 1, "accepted"])) };
+      return { map: Object.fromEntries(opts.keys.map((key) => [key, "accepted"])) };
     },
     runInpaint: () => assert.fail("erased with an unfinished batch"),
   });
   app.state.settings.transProvider = "gemini";
-  assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "failed", missing: 1 });
+  assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "failed", missing: 13 });
   assert.equal(calls, 2);
-  assert.deepEqual(page.regions.map(r => r.text), [...Array(24).fill("accepted"), ""]);
+  assert.deepEqual(page.regions.map(r => r.text), [...Array(12).fill("accepted"), ...Array(13).fill("")]);
 });

@@ -1,4 +1,4 @@
-export const GEMINI_BATCH_SIZE = 24;
+export const GEMINI_BATCH_SIZE = 12;
 export const GEMINI_MAX_PASSES = 4;
 
 function eligibleTarget(target) {
@@ -24,6 +24,27 @@ export function geminiTargets(regions) {
     seen.add(region.id);
     return true;
   });
+}
+
+// Opaque keys avoid colliding with visible numbers in table-of-contents crops.
+export function geminiVisualKeys(count) {
+  if (!Number.isInteger(count) || count <= 0) return [];
+  return Array.from({ length: count }, (_, index) => `K${index + 1}`);
+}
+
+// The prompt gives every crop its own key next to the image part. Never fall
+// back to numeric or positional keys when the model omits or renames one.
+export function normalizeGeminiKeyedMap(map, keys) {
+  const normalized = {};
+  if (!map || typeof map !== "object" || Array.isArray(map) || !Array.isArray(keys)) {
+    return normalized;
+  }
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index];
+    if (typeof key !== "string" || !key || !Object.hasOwn(map, key)) continue;
+    normalized[String(index + 1)] = map[key];
+  }
+  return normalized;
 }
 
 export function geminiBatches(targets, batchSize = GEMINI_BATCH_SIZE) {

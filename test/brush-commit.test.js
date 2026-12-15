@@ -104,7 +104,7 @@ test("brush: the checker rejects a discarded raster and spurious persistence on 
 test("brush: a late PNG cannot publish after replacing its project, even with a reused page ID", async () => {
   await checkTrace(prior, ["png"], handler, true);
   const mutant = handler.replace(
-    /      if \(!canPublish\(\)\) throw new Error\([^\n]+\);\n(?=      page\.cleanBlob)/,
+    /      if \(!canPublish\(\)\) throw new Error\([^\r\n]+\);\r?\n(?=      page\.cleanBlob)/,
     "",
   );
   assert.notEqual(mutant, handler);

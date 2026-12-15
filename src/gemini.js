@@ -11,32 +11,95 @@ export async function listGeminiModels(apiKey) {
     .filter((m) => m.id);
 }
 
-export async function geminiTranslatePage({ apiKey, model, imageDataUrl, count, srcLang = "auto", targetLang = "Vietnamese", context = "", glossary = [] }) {
-  const base64 = imageDataUrl.split(",")[1];
-  const mime = /data:(.*?);/.exec(imageDataUrl)?.[1] || "image/jpeg";
+export function buildGeminiPrompt({
+  count,
+  srcLang = "auto",
+  targetLang = "Vietnamese",
+  context = "",
+  glossary = [],
+  cropped = false,
+  keys = [],
+}) {
   const gloss = (glossary || [])
     .filter((g) => g && g.src && g.dst)
     .map((g) => `${g.src} => ${g.dst}`)
     .join("\n");
-  const prompt = [
-    "You are a professional manga/comic translator.",
-    `The image is a comic page. Red numbered boxes mark exactly ${count} text regions (numbers 1..${count}).`,
-    `For EACH number, read the ORIGINAL text inside that box, then translate it into natural, colloquial ${targetLang}.`,
-    `Return exactly ${count} entries with string keys "1" through "${count}". Each box has its own entry: never merge nearby boxes, skip an entry, or leave a translation blank.`,
+  const keyList = keys.slice(0, count).map((key) => `"${key}"`).join(", ");
+  const instructions = cropped
+    ? [
+      "You are a professional manga/comic translator.",
+      `You will receive exactly ${count} separate cropped images, one for each text region. Immediately before every image, a text part gives its REGION KEY and the image itself has a purple header with that same key.`,
+      `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself. Never merge crops, infer from another crop, or translate outside the crop.`,
+      `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
+    ]
+    : [
+      "You are a professional manga/comic translator.",
+      `The image is a comic page. Red numbered boxes mark exactly ${count} text regions (numbers 1..${count}).`,
+      `For EACH number, read the ORIGINAL text inside that box, then translate it into natural, colloquial ${targetLang}.`,
+      `Return exactly ${count} entries with string keys "1" through "${count}". Each box has its own entry: never merge nearby boxes, skip an entry, or leave a translation blank.`,
+    ];
+  return [
+    ...instructions,
     srcLang && srcLang !== "auto" ? `The source language is ${srcLang}.` : "",
     context ? `Context/series: ${context}` : "",
     gloss ? `Glossary — use these EXACT translations when the term appears:\n${gloss}` : "",
     "Return ONLY minified JSON, no markdown, of the form:",
-    '{"1":{"src":"original text","vi":"translated text"}, ...}',
-    "Omit any box you cannot read. Do not add comments. Keep the original punctuation style.",
+    cropped
+      ? `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text"}, ...}`
+      : '{"1":{"src":"original text","vi":"translated text"}, ...}',
+    "Do not add comments. Keep the original punctuation style.",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function inlineData(dataUrl) {
+  const [meta, base64] = String(dataUrl || "").split(",");
+  const mime = /data:(.*?);/.exec(meta || "")?.[1] || "image/jpeg";
+  return { inline_data: { mime_type: mime, data: base64 || "" } };
+}
+
+export function buildGeminiParts({ prompt, imageDataUrl, images = null }) {
+  if (Array.isArray(images) && images.length) {
+    const parts = [{ text: prompt }];
+    images.forEach((image, index) => {
+      const key = String(image?.key || `K${index + 1}`);
+      parts.push({ text: `REGION KEY ${key}: translate only the original text in this cropped image.` });
+      parts.push(inlineData(image?.dataUrl));
+    });
+    return parts;
+  }
+  return [{ text: prompt }, inlineData(imageDataUrl)];
+}
+
+export async function geminiTranslatePage({
+  apiKey,
+  model,
+  imageDataUrl,
+  images = null,
+  keys = [],
+  count,
+  srcLang = "auto",
+  targetLang = "Vietnamese",
+  context = "",
+  glossary = [],
+}) {
+  const cropped = Array.isArray(images) && images.length > 0;
+  const prompt = buildGeminiPrompt({
+    count,
+    srcLang,
+    targetLang,
+    context,
+    glossary,
+    cropped,
+    keys: cropped ? images.map((image, index) => String(image?.key || keys[index] || `K${index + 1}`)) : [],
+  });
+  const parts = buildGeminiParts({ prompt, imageDataUrl, images });
 
   const body = {
     contents: [
       {
-        parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: base64 } }],
+        parts,
       },
     ],
     generationConfig: { temperature: 0.2, response_mime_type: "application/json" },
@@ -69,5 +132,6 @@ export async function geminiTranslatePage({ apiKey, model, imageDataUrl, count, 
     const m = cleaned.match(/\{[\s\S]*\}/);
     parsed = m ? JSON.parse(m[0]) : {};
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) parsed = {};
   return { map: parsed, usage: data?.usageMetadata || null };
 }

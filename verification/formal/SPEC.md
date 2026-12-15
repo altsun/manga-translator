@@ -31,7 +31,7 @@ throws with the shortest action trace that reaches it.
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/oversized/unreadable crops and existing detection input are preserved. Every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
-| `geminiCompletionPolicy` | `src/gemini-batch.js`, the `src/gemini.js` prompt, and `runGeminiTranslate` in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. JSON keys apply only to the same local position; missing, malformed, blank or shifted responses never alias or overwrite existing work. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, preserves accepted batches if a later request fails, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current. |
+| `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/gemini.js`, and `runGeminiTranslate` in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
 The chapter model uses three slots and bounded manual additions, the revision model uses two
 projects/two tabs with revision bounded at two, and the import model uses one chapter of three
@@ -54,12 +54,13 @@ The detection-row model exhaustively checks both polarities of every background-
 row-occupancy pattern in a 5×12 crop (3,172 states), 91,060 abstract band/gap decisions and
 21,465 page-coordinate split cases. Negative controls reject skipping gap separation, failing
 to merge detached accents, splitting a speech bubble, overlapping output rows and reading
-oversized crops. The Gemini completion model exhaustively checks 28 batch plans, 16 target
-eligibility states, 125 local JSON entry-shape combinations and 8,192 bounded response schedules
-for the actual orchestrator: three targets in size-two batches over two passes, plus two targets
-in size-one batches over three passes. Response outcomes include string/object success, blank and
-omission; negative controls reject blank-as-success, shifted-key application and overwriting
-applied work.
+oversized crops. The Gemini completion model exhaustively checks 28 batch plans, 340 opaque-key
+normalization maps, 4 crop-part association cases, 16 target eligibility states, 125 local JSON
+entry-shape combinations and 8,192 bounded response schedules for the actual orchestrator: three
+targets in size-two batches over two passes, plus two targets in size-one batches over three
+passes. Response outcomes include string/object success, blank and omission; negative controls
+reject blank-as-success, ordinal fallback, adjacent crop swapping, shifted-key application and
+overwriting applied work.
 
 ## Tool and result
 
@@ -70,7 +71,7 @@ applied work.
 - Checked properties: the eleven rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), `focusInkPolicy`
   (12,600 states), `pageKeepPolicy` (64 states, 576 transitions), `detectionRowsPolicy`
-  (115,697 states) and `geminiCompletionPolicy` (8,361 states).
+  (115,697 states) and `geminiCompletionPolicy` (8,705 states).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -104,10 +105,11 @@ applied work.
   separation, coordinate containment and non-mutation over its finite domains; it does not prove
   detector recall for a row the detector never found, text semantics, real anti-aliased font
   metrics or GPU/Canvas rasterization.
-- Gemini completion proves scheduling, local-key ownership, no-overwrite, bounded retry and honest
-  partial/complete reporting assuming at least one valid entry is returned by a pass while
-  progress continues. Network/quota failures, model semantic accuracy, API JSON reliability beyond
-  the modeled entry shapes and response timing remain external; the loop makes at most four passes.
+- Gemini completion proves request-part order, opaque-key ownership, no-overwrite, bounded retry
+  and honest partial/complete reporting assuming at least one valid entry is returned by a pass
+  while progress continues. Network/quota failures, real multimodal image comprehension, OCR of
+  the generated crop headers, model semantic accuracy, API JSON reliability beyond the modeled
+  entry shapes and response timing remain external; the loop makes at most four passes.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 

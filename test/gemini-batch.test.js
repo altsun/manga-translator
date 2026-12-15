@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   geminiBatches,
   geminiTargets,
+  geminiVisualKeys,
   mergeGeminiResults,
+  normalizeGeminiKeyedMap,
   parseGeminiEntry,
   translateGeminiTargets,
 } from "../src/gemini-batch.js";
@@ -38,9 +40,26 @@ test("Gemini keys stay local to their numbered batch", () => {
 
 test("batch planning preserves order and bounds each request", () => {
   const targets = Array.from({ length: 52 }, (_, index) => target(`r${index}`));
-  const batches = geminiBatches(targets, 24);
-  assert.deepEqual(batches.map((batch) => batch.length), [24, 24, 4]);
+  const batches = geminiBatches(targets);
+  assert.deepEqual(batches.map((batch) => batch.length), [12, 12, 12, 12, 4]);
   assert.deepEqual(batches.flat(), targets);
+});
+
+test("opaque crop keys never fall back to ordinal or visible-number keys", () => {
+  const keys = geminiVisualKeys(3);
+  assert.deepEqual(keys, ["K1", "K2", "K3"]);
+  const normalized = normalizeGeminiKeyedMap({
+    K1: { vi: "một" },
+    "2": { vi: "số hai không hợp lệ" },
+    K3: { vi: "ba" },
+    K4: { vi: "ngoài lô" },
+  }, keys);
+  assert.deepEqual(normalized, {
+    1: { vi: "một" },
+    3: { vi: "ba" },
+  });
+  assert.deepEqual(normalizeGeminiKeyedMap(["K1"], keys), {});
+  assert.deepEqual(normalizeGeminiKeyedMap({ K1: "x" }, []), {});
 });
 
 test("missing Gemini entries are retried alone until the page is complete", async () => {
