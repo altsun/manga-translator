@@ -30,7 +30,7 @@ throws with the shortest action trace that reaches it.
 | `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
-| `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. Every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
+| `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. When at least three complete rows establish a recurring three-or-more-column matrix, a row whose single box spans adjacent inferred column gutters is split only at real whitespace of at least `max(11px, 0.5 × ink-band height)` nearest each inferred boundary. Missing cells are never invented, ink is never cut, and every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
 | `tableTypography` | `src/table-title-layout.js` and shared render/preview paths | For bounded, horizontal contents with repeated Chapter / Title / Page columns, recover eligible partial rows, infer only a supported source edge, and select the largest safe one-line font shared by all feasible automatic cells of each column. Independent oracle enumerates ink and clipping-frame positions inside fixture-defined row slots instead of reusing the fitter. Explicit overrides, unsupported pages, and project geometry remain unchanged. Non-vacuity: increasing-number fixture with variable-width columns and missing/bad OCR labels plus eligible and unfit text. Also checks an archived title+page region with independent glyph slots for both projected fragments: the terminal page token must be separated from words in both strings, match in source and translation, and lie between neighboring page numbers; source OCR may carry a damaged closing delimiter before whitespace or trailing punctuation, and the padded box may extend up to 1.25 median row heights past the rail. Explicit left alignment joins only a geometrically left column; right and mismatched alignment keep the legacy path. The original strings and single region persist unchanged, and the whole row falls back for uncertain numbers, manual placement, a moved obstruction, or an unfit fragment. Rejects forced center, independent sizing, ignored obstacles and overrides, disabled planner, omitted partial-row recovery, unconstrained numeric inference, attached word digits, an intact-delimiter requirement, rejection of an OCR trailing mark, a tighter rail bound, mismatched explicit alignment and dropped-suffix mutations. Limits: synthetic scalable font and finite geometry only, not arbitrary OCR, app state, or font engines; native Chromium is checked separately. |
 | `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
@@ -53,9 +53,12 @@ focus is excluded, and that the former `!runs` skip cannot satisfy the fallback 
 
 The detection-row model exhaustively checks both polarities of every background-majority
 row-occupancy pattern in a 5×12 crop (3,172 states), 91,060 abstract band/gap decisions and
-21,465 page-coordinate split cases. Negative controls reject skipping gap separation, failing
-to merge detached accents, splitting a speech bubble, overlapping output rows and reading
-oversized crops. The Gemini completion model exhaustively checks 28 batch plans, 340 opaque-key
+21,465 page-coordinate split cases. Its matrix companion checks 408 states over two title widths,
+two ink polarities, four row positions with separate, title+page, chapter+title or full-row
+merged boxes, three detector paddings and both input orders; 288 witnesses exercise a split row.
+Negative controls reject skipping gap separation, failing to merge detached accents, splitting
+a speech bubble, overlapping output rows, reading oversized crops, omitting a matrix split,
+clipping a cell and spilling across baselines. The Gemini completion model exhaustively checks 28 batch plans, 340 opaque-key
 normalization maps, 4 crop-part association cases, 16 target eligibility states, 125 local JSON
 entry-shape combinations, 450 page-number preservation cases and 8,192 bounded response
 schedules for the actual orchestrator: three targets in size-two batches over two passes, plus
@@ -73,8 +76,9 @@ Chapter 7 page number.
 - Checked properties: the twelve rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), `focusInkPolicy`
   (12,600 states), `pageKeepPolicy` (64 states, 576 transitions), `detectionRowsPolicy`
-  (115,697 states), `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative
-  controls) and `geminiCompletionPolicy` (9,155 states).
+  (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
+  `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls) and
+  `geminiCompletionPolicy` (9,155 states).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -108,6 +112,13 @@ Chapter 7 page number.
   separation, coordinate containment and non-mutation over its finite domains; it does not prove
   detector recall for a row the detector never found, text semantics, real anti-aliased font
   metrics or GPU/Canvas rasterization.
+- Matrix normalization presumes at least three complete horizontal `text_free` rows with at least
+  three aligned, horizontally disjoint cells and positive column gutters. A candidate row must
+  cover all inferred slots in order, and a merged box is split only at an internal zero-run of at
+  least `max(11px, 0.5 × height)`; no cell is synthesized for a missing column. The finite model
+  proves coverage, non-overlap and non-mutation for its bounded geometries; detector recall,
+  arbitrary column counts, rotated tables, non-uniform backgrounds and OCR semantics remain
+  outside the model and are covered only by unit/synthetic browser checks where applicable.
 - Table typography assumes a bounded, horizontal contents table with three recognizable columns
   and at least three seed rows. The oracle proves shared maximal sizes, source-edge placement and
   non-collision over its synthetic glyph model. The merged-row model assumes a separated 1–5 digit
@@ -136,7 +147,9 @@ Run `node verification/formal/check-table-rows.mjs` (also included in
   alongside competing cells on three aligned lines, each modeled ink rectangle
   has one complete translation owner. No empty target, second baseline,
   overlapping padded output or source mutation is allowed. An independently
-  detected edge label separated by a clear gutter keeps its own target.
+  detected edge label separated by a clear gutter keeps its own target. In a
+  recurring matrix, one row with a box spanning two or more inferred columns
+  is split at real whitespace so each modeled cell again has one owner.
 - **Method and independent oracle.** The checker draws three known rectangles
   on each of three baselines, then generates hypotheses independently of
   their expected ownership. It executes production `splitTextDetectionRows`,
@@ -144,20 +157,27 @@ Run `node verification/formal/check-table-rows.mjs` (also included in
   and declared edge labels, not the projection, matching or suppression rules.
   Bounds: a 140×96 canvas, two polarities × two recurring edge choices ×
   one block or three rows × two score orderings × forward/reverse input ×
-  four independent title/opposite-edge presence choices on each row.
-- **Result.** PASS: all 2,048 combinations. Witnesses include 256 with all
-  columns separate and 256 with one adjacent pair grouped on every row.
-  A constructed valid layout passes. Five deliberate output mutations
-  (duplicate owner, omitted label, partial glyph, baseline spill, fused
-  detected label) fail at their intended assertions; zero survivors.
+  four independent title/opposite-edge presence choices on each row. A second
+  180×140 matrix model covers two title widths, two polarities, no merged row
+  or one merged row at four positions, separate/chapter+title/title+page/full
+  row patterns, three paddings and both input orders.
+- **Result.** PASS: all 2,048 ownership combinations and 408 matrix states.
+  Ownership witnesses include 256 with all columns separate and 256 with one
+  adjacent pair grouped on every row. Matrix witnesses include 288 split-row
+  cases, while separate and safety cases keep their original boxes. Constructed
+  valid layouts pass. Eight deliberate output mutations (duplicate owner,
+  omitted label, partial glyph, baseline spill, fused detected label, omitted
+  matrix split, clipped matrix cell and baseline spill in a matrix) fail at
+  their intended assertions; zero survivors.
 - **Runtime guards and regression tests.** Browser reads use native-resolution
   strips, never a scaled-down surrogate. At most 8,388,608 pixels per block,
   8,192 per side, 16,777,216 pixels per page analysis and 1,024 additional
   projected rows. Plain one-shot readers retain their single-crop ceiling
   unless they explicitly opt into tiling. Tests cover crossing strip seams,
   failure after successful strips, read budget, competing scores and cells,
-  close gutters, unrelated captions, protected boxes and unreadable pixels.
-  Check actual canvas behavior separately with `npm run smoke:browser`.
+  close gutters, title+page matrix merges, a missing-cell non-invention case,
+  an unsafe 4px matrix gap, unrelated captions, protected boxes and unreadable
+  pixels. Check actual canvas behavior separately with `npm run smoke:browser`.
 - **Limits.** This is a bounded geometry result for newly detected
   horizontal text on mostly uniform backgrounds. It does not prove model
   recall, arbitrary fonts or layouts, OCR/translation semantics, recovery of

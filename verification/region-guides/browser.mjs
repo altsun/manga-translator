@@ -609,6 +609,43 @@ try {
       check(regionInk.some(value => value < 250), "each TOC row draws translated glyphs");
     }
   }
+  // Matrix recovery: every complete row proves three columns, while one
+  // Chapter 7-style detection has only chapter + merged title/page boxes.
+  {
+    const toc = document.createElement("canvas");
+    toc.width = 700; toc.height = 340;
+    const paint = toc.getContext("2d");
+    const rows = [40, 110, 180, 250];
+    const columns = [[40, 90], [170, 300], [620, 40]];
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, toc.width, toc.height);
+    paint.fillStyle = "#000";
+    for (const y of rows) for (const [x, w] of columns) paint.fillRect(x, y, w, 24);
+    const detections = [];
+    for (const [row, y] of rows.entries()) {
+      detections.push({ x: 40, y, w: 90, h: 24, cls: "text_free", score: .9 });
+      if (row === 2) {
+        detections.push({ x: 170, y, w: 490, h: 24, cls: "text_free", score: .9 });
+      } else {
+        detections.push({ x: 170, y, w: 300, h: 24, cls: "text_free", score: .9 });
+        detections.push({ x: 620, y, w: 40, h: 24, cls: "text_free", score: .9 });
+      }
+    }
+    const ownersAt = (regions, x, y) => regions.filter(r =>
+      r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h);
+    const raw = buildRegions(detections);
+    const rawTitle = ownersAt(raw, 175, 190)[0];
+    check(rawTitle && rawTitle === ownersAt(raw, 625, 190)[0],
+      "negative control keeps the Chapter 7 title/page as one oversized region");
+    const layout = buildRegions(splitImageTextDetectionRows(toc, detections));
+    check(layout.length === 12, "matrix recovery splits every row into three regions");
+    for (const y of rows) {
+      const owners = [50, 250, 625].map(x => ownersAt(layout, x, y + 8));
+      check(owners.every(found => found.length === 1) &&
+        new Set(owners.map(found => found[0])).size === 3,
+        "each matrix row owns chapter, title and page regions exactly once");
+    }
+  }
   // Older TOC projects have center-aligned default styles, noisy detector
   // boxes and occasional missing cells. Compare typed output with the source
   // table's repeated starts (chapter/title) and repeated endings (numbers).

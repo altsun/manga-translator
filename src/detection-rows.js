@@ -212,6 +212,116 @@ function tableCells({ line, cells, left, right }, read) {
   return ranges.map(([a, b]) => ({ ...line, x: x + a, y: view.y, w: b - a, h: view.h }));
 }
 
+const centerX = r => r.x + r.w / 2;
+const centerY = r => r.y + r.h / 2;
+
+function sameBand(a, b) {
+  const overlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return overlap >= 0.25 * Math.min(a.h, b.h) &&
+    Math.abs(centerY(a) - centerY(b)) <= Math.max(2, 0.55 * Math.max(a.h, b.h));
+}
+
+function bands(rows) {
+  const out = [];
+  for (const row of [...rows].sort((a, b) => centerY(a) - centerY(b) || a.x - b.x)) {
+    const band = out.find(items => sameBand(items[0], row));
+    if (band) band.push(row);
+    else out.push([row]);
+  }
+  return out.map(items => items.sort((a, b) => a.x - b.x));
+}
+
+// Complete rows vote for column gutters. A missing edge detection can leave
+// one wide cell spanning several columns; split it only when the inferred
+// matrix boundaries and real whitespace both agree, never by cutting glyphs.
+function matrixTableRows(dets, read) {
+  const rows = dets.filter(det => det?.cls === "text_free" && finiteRect(det));
+  if (rows.length < 3 * MIN_ROW_BANDS) return dets;
+
+  const rowBands = bands(rows);
+  const cohorts = [];
+  for (const cells of rowBands.filter(items => items.length >= MIN_ROW_BANDS)) {
+    const tolerance = Math.max(6, 0.8 * median(cells.map(cell => cell.h)));
+    const compatible = (a, b) => a.length === b.length && a.every((cell, i) =>
+      Math.abs(cell.x - b[i].x) <= tolerance ||
+      Math.abs(rectRight(cell) - rectRight(b[i])) <= tolerance ||
+      Math.abs(centerX(cell) - centerX(b[i])) <= tolerance);
+    const cohort = cohorts.find(group => group.rows.every(row => compatible(row, cells)));
+    if (cohort) cohort.rows.push(cells);
+    else cohorts.push({ rows: [cells] });
+  }
+  const cohort = cohorts.filter(group => group.rows.length >= MIN_ROW_BANDS)
+    .sort((a, b) => b.rows.length - a.rows.length ||
+      a.rows[0][0].y - b.rows[0][0].y)[0];
+  if (!cohort) return dets;
+
+  const columns = cohort.rows[0].length;
+  const boundaries = [];
+  for (let column = 0; column < columns - 1; column++) {
+    const right = Math.max(...cohort.rows.map(row => rectRight(row[column])));
+    const left = Math.min(...cohort.rows.map(row => row[column + 1].x));
+    if (right >= left) return dets;
+    boundaries.push((right + left) / 2);
+  }
+  const cellRows = rowBands.map(cells => {
+    let next = 0;
+    const spans = [];
+    for (const cell of cells) {
+      const first = boundaries.filter(boundary => boundary <= cell.x).length;
+      const last = Math.max(first, boundaries.filter(boundary => boundary < rectRight(cell)).length);
+      if (first !== next || last >= columns) return null;
+      spans.push({ cell, first, last, internal: boundaries.slice(first, last) });
+      next = last + 1;
+    }
+    return next === columns ? spans : null;
+  }).filter(Boolean);
+
+  const replacements = new Map();
+  for (const spans of cellRows) {
+    for (const span of spans) {
+      if (!span.internal.length) continue;
+      const view = rowInk(span.cell, read);
+      if (!view) continue;
+      const minGap = Math.max(11, view.h * 0.5);
+      const start = view.ink.indexOf(1);
+      const end = view.ink.lastIndexOf(1) + 1;
+      const gaps = [];
+      for (let x = start; x < end;) {
+        if (view.ink[x]) { x++; continue; }
+        let gapEnd = x + 1;
+        while (gapEnd < end && !view.ink[gapEnd]) gapEnd++;
+        if (gapEnd - x >= minGap) gaps.push({ start: x, end: gapEnd, mid: (x + gapEnd) / 2 });
+        x = gapEnd;
+      }
+      const cuts = [];
+      let valid = true;
+      for (const boundary of span.internal) {
+        const target = boundary - Math.floor(span.cell.x);
+        const gap = gaps.filter(item => !cuts.includes(item))
+          .sort((a, b) => Math.abs(a.mid - target) - Math.abs(b.mid - target))[0];
+        if (!gap) { valid = false; break; }
+        cuts.push(gap);
+      }
+      if (!valid) continue;
+      cuts.sort((a, b) => a.start - b.start);
+      const pieces = [];
+      let from = start;
+      for (const cut of cuts) {
+        if (cut.start <= from || cut.end >= end) { valid = false; break; }
+        pieces.push({ ...span.cell, x: Math.floor(span.cell.x) + from, y: view.y,
+          w: cut.start - from, h: view.h });
+        from = cut.end;
+      }
+      if (!valid) continue;
+      pieces.push({ ...span.cell, x: Math.floor(span.cell.x) + from, y: view.y,
+        w: end - from, h: view.h });
+      replacements.set(span.cell, pieces);
+    }
+  }
+  if (!replacements.size) return dets;
+  return dets.flatMap(det => replacements.get(det) ?? [det]);
+}
+
 function ownTableRows(dets, read) {
   const free = dets.filter(d => d?.cls === "text_free" && finiteRect(d));
   if (free.length < 2 * MIN_ROW_BANDS) return dets;
@@ -223,7 +333,7 @@ function ownTableRows(dets, read) {
     const { left, right } = edgeCells(line, cells);
     if (left.length || right.length) candidates.push({ line, cells, left, right });
   }
-  if (candidates.length < MIN_ROW_BANDS) return dets;
+  if (candidates.length < MIN_ROW_BANDS) return matrixTableRows(dets, read);
   const byY = [...candidates].sort((a, b) => a.line.y - b.line.y);
   const replacement = new Map();
   // Handle a containing row before any nested title, irrespective of scores.
@@ -246,7 +356,7 @@ function ownTableRows(dets, read) {
     replacement.set(line, rows);
     for (const cell of cells) replacement.set(cell, []);
   }
-  return dets.flatMap(d => replacement.get(d) ?? [d]);
+  return matrixTableRows(dets.flatMap(d => replacement.get(d) ?? [d]), read);
 }
 
 // The detector occasionally groups an entire TOC column into one text_free

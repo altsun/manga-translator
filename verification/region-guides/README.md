@@ -132,6 +132,10 @@ produce exactly one owner per authored column sample, preserve all rows, paint
 mock translations in each row, and leave row gutters unchanged. It exercises
 Canvas 2D and the production detection postprocessor/renderer, not the detector
 model, OCR, Gemini, LaMa, or native Safari.
+A second authored matrix has three complete rows and one Chapter 7-style row
+with only a chapter box and one oversized title+page box. The raw negative
+control keeps the merged box; the production matrix pass must infer the two
+column gutters and return exactly three regions for every row.
 
 ### Consistent TOC body title size
 

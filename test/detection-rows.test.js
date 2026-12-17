@@ -220,6 +220,65 @@ test("a narrow word gap keeps a single owner without clipping a label or wrappin
   assert.deepEqual(split, ys.map(y => text(10, y, 299, 12)));
 });
 
+test("a row whose title and page merged still becomes three matrix cells", () => {
+  const W = 320, H = 100;
+  const ys = [15, 35, 55, 75];
+  const { rgba, paint } = fixture(W, H);
+  for (const y of ys) {
+    paint(10, y, 50, 12);
+    paint(80, y, 140, 12);
+    paint(280, y, 20, 12);
+  }
+  const expected = ys.flatMap(y => [
+    text(10, y, 50, 12), text(80, y, 140, 12), text(280, y, 20, 12),
+  ]);
+  const dets = [];
+  for (const [i, y] of ys.entries()) {
+    dets.push(text(10, y, 50, 12));
+    dets.push(i === 2 ? text(80, y, 220, 12) : text(80, y, 140, 12));
+    if (i !== 2) dets.push(text(280, y, 20, 12));
+  }
+  const before = structuredClone(dets);
+  for (const input of [dets, [...dets].reverse()]) {
+    const split = splitTextDetectionRows(input, W, H, cropReader(rgba, W));
+    assert.deepEqual(dets, before, "matrix normalization must not mutate detections");
+    assert.equal(split.length, 12, "every row owns chapter, title and page");
+    const key = det => [det.x, det.y, det.w, det.h].join(",");
+    assert.deepEqual(split.map(key).sort(), expected.map(key).sort());
+    assert.deepEqual(buildRegions(split).map(region => [region.x, region.y, region.w, region.h]).sort(),
+      expected.map(det => [det.x - 3, det.y - 3, det.w + 6, det.h + 6])
+        .map(item => item.join(",")).sort().map(item => item.split(",").map(Number)));
+  }
+});
+
+test("matrix normalization never invents a missing cell or cuts through ink", () => {
+  const W = 320, H = 100;
+  const ys = [15, 35, 55, 75];
+  const complete = ys.flatMap(y => [
+    text(10, y, 50, 12), text(80, y, 140, 12), text(280, y, 20, 12),
+  ]);
+  const withMissing = complete.filter((_, i) => !(i >= 3 && i < 6));
+  withMissing.push(text(10, 35, 50, 12), text(80, 35, 140, 12));
+  assert.deepEqual(splitTextDetectionRows(withMissing, W, H, () => null), withMissing,
+    "a row with only two cells is not padded with a fabricated third");
+
+  const { rgba, paint } = fixture(W, H);
+  for (const y of ys) {
+    paint(10, y, 50, 12);
+    paint(80, y, 140, 12);
+    if (y !== 55) paint(280, y, 20, 12);
+  }
+  // On the merged row the page glyphs run into the title ink, leaving only
+  // a 4px zero-run. There is no safe matrix gutter, so nothing may be cut.
+  paint(220, 55, 4, 12);
+  paint(224, 55, 76, 12);
+  const unsafe = ys.flatMap((y, i) => i === 2
+    ? [text(10, y, 50, 12), text(80, y, 220, 12)]
+    : [text(10, y, 50, 12), text(80, y, 140, 12), text(280, y, 20, 12)]);
+  assert.deepEqual(splitTextDetectionRows(unsafe, W, H, cropReader(rgba, W)), unsafe,
+    "a matrix row without a safe whitespace gutter remains one title+page box");
+});
+
 test("ambiguous pixels, isolated captions, inset notes and protected regions retain raw detections", () => {
   const W = 350, H = 140;
   const ys = [15, 55, 95];
