@@ -237,14 +237,20 @@ random-collision proof, and no validation of pixels or image decoder internals.
 Run `node verification/ink-mask/check.mjs` and
 `node --test test/ink-mask.test.js`. For automatically detected upright text,
 the same sparse runs drive the LaMa model mask and the native-size compositor
-clip. The extra fringe is LaMa-only: a pixel must be neutral, adequately
-opaque, inside the crop, no more than two cardinal steps through eligible pixels
-from admitted ink, and not next to a rejected dark component. The regular screen
-preview keeps its previous mask and detection still does not erase. If the
+clip. The extra fringe is used only by AI cleanup and saved-raster ghost
+repair: a pixel must be neutral, adequately opaque, inside the crop, no more
+than two cardinal steps through eligible pixels from admitted ink, and not next
+to a rejected dark component. The regular screen preview keeps its previous
+mask and detection still does not erase. If the
 expanded selection exceeds existing area/run bounds, retain the previous sparse
 mask; never fill the entire rectangle.
 
-Result: 8,192 neighborhood states (four pixel categories, six positions,
+Neutral antialias shades 176–244 are eligible, including the full 226–244 band
+up to the paper threshold; 245 and above remain paper. The earlier cutoff at 225
+left outer antialias pixels unmasked and could preserve a faint glyph-shaped
+residue after cleanup or saved-raster repair.
+
+Result: 235,298 neighborhood states (seven pixel categories, six positions,
 with/without an outline), two negative controls and focused regression tests
 passed. This checks coverage and mask boundaries with synthetic RGBA data,
 not neural inference quality on an actual manga page. Light text on dark

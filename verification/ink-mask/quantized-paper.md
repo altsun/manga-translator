@@ -30,6 +30,9 @@ This reasoning does not identify the cause of any already-saved raster.
   classifier neither grows the mask nor broadens the fallback. Within the
   accepted domain any retained near-paper fringe differs by at most 11/255
   per channel. A dark pixel outside those runs cannot certify this path.
+- The upstream inpaint/glyph mask includes connected neutral antialias tones
+  176–244 within two cardinal steps of admitted ink. The quantized classifier
+  still does not grow that mask; it only consumes the prepared runs.
 
 Run `node --test test/quantized-paper.test.js` (included by `npm test`).
 The checker exhausts 864 cases: two hand-labelled glyph widths, three

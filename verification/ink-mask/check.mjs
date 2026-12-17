@@ -604,8 +604,12 @@ console.log(`${colorStates} color admission states and two unsafe-wiring control
 // path of at most two edges, starting from admitted ink, not from the halo.
 const fringeCore = [8, 6];
 const fringePoints = [[9, 6], [10, 6], [11, 6], [8, 5], [9, 5], [7, 6]];
-const shades = [[255, 255, 255, 255], [210, 210, 210, 255],
-  [184, 209, 223, 255], [210, 210, 210, 224]];
+const shades = [
+  [255, 255, 255, 255], [245, 245, 245, 255], [244, 244, 244, 255],
+  [226, 226, 226, 255], [210, 210, 210, 255], [184, 209, 223, 255],
+  [210, 210, 210, 224],
+];
+const shadePowers = shades.map((_, i) => shades.length ** i);
 const cardinal = ([x, y], [u, v]) => Math.abs(x - u) + Math.abs(y - v) === 1;
 let fringeStates = 0;
 for (const withOutline of [false, true]) {
@@ -613,9 +617,12 @@ for (const withOutline of [false, true]) {
   for (let mask = 0; mask < shades.length ** fringePoints.length; mask++) {
     const data = rgb([fringeCore, ...outline]);
     const safeGray = fringePoints.filter(([x, y], i) => {
-      const category = (mask >> (2 * i)) & 3;
+      const category = Math.floor(mask / shadePowers[i]) % shades.length;
       data.set(shades[category], 4 * (w * y + x));
-      return category === 1 && !outline.some(([u, v]) => Math.max(Math.abs(x - u), Math.abs(y - v)) <= 1);
+      const [r, g, b, alpha] = shades[category];
+      const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
+      const eligible = alpha === 255 && lo >= 176 && hi <= 244 && hi - lo <= 20;
+      return eligible && !outline.some(([u, v]) => Math.max(Math.abs(x - u), Math.abs(y - v)) <= 1);
     });
     const baseline = pixels(inkMaskRuns(data, w, h));
     const expected = new Set(baseline);
@@ -629,14 +636,21 @@ for (const withOutline of [false, true]) {
   }
 }
 const fringeWitness = rgb([fringeCore]);
-for (const p of [[9, 6], [10, 6], [11, 6]]) fringeWitness.set(shades[1], 4 * (w * p[1] + p[0]));
+for (const p of [[9, 6], [10, 6], [11, 6]]) fringeWitness.set(shades[4], 4 * (w * p[1] + p[0]));
 const fringeActual = pixels(inkMaskRuns(fringeWitness, w, h, { inpaintFringe: true }));
 assert.throws(() => assert.deepEqual(pixels(inkMaskRuns(fringeWitness, w, h)), fringeActual));
 const unboundedFringe = new Set(fringeActual).add(key(11, 6));
 assert.throws(() => assert.deepEqual(unboundedFringe, fringeActual));
+const paperBoundaryWitness = rgb([fringeCore]);
+paperBoundaryWitness.set(shades[4], 4 * (w * 6 + 9));
+paperBoundaryWitness.set(shades[2], 4 * (w * 6 + 10));
+paperBoundaryWitness.set(shades[1], 4 * (w * 6 + 11));
+const paperBoundary = pixels(inkMaskRuns(paperBoundaryWitness, w, h, { inpaintFringe: true }));
+assert.equal(paperBoundary.has(key(10, 6)), true, "connected antialias at 244 reaches the mask");
+assert.equal(paperBoundary.has(key(11, 6)), false, "paper at 245 never enters the mask");
 assert.match(routine, /inkMaskRuns\(pixels, cropBox\.w, cropBox\.h, \{\s*inpaintFringe: true,\s*focus: cropBox\.focus,/);
 assert.match(routine, /projectInkRuns\(shape\.runs,/);
-console.log(`${fringeStates} fringe cases plus old-halo and unbounded-growth negative controls passed.`);
+console.log(`${fringeStates} fringe cases plus old-halo, 225-cutoff and unbounded-growth negative controls passed.`);
 
 // Finite count oracle: thresholds around the interior background, rim, and
 // dominant tone; dark pixels already in the sparse glyph mask do not vote.

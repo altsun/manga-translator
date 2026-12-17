@@ -2,6 +2,7 @@
 // not "fall back to the whole detection rectangle".
 const MAX_PIXELS = 262144;
 const MAX_RUNS = 16384;
+const PAPER_MIN = 245;
 
 // LaMa can reconstruct the faint antialias pixels outside the ordinary one-pixel
 // halo, but only when those pixels enter both the model mask and the final clip.
@@ -14,7 +15,10 @@ function neutralFringe(rgba, width, height, selected, dark) {
       const k = p * 4;
       const lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
       const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
-      if (rgba[k + 3] < 245 || lo <= 175 || hi > 225 || hi - lo > 20) continue;
+      // Cover the entire neutral antialias band below the paper threshold.
+      // Stopping at 225 leaves 226–244 unmasked and can preserve a faint
+      // glyph-shaped residue after cleanup.
+      if (rgba[k + 3] < 245 || lo <= 175 || hi >= PAPER_MIN || hi - lo > 20) continue;
       // Don't extend into the fringe of an outline rejected by the core mask.
       if (dark[p - width - 1] === 3 || dark[p - width] === 3 || dark[p - width + 1] === 3 ||
           dark[p - 1] === 3 || dark[p + 1] === 3 ||

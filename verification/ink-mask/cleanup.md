@@ -27,7 +27,12 @@ White took the flat-fill route. Halftone and the line one white column from H
 each used the model stub. Unlike the marker check, unchanged white-on-white
 writes cannot be observed in these rendered pixels. Neither method measures
 learned reconstruction quality, arbitrary artwork, touching outlines, rotated
-regions or OCR accuracy. LaMa and the mask algorithm are unchanged.
+regions or OCR accuracy. LaMa and the H-scene mask behavior are unchanged.
+
+The harness also contains a page-number scene with a connected antialias band
+(210 then 244 outside the one-pixel halo). On Chrome 159.0.8154.59 it reported
+0/154 residual, 0 outside edits and the flat-paper route, while textured and
+panel-rule scenes still used the model stub.
 
 ## Saved-raster contract
 

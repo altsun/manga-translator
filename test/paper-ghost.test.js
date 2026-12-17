@@ -34,7 +34,11 @@ test("stale neutral residue is repaired only at source glyph pixels on flat pape
   const clean = rgb(W, H, paper);
   for (const x of [2, 3, 4, 5, 6]) {
     original.set(sourceInk, (3 * W + x) * 4);
+    original.set([210, 210, 210, 255], (4 * W + x) * 4);
+    original.set([244, 244, 244, 255], (5 * W + x) * 4);
     clean.set(ghostInk, (3 * W + x) * 4);
+    clean.set(ghostInk, (4 * W + x) * 4);
+    clean.set(ghostInk, (5 * W + x) * 4);
   }
   clean.set([96, 96, 96, 255], (0 * W + 8) * 4);
   const originalBefore = original.slice(), cleanBefore = clean.slice();
@@ -42,7 +46,8 @@ test("stale neutral residue is repaired only at source glyph pixels on flat pape
   assert.ok(repaired);
   for (let i = 0; i < W * H; i++) {
     const x = i % W, y = Math.floor(i / W);
-    if (y === 3 && x >= 2 && x <= 6) assert.deepEqual([...repaired.subarray(i * 4, i * 4 + 4)], paper);
+    if ((y === 3 || y === 4 || y === 5) && x >= 2 && x <= 6)
+      assert.deepEqual([...repaired.subarray(i * 4, i * 4 + 4)], paper);
     else assert.equal(repaired[i * 4], clean[i * 4], "unrelated artwork is untouched");
   }
   assert.deepEqual(original, originalBefore, "source pixels are immutable");

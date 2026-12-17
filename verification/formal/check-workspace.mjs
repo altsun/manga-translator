@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { verifyTableTypography } from "./check-table-typography.mjs";
 import { verifyPaperGhostPolicy } from "./check-paper-ghost.mjs";
+import { verifyFringeCoveragePolicy } from "./check-fringe-coverage.mjs";
 import { verifyLineWrappingPolicy } from "./check-line-wrapping.mjs";
 import "./check-page-reset.mjs";
 import "./check-table-rows.mjs";
@@ -1538,6 +1539,7 @@ const results = {
   lineWrappingPolicy: verifyLineWrappingPolicy(),
   cleanupPolicy: verifyCleanupPolicy(),
   focusInkPolicy: verifyFocusInkPolicy(),
+  fringeCoveragePolicy: verifyFringeCoveragePolicy(),
   pageKeepPolicy: verifyPageKeepPolicy(),
   detectionRowsPolicy: await verifyDetectionRowsPolicy(),
   tableTypography: await verifyTableTypography(),

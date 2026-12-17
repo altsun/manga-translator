@@ -184,6 +184,22 @@ test("LaMa includes the connected gray fringe but not paper or nearby artwork", 
   assert.equal(inkMaskRuns(data, 20, 16, { inpaintFringe: true }), null);
 });
 
+test("LaMa fringe reaches the paper boundary and masks every antialias shade below 245", () => {
+  for (const tone of [226, 236, 244]) {
+    const { data, pixel } = fixture(24, 16);
+    pixel(8, 8, 40);
+    pixel(9, 8, 210);
+    pixel(10, 8, tone);
+    pixel(11, 8, 245);
+    const preview = inkMaskRuns(data, 24, 16);
+    const lama = inkMaskRuns(data, 24, 16, { inpaintFringe: true });
+    assert.equal(selected(preview, 9, 8), true, "ordinary halo already covers the first neighbor");
+    assert.equal(selected(preview, 10, 8), false, "the preview keeps its previous one-pixel halo");
+    assert.equal(selected(lama, 10, 8), true, `LaMa must mask the connected antialias shade ${tone}`);
+    assert.equal(selected(lama, 11, 8), false, "paper at 245 must not grow the fringe");
+  }
+});
+
 test("LaMa retains the narrow mask if a light gray field would exceed the area budget", () => {
   const { data, pixel } = fixture(20, 20, 215);
   for (const y of [3, 6, 9, 12, 15]) for (const x of [3, 6, 9, 12, 15]) pixel(x, y, 40);
