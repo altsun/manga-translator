@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { verifyTableTypography } from "./check-table-typography.mjs";
 import { verifyPaperGhostPolicy } from "./check-paper-ghost.mjs";
+import { verifyLineWrappingPolicy } from "./check-line-wrapping.mjs";
 import "./check-page-reset.mjs";
 import "./check-table-rows.mjs";
 import { readFileSync } from "node:fs";
@@ -1534,6 +1535,7 @@ const results = {
   imageRetryPolicy: verifyImageRetryPolicy(),
   previewRasterPipeline: await verifyPreviewRasterPipeline(),
   uppercasePolicy: verifyUppercasePolicy(),
+  lineWrappingPolicy: verifyLineWrappingPolicy(),
   cleanupPolicy: verifyCleanupPolicy(),
   focusInkPolicy: verifyFocusInkPolicy(),
   pageKeepPolicy: verifyPageKeepPolicy(),

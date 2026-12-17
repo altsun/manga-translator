@@ -41,21 +41,24 @@ third-party packages and does not replace the bounded verifier above.
   application use the same promotion path; an explicit preset size can still
   intentionally change the cap.
 
-### Hyphenated speech-balloon text
+### Whole-word names and hyphenated speech-balloon text
 
 Run `node verification/translation-display/check.mjs` and
 `node --test test/translation-display.test.js`. The bounded checker enumerates
-3,456 combinations of 2 × 2 letters, 2 existing hyphens, 6 × 6 segment lengths,
-and 12 available widths. It requires a compound to stay whole when it fits.
-When only its two halves fit, the break must follow the hyphen. At smaller
-widths it checks text preservation, fitting lines and no displaced hyphen in
-this finite domain. An additional 576 cases check that a whole compound moves intact
-when it fits a fresh line but not the occupied one. Negative controls for
-arbitrary character splitting and splitting a compound that fits a fresh
-line are both rejected. A recording canvas must draw the exact same lines as the
-layout used by the preview. Unit tests also cover manual breaks, dialogue
-prefixes, combining accents and auto-fit. All checks passed.
+3,744 combinations of 2 × 2 letters, 2 existing hyphens, 6 × 6 segment lengths,
+and 13 available widths. A non-hyphenated word/name must remain whole at every
+width; an overwide compound may break only after its hyphen, and neither half
+is split between letters even if it overflows. An additional 576 cases check
+that a whole compound moves intact when it fits a fresh line but not the
+occupied one. The checker also covers 55 fixed-size whole-name cases and 72
+auto-fit layouts of the two phrases from the reported screenshot across
+preferred sizes, widths and heights. Negative controls for arbitrary
+character splitting and splitting a compound that fits a fresh line are both
+rejected. A recording canvas must draw the exact same lines as the layout used
+by the preview. Unit tests cover manual breaks, dialogue prefixes, combining
+accents, fixed-size overflow and auto-fit shrinking to preserve a name.
 
-Limits: widths are synthetic; the result does not assert native browser
-font metrics, every Unicode line-breaking rule, or readability in a box
-narrower than the preceding grapheme plus hyphen.
+Limits: widths and glyph metrics are synthetic; the result does not assert
+native browser font metrics, every Unicode line-breaking rule, unspaced
+scripts beyond the existing CJK tokenizer, or aesthetic quality after
+auto-fit. All bounded checks passed.

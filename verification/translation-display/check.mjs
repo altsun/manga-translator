@@ -194,8 +194,9 @@ assert.notEqual(computeLayout(uncopied, 24).size, computeLayout(plain, 24).size)
 assert.equal((source.match(/enableCustomTextStyle\(\w+, globalTextStyle\(\)\.size\)/g) || []).length, 3);
 console.log(`${promotions} custom-style transitions and one stale-cap mutant passed.`);
 
-// Finite oracle: with either compound half <= safeWidth and the whole word
-// > safeWidth, the only allowed break in the rendered compound is after its hyphen.
+// Finite oracle: a non-hyphenated word is indivisible at every width. When a
+// hyphenated compound is wider than the box, its only allowed break is after
+// an existing hyphen; each half may overflow rather than being cut between letters.
 const fixedMetrics = { ...defaultStyle(12), autoFit: false };
 const glyphs = ["a", "Đ"];
 function assertHyphenBoundary(wrap, left, dash, right, safeWidth) {
@@ -215,15 +216,13 @@ for (const l of glyphs) for (const r of glyphs) for (const dash of ["-", "‐"])
       assert.deepEqual(bound(`x ${compound}`, cells * 6).lines, ["x", compound]);
       intactNextLineStates++;
     }
-    for (let cells = 2; cells <= 13; cells++) {
+    for (let cells = 1; cells <= 13; cells++) {
       const whole = left + dash + right;
-      if (whole.length <= cells) assert.deepEqual(bound(whole, cells * 6).lines, [whole]);
-      else if (left.length + 1 <= cells && right.length <= cells) {
+      const out = bound(whole, cells * 6).lines;
+      if (whole.length <= cells) assert.deepEqual(out, [whole]);
+      else {
         assertHyphenBoundary(bound, left, dash, right, cells * 6);
-      } else {
-        const out = bound(whole, cells * 6).lines;
-        assert.equal(out.join(""), whole);
-        assert.ok(out.every((line) => line.length <= cells && !line.startsWith(dash)));
+        assert.ok(out.every((line) => !line.startsWith(dash)));
       }
       hyphenStates++;
     }
@@ -249,6 +248,35 @@ const badCtx = fakeContext();
 badCtx.font = "700 12px sans-serif";
 assert.notDeepEqual(mutantWrap(badCtx, ["Bánh", " ", "cream-pie."], 66), ["Bánh", "cream-pie."]);
 
+// Fixed-size layout and the screenshot phrases must keep every non-hyphenated
+// token intact, including when auto-fit lowers the font or reports overflow.
+const properNames = ["YATSUHASHI", "YATSUHASHI.", "Nguyễn", "MIYAKO!", "O'Neil"];
+let wholeNameStates = 0;
+for (const name of properNames) for (const cells of [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20]) {
+  assert.deepEqual(bound(name, cells * 6).lines, [name]);
+  wholeNameStates++;
+}
+const screenshotPhrases = [
+  "TÔI LÀ YATSUHASHI MIYAKO",
+  "VẬY THÌ, ĐẠI DIỆN LỚP 2 SẼ LÀ YATSUHASHI.",
+];
+let phraseStates = 0;
+for (const preferred of [12, 18, 24]) for (const width of [40, 48, 56, 64, 72, 88])
+  for (const height of [64, 120]) for (const phrase of screenshotPhrases) {
+    const ctx = fakeContext();
+    const out = fitText(ctx, phrase, width, height, defaultStyle(preferred));
+    assert.equal(out.lines.join(" ").replace(/\s+/g, " ").trim(), phrase);
+    for (const token of phrase.split(/\s+/)) {
+      assert.ok(out.lines.some((line) => line.split(/\s+/).includes(token)),
+        `token was broken across lines: ${token}`);
+    }
+    if (!out.overflow) {
+      const safeW = Math.max(8, width - 4);
+      assert.ok(out.lines.every((line) => ctx.measureText(line).width <= safeW + 0.5));
+    }
+    phraseStates++;
+  }
+
 const drawnLines = [];
 globalThis.document = { createElement: () => ({ getContext: () => withCanvasProbe({
   ...fakeContext(), fillText(text) { drawnLines.push(text); },
@@ -259,4 +287,6 @@ const hyphenated = makeRegion({
 assert.deepEqual(computeLayout(hyphenated, 12).lines, ["Bánh", "cream-", "pie."]);
 renderPage({ width: 100, height: 80 }, [hyphenated], { skipErase: true, preferredSize: 12 });
 assert.deepEqual(drawnLines, ["Bánh", "cream-", "pie."]);
-console.log(`${hyphenStates} hyphen layout cases, ${intactNextLineStates} intact next-line cases, two negative controls, and preview/canvas parity passed.`);
+console.log(`${hyphenStates} hyphen layout cases, ${intactNextLineStates} intact next-line cases, ` +
+  `${wholeNameStates} fixed-size whole-name cases, ${phraseStates} auto-fit phrase cases, ` +
+  "two negative controls, and preview/canvas parity passed.");

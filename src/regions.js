@@ -363,8 +363,6 @@ export function applyTransform(text, transform) {
 
 // ASCII and typographic hyphens between letters are soft break points.
 const COMPOUND_BREAK = /(?<=[\p{L}\p{M}][-‐])(?=\p{L})/u;
-const graphemes = typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
 export function wrapText(ctx, tokens, maxWidth) {
   const lines = [];
@@ -374,22 +372,9 @@ export function wrapText(ctx, tokens, maxWidth) {
     line = "";
   };
   const fits = (text) => ctx.measureText(text).width <= maxWidth;
-  const place = (part, keepTrailingHyphen = false) => {
+  const place = (part) => {
     if (line && !fits(line + part)) push();
-    if (!line && !fits(part)) {
-      const chars = graphemes
-        ? Array.from(graphemes.segment(part), ({ segment }) => segment) : Array.from(part);
-      if (keepTrailingHyphen && chars.length > 1) {
-        const pair = chars.at(-2) + chars.at(-1);
-        if (fits(pair)) chars.splice(-2, 2, pair);
-      }
-      for (const ch of chars) {
-        if (line && !fits(line + ch)) push();
-        line += ch;
-      }
-    } else {
-      line += part;
-    }
+    line += part;
   };
   for (const tok of tokens) {
     if (tok === " ") {
@@ -404,10 +389,12 @@ export function wrapText(ctx, tokens, maxWidth) {
       place(tok);
       continue;
     }
-    // Try existing hyphens before emergency character wrapping, without
-    // inserting spaces or touching a word that already fits on this line.
+    // A word is indivisible: proper names and other Latin/Vietnamese words
+    // must never be cut between letters. Existing hyphens are the only soft
+    // break points; auto-fit lowers the font size when an intact word is wider
+    // than the box.
     const parts = tok.split(COMPOUND_BREAK);
-    for (let i = 0; i < parts.length; i++) place(parts[i], i < parts.length - 1);
+    for (const part of parts) place(part);
   }
   push();
   return lines.length ? lines : [""];

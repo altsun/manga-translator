@@ -28,6 +28,7 @@ throws with the shortest action trace that reaches it.
 | `imageRetryPolicy` | `src/image-fetch.js`, `fetchImageBlob`, `fetchDirect`, `imgToBlob` in `src/main.js` | A retryable first failure gets exactly one retry on the same strategy; terminal errors or a failed retry move to the next strategy; a strategy gets at most two calls; success terminates the loop; when the public proxy switch is off, `images.weserv.nl` is absent from the strategy list and no external proxy call can occur. |
 | `previewRasterPipeline` | `src/preview-downsample.js`; `previewRasterSize`, `downsamplePreview`, and the compare renderer in `src/main.js` | Preview dimensions follow `min(1, scale × DPR)`, are positive, and never upscale beyond the native page. Native-size previews do no resampling. Minified previews request successive high-quality bitmap halvings following a monotone plan that reduces each axis by at most 2× per step and ends at the exact target; every owned bitmap is closed. Rejected/unavailable bitmap resizing falls back to an alpha-weighted area filter whose output is checked against an independent oracle over every source/target pair in a bounded pixel domain. Export continues to use the native-resolution renderer. |
 | `uppercasePolicy` | `src/text-case.js`; `regionTextTransform` in `src/regions.js`, `computeLayout` in `src/render.js`, and the uppercase controls in `src/main.js` | Only cased letters vote: at least one uppercase cased letter and no lowercase cased letter selects uppercase; digits, punctuation and uncased scripts neither enable nor disable it. Automatic mode resolves to uppercase exactly for all-caps sources and normal otherwise; manual mode preserves the selected transform; resolving a transform never mutates stored style; uppercase applies to the complete prefixed/suffixed translation. |
+| `lineWrappingPolicy` | `src/regions.js` `wrapText`/`fitText`, shared by `computeLayout` in `src/render.js` and the preview/export drawing paths | A non-whitespace, non-hyphenated token is indivisible between lines at every width; moving it to the next line preserves the token and surrounding text. Existing hyphens are the only soft break points, so an overwide compound may place its left and right halves on separate lines but may not split either half between letters. Auto-fit either selects a size whose intact lines fit width and height or returns minimum size with `overflow: true`; it never hides overflow to split a name. |
 | `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
@@ -43,7 +44,11 @@ for sizing, 12 × 12 × bounded-target pairs for the production halving planner,
 source/target pair up to 5 × 5 pixels against an independent alpha-weighted box-filter oracle.
 The uppercase model enumerates every string of length 0–3 over a ten-class Unicode alphabet
 (uppercase/lowercase Latin and Vietnamese, `ß`, titlecase, uncased CJK, digit, space, punctuation)
-against all automatic/manual transform states: 8,888 states. The cleanup model enumerates 4,050
+against all automatic/manual transform states: 8,888 states. The line-wrapping model exhaustively
+checks 42,588 two-token atomic word/prefix/width combinations, 16,200 hyphenated compounds,
+52,272 auto-fit name/width/height/preferred-size states, and 72 screenshot-phrase layouts against
+independent token-preservation and sizing oracles, plus two rejected character-splitting mutants.
+The cleanup model enumerates 4,050
 bounded page/region/context geometries plus 144 eligibility states and 10 mask/fallback choices:
 4,204 states. The focus model exhaustively checks 70 interior component positions × 180 focus
 rectangles = 12,600 states. The page keep-original model enumerates every two-page combination of
@@ -80,8 +85,9 @@ must remain byte-identical.
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of production preview sizing,
   row-projection/splitting and Gemini batching/orchestration.
-- Checked properties: the thirteen rows in the table above; the current run reports PASS for
-  `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), `focusInkPolicy`
+- Checked properties: the fourteen rows in the table above; the current run reports PASS for
+  `uppercasePolicy` (8,888 states), `lineWrappingPolicy` (111,132 states and 2 rejected mutants),
+  `cleanupPolicy` (4,204 states), `focusInkPolicy`
   (12,600 states), `pageKeepPolicy` (64 states, 576 transitions), `detectionRowsPolicy`
   (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
   `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
@@ -108,6 +114,12 @@ must remain byte-identical.
 - Unicode case mapping is checked over the finite representative alphabet above with an
   independent cased/uppercase oracle, not over a full Unicode conformance corpus. Font glyph
   availability and browser `toUpperCase()` implementation remain environmental.
+- Line wrapping is checked over a finite representative alphabet and deterministic half-em
+  metrics. CJK code points are individual tokens by construction, while each remaining
+  non-whitespace run is indivisible except after an ASCII or typographic hyphen; the model does not
+  claim a linguistic segmentation of unspaced scripts such as Thai, arbitrary Unicode line-break
+  classes, real browser font metrics or rasterization quality. Auto-fit proves only its bounded
+  size search and overflow result, not that the chosen optical size is aesthetically ideal.
 - Cleanup verification proves geometry, eligibility and routing properties. It does not recognize
   glyphs or prove that LaMa restores artistic detail; the bounded fallback guarantees removal of
   the original text box, while browser pixels, texture appearance and ONNX inference quality remain

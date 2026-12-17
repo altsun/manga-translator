@@ -30,10 +30,23 @@ test("manual font size and explicit line breaks are preserved", () => {
   assert.deepEqual(out.lines, ["Xin", "chào"]);
 });
 
-test("a long word breaks even after an already occupied line", () => {
-  const word = "abcdefgh";
-  const out = fitText(metrics(), `x ${word}`, 28, 200, { ...defaultStyle(12), autoFit: false });
-  assert.deepEqual(out.lines, ["x", "abcd", "efgh"]);
+test("an overwide proper name stays whole and auto-fit lowers the font size", () => {
+  const style = { ...defaultStyle(12), textTransform: "uppercase" };
+  const first = fitText(metrics(), "TÔI LÀ YATSUHASHI MIYAKO", 58, 120, style);
+  assert.ok(first.size < 12);
+  assert.equal(first.overflow, undefined);
+  assert.deepEqual(first.lines, ["TÔI LÀ", "YATSUHASHI", "MIYAKO"]);
+
+  const second = fitText(metrics(), "VẬY THÌ, ĐẠI DIỆN LỚP 2 SẼ LÀ YATSUHASHI.", 58, 200, style);
+  assert.ok(second.size < 12);
+  assert.equal(second.overflow, undefined);
+  assert.ok(second.lines.includes("YATSUHASHI."));
+});
+
+test("fixed-size wrapping moves an overwide word intact to a fresh line", () => {
+  const word = "YATSUHASHI";
+  const out = fitText(metrics(), `x ${word}`, 40, 200, { ...defaultStyle(12), autoFit: false });
+  assert.deepEqual(out.lines, ["x", word]);
 });
 
 test("very narrow, short boxes report overflow instead of pretending to fit", () => {
@@ -97,9 +110,9 @@ test("hyphenated compounds break after the hyphen instead of splitting the suffi
     ["Bánh", "cream-", "pie."]);
 });
 
-test("emergency wrapping keeps a trailing hyphen with its preceding letter when possible", () => {
+test("narrow boxes may overflow a word but never split it between letters", () => {
   const style = { ...defaultStyle(12), autoFit: false };
-  assert.deepEqual(fitText(metrics(), "abc-def", 22, 64, style).lines, ["ab", "c-", "def"]);
+  assert.deepEqual(fitText(metrics(), "abc-def", 22, 64, style).lines, ["abc-", "def"]);
   assert.deepEqual(fitText(metrics(), "a\u0301-b", 22, 64, style).lines, ["a\u0301-", "b"]);
   assert.deepEqual(fitText(metrics(), "a-\nb", 100, 64, style).lines, ["a-", "b"]);
   assert.deepEqual(fitText(metrics(), "-Này.", 100, 64, style).lines, ["-Này."]);
