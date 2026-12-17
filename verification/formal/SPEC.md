@@ -32,7 +32,7 @@ throws with the shortest action trace that reaches it.
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. Every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
 | `tableTypography` | `src/table-title-layout.js` and shared render/preview paths | For bounded, horizontal contents with repeated Chapter / Title / Page columns, recover eligible partial rows, infer only a supported source edge, and select the largest safe one-line font shared by all feasible automatic cells of each column. Independent oracle enumerates ink and clipping-frame positions inside fixture-defined row slots instead of reusing the fitter. Explicit overrides, unsupported pages, and project geometry remain unchanged. Non-vacuity: increasing-number fixture with variable-width columns and missing/bad OCR labels plus eligible and unfit text. Also checks one archived title+page region with independent glyph slots for both projected fragments; the original strings and single region persist unchanged, and the whole row falls back for uncertain numbers, manual placement, a moved obstruction, or an unfit fragment. Rejects forced center, independent sizing, ignored obstacles and overrides, disabled planner, omitted partial-row recovery, unconstrained numeric inference and dropped-suffix mutations. Limits: synthetic scalable font and finite geometry only, not arbitrary OCR, app state, or font engines; native Chromium is checked separately. |
-| `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/gemini.js`, and `runGeminiTranslate` in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
+| `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
 The chapter model uses three slots and bounded manual additions, the revision model uses two
 projects/two tabs with revision bounded at two, and the import model uses one chapter of three
@@ -57,11 +57,12 @@ row-occupancy pattern in a 5×12 crop (3,172 states), 91,060 abstract band/gap d
 to merge detached accents, splitting a speech bubble, overlapping output rows and reading
 oversized crops. The Gemini completion model exhaustively checks 28 batch plans, 340 opaque-key
 normalization maps, 4 crop-part association cases, 16 target eligibility states, 125 local JSON
-entry-shape combinations and 8,192 bounded response schedules for the actual orchestrator: three
-targets in size-two batches over two passes, plus two targets in size-one batches over three
-passes. Response outcomes include string/object success, blank and omission; negative controls
-reject blank-as-success, ordinal fallback, adjacent crop swapping, shifted-key application and
-overwriting applied work.
+entry-shape combinations, 450 page-number preservation cases and 8,192 bounded response
+schedules for the actual orchestrator: three targets in size-two batches over two passes, plus
+two targets in size-one batches over three passes. Response outcomes include string/object
+success, blank and omission; negative controls reject blank-as-success, ordinal fallback,
+adjacent crop swapping, shifted-key application, overwriting applied work and dropping the
+Chapter 7 page number.
 
 ## Tool and result
 
@@ -72,7 +73,7 @@ overwriting applied work.
 - Checked properties: the eleven rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), `focusInkPolicy`
   (12,600 states), `pageKeepPolicy` (64 states, 576 transitions), `detectionRowsPolicy`
-  (115,697 states) and `geminiCompletionPolicy` (8,705 states).
+  (115,697 states) and `geminiCompletionPolicy` (9,155 states).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -106,11 +107,14 @@ overwriting applied work.
   separation, coordinate containment and non-mutation over its finite domains; it does not prove
   detector recall for a row the detector never found, text semantics, real anti-aliased font
   metrics or GPU/Canvas rasterization.
-- Gemini completion proves request-part order, opaque-key ownership, no-overwrite, bounded retry
-  and honest partial/complete reporting assuming at least one valid entry is returned by a pass
-  while progress continues. Network/quota failures, real multimodal image comprehension, OCR of
-  the generated crop headers, model semantic accuracy, API JSON reliability beyond the modeled
-  entry shapes and response timing remain external; the loop makes at most four passes.
+- Gemini completion proves request-part order, opaque-key ownership, no-overwrite, bounded retry,
+  deterministic preservation of a trailing ASCII integer page number when Gemini returns a
+  `src` field, and honest partial/complete reporting assuming at least one valid entry is returned
+  by a pass while progress continues. Network/quota failures, real multimodal image comprehension,
+  OCR of the generated crop headers, model semantic accuracy, API JSON reliability beyond the
+  modeled entry shapes and response timing remain external; the loop makes at most four passes.
+  A string-only Gemini entry has no source string from which to recover an omitted page number;
+  trailing non-ASCII numerals, Roman numerals and numbers inside prose are not rewritten.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 

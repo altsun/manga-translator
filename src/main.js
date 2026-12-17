@@ -14,6 +14,7 @@ import {
 } from "./util.js";
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
 import { splitImageTextDetectionRows } from "./detection-rows.js";
+import { preserveTrailingNumber } from "./translation-text.js";
 import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
 import { geminiTranslatePage, listGeminiModels } from "./gemini.js";
@@ -3834,7 +3835,7 @@ async function runOfflineTranslate(pageArg, { canPublish } = {}) {
     if (canPublish && !canPublish()) return false;
     if (canPublish) applyTranslationMemory(matches);
     targets.forEach((r, i) => {
-      const t = out[i];
+      const t = typeof out[i] === "string" ? preserveTrailingNumber(r.source, out[i]) : "";
       if (typeof t === "string" && t.trim() && !r.style.keep && !(r.text || "").trim()) {
         r.text = t;
         tmRemember(r.source, t);

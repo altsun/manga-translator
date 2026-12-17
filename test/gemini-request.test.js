@@ -17,6 +17,7 @@ test("cropped Gemini requests pair every opaque key directly with its own image 
   assert.match(prompt, /exactly 3 separate cropped images/);
   assert.match(prompt, /"K1", "K2", "K3"/);
   assert.match(prompt, /purple header/);
+  assert.match(prompt, /Preserve every standalone number, especially a trailing page number/);
   assert.doesNotMatch(prompt, /Red numbered boxes/);
   const parts = buildGeminiParts({ prompt, images });
   assert.equal(parts.length, 7);

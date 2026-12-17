@@ -10,7 +10,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **OCR** (Tesseract.js) per region, with image preprocessing (grayscale + Otsu) for cleaner comic text.
 - **AI text removal** via LaMa manga (inpainting), preserving line art / bubble borders.
 - **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; ambiguous regions use a bounded full text-box fallback instead of being skipped.
-- **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows; Gemini receives isolated, opaque-keyed crop images in bounded batches and retries missing cells separately instead of leaving the page partially translated.
+- **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows with column alignment and consistent title typography, while trailing page numbers are preserved; Gemini receives isolated, opaque-keyed crop images in bounded batches and retries missing cells separately instead of leaving the page partially translated.
 - **Translation**:
   - Offline & free (Transformers.js — opus-mt English↔Vietnamese).
   - Or **Gemini API** (reads the text and translates with context) — optional, needs an API key.

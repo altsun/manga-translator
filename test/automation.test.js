@@ -8,6 +8,7 @@ import {
   normalizeGeminiKeyedMap,
   translateGeminiTargets,
 } from "../src/gemini-batch.js";
+import { preserveTrailingNumber } from "../src/translation-text.js";
 import { keepOriginalEnabled } from "../src/page-policy.js";
 
 // Exercise the real click/queue handlers, OCR and both translators offline.
@@ -35,7 +36,7 @@ function fixture(pages, overrides = {}) {
   const projectOpen = { active: false };
   const env = {
     ...automation, state, els, projectOpen, geminiTargets, geminiVisualKeys,
-    normalizeGeminiKeyedMap, translateGeminiTargets,
+    normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber,
     buildGeminiCropImages: async (_page, targets) => targets.map(() => "data:image/png;base64,AA"),
     splitImageTextDetectionRows: (_img, dets) => dets, keepOriginalEnabled, activePage: () => pages[0],
     busy: false, bgMode: false, console: { error: noop }, debounce: () => noop,
@@ -81,6 +82,24 @@ test("offline retries only missing work, never erases on blank or rejected outpu
   assert.equal(page.regions[3].source, "");
   assert.equal((await app.autoProcessPage(page)).status, "preserved");
   assert.equal(calls.length, 5);
+});
+
+test("offline translation keeps a trailing table page number omitted by the model", async () => {
+  const page = {
+    regions: [region("Chapter 7 [Miyakanojou-san Has a Poor Sense of Personal Space] 69")],
+  };
+  const app = fixture([page], {
+    translateBatch: async () => ["Chương 7 [Miyakanojou-san không biết giữ khoảng cách]"],
+    runInpaint: async (target) => {
+      target.cleanBlob = {};
+      return { skipped: 0, processed: 1 };
+    },
+  });
+  assert.deepEqual(await app.autoProcessPage(page), { status: "done" });
+  assert.equal(
+    page.regions[0].text,
+    "Chương 7 [Miyakanojou-san không biết giữ khoảng cách] 69",
+  );
 });
 
 test("failed detection, no regions, and per-region OCR errors are distinct from cleanup", async () => {

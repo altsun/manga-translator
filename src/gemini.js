@@ -31,12 +31,14 @@ export function buildGeminiPrompt({
       `You will receive exactly ${count} separate cropped images, one for each text region. Immediately before every image, a text part gives its REGION KEY and the image itself has a purple header with that same key.`,
       `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself. Never merge crops, infer from another crop, or translate outside the crop.`,
       `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
+      "Preserve every standalone number, especially a trailing page number, exactly; never translate, omit, or invent numbers.",
     ]
     : [
       "You are a professional manga/comic translator.",
       `The image is a comic page. Red numbered boxes mark exactly ${count} text regions (numbers 1..${count}).`,
       `For EACH number, read the ORIGINAL text inside that box, then translate it into natural, colloquial ${targetLang}.`,
       `Return exactly ${count} entries with string keys "1" through "${count}". Each box has its own entry: never merge nearby boxes, skip an entry, or leave a translation blank.`,
+      "Preserve every standalone number, especially a trailing page number, exactly; never translate, omit, or invent numbers.",
     ];
   return [
     ...instructions,

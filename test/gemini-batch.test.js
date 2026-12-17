@@ -62,6 +62,23 @@ test("opaque crop keys never fall back to ordinal or visible-number keys", () =>
   assert.deepEqual(normalizeGeminiKeyedMap({ K1: "x" }, []), {});
 });
 
+test("Gemini entries keep a trailing table page number omitted by the translation", () => {
+  assert.deepEqual(parseGeminiEntry({
+    src: "Chapter 7 [Miyakanojou-san Has a Poor Sense of Personal Space] 69",
+    vi: "Chương 7 [Miyakanojou-san không biết giữ khoảng cách]",
+  }), {
+    source: "Chapter 7 [Miyakanojou-san Has a Poor Sense of Personal Space] 69",
+    text: "Chương 7 [Miyakanojou-san không biết giữ khoảng cách] 69",
+  });
+  assert.deepEqual(parseGeminiEntry({
+    src: "Chapter 8 [Miyakanojou-san Wants to Fondle] 77",
+    vi: "Chương 8 [Miyakanojou-san muốn sờ soạng] 77",
+  }), {
+    source: "Chapter 8 [Miyakanojou-san Wants to Fondle] 77",
+    text: "Chương 8 [Miyakanojou-san muốn sờ soạng] 77",
+  });
+});
+
 test("missing Gemini entries are retried alone until the page is complete", async () => {
   const regions = [target("a"), target("b"), target("c")];
   const calls = [];

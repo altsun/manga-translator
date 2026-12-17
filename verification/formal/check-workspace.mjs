@@ -47,9 +47,15 @@ import {
   geminiVisualKeys,
   mergeGeminiResults,
   normalizeGeminiKeyedMap,
+  parseGeminiEntry,
   translateGeminiTargets,
 } from "../../src/gemini-batch.js";
 import { buildGeminiParts, buildGeminiPrompt } from "../../src/gemini.js";
+import {
+  numberTokens,
+  preserveTrailingNumber,
+  trailingNumber,
+} from "../../src/translation-text.js";
 
 const key = (value) => JSON.stringify(value);
 const clone = (value) => structuredClone(value);
@@ -1339,6 +1345,71 @@ async function verifyGeminiCompletionPolicy() {
     mergeGeminiResults([{ id: "x", text: "", style: {} }], { 1: { vi: " " } }).missing.length, 0,
   ), "a blank Gemini entry cannot be treated as completed");
 
+  // Exhaust representative source rows and translation outcomes against an
+  // independent standalone-token oracle. A trailing page number is restored
+  // exactly once when omitted, and non-tabular text is only trimmed.
+  let numericStates = 0;
+  const noNumberSources = ["Dialogue", "[Title]", "abc7x", "7x", "x7y", "   "];
+  const noNumberTranslations = ["Bản dịch", "  Bản dịch  ", "Bản dịch 69", "", "   "];
+  for (const source of noNumberSources) {
+    assert.equal(trailingNumber(source), null);
+    for (const translation of noNumberTranslations) {
+      assert.equal(preserveTrailingNumber(source, translation), translation.trim(),
+        "text without a trailing standalone number is not augmented");
+      assert.equal(preserveTrailingNumber(source, translation),
+        preserveTrailingNumber(source, preserveTrailingNumber(source, translation)));
+      numericStates++;
+    }
+  }
+  const pagePrefixes = ["", "Chapter 7 ", "[Title] ", "abc "];
+  const pages = ["0", "1", "7", "69", "101"];
+  for (const prefix of pagePrefixes) for (const page of pages)
+    for (const whitespace of ["", " ", "  \t"]) {
+      const source = `${prefix}${page}${whitespace}`;
+      assert.equal(trailingNumber(source), page);
+      const translations = [
+        "Bản dịch",
+        "  Bản dịch  ",
+        `Bản dịch ${page}`,
+        `Bản dịch (${page})`,
+        `Bản dịch ${`1${page}`}`,
+        "",
+        "   ",
+      ];
+      for (const translation of translations) {
+        const trimmed = translation.trim();
+        const tokenPattern = new RegExp(`(^|\\D)${page}(?=\\D|$)`);
+        const expected = !trimmed ? "" : tokenPattern.test(trimmed)
+          ? trimmed : `${trimmed} ${page}`;
+        const actual = preserveTrailingNumber(source, translation);
+        assert.equal(actual, expected,
+          "only an omitted trailing standalone number is appended");
+        if (trimmed) assert.match(actual, tokenPattern,
+          "the preserved translation always contains the exact source page token");
+        assert.equal(preserveTrailingNumber(source, actual), actual,
+          "page-number preservation is idempotent");
+        assert.deepEqual(numberTokens(translation), translation.match(/\d+/g) || []);
+        numericStates++;
+      }
+    }
+  const chapterSevenSource = "Chapter 7 [Miyakanojou-san Has a Poor Sense of Personal Space] 69";
+  const chapterSevenTranslation = "Chương 7 [Miyakanojou-san không biết giữ khoảng cách]";
+  assert.deepEqual(parseGeminiEntry({
+    src: chapterSevenSource,
+    vi: chapterSevenTranslation,
+  }), {
+    source: chapterSevenSource,
+    text: `${chapterSevenTranslation} 69`,
+  }, "the production Gemini parser restores the omitted page number");
+  assert.equal(parseGeminiEntry({
+    src: chapterSevenSource,
+    vi: `${chapterSevenTranslation} 69`,
+  }).text, `${chapterSevenTranslation} 69`, "an existing page number is not duplicated");
+  assert.throws(() => assert.equal(
+    parseGeminiEntry({ src: chapterSevenSource, vi: chapterSevenTranslation }).text,
+    chapterSevenTranslation,
+  ), "a response that drops the Chapter 7 page number cannot pass unchanged");
+
   // Execute the actual orchestrator over exhaustive bounded response schedules.
   const validOutcome = (code) => code === 1 || code === 2;
   const runFull = async (n, batchSize, maxPasses, digits) => {
@@ -1435,8 +1506,13 @@ async function verifyGeminiCompletionPolicy() {
   assert.match(geminiSource, /export function buildGeminiPrompt/);
   assert.match(geminiSource, /export function buildGeminiParts/);
   assert.match(geminiSource, /Return exactly \$\{count\} entries/);
+  assert.match(geminiSource, /Preserve every standalone number, especially a trailing page number/);
+  assert.match(main,
+    /import \{ preserveTrailingNumber \} from "\.\/translation-text\.js";/);
+  assert.match(main,
+    /const t = typeof out\[i\] === "string" \? preserveTrailingNumber\(r\.source, out\[i\]\) : "";/);
   const auditedStates = batchingStates + keyedStates + requestStates + eligibilityStates +
-    mergeStates + scheduleStates;
+    mergeStates + numericStates + scheduleStates;
   return {
     states: auditedStates,
     transitions: auditedStates,
@@ -1445,6 +1521,7 @@ async function verifyGeminiCompletionPolicy() {
     requestStates,
     eligibilityStates,
     mergeStates,
+    numericStates,
     scheduleStates,
   };
 }

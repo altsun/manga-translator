@@ -1,3 +1,5 @@
+import { preserveTrailingNumber } from "./translation-text.js";
+
 export const GEMINI_BATCH_SIZE = 12;
 export const GEMINI_MAX_PASSES = 4;
 
@@ -14,7 +16,7 @@ export function parseGeminiEntry(entry) {
   const text = typeof entry.vi === "string" ? entry.vi.trim() : "";
   if (!text) return null;
   const source = typeof entry.src === "string" ? entry.src.trim() : "";
-  return { source, text };
+  return { source, text: preserveTrailingNumber(source, text) };
 }
 
 export function geminiTargets(regions) {
