@@ -99,7 +99,7 @@ dark themes (152 visible control states): all measured outer heights were
   is a supplemental engine regression and is not a substitute for the
   finite-state model.
 
-## Responsive dock and editor rows (0.13.14)
+## Responsive dock and editor rows
 
 Run `npm run verify:controls` (Node 20+). The second checker, `layout.mjs`,
 models the active axis of a scrollable dock. Inputs include the production
@@ -116,6 +116,17 @@ and the toggle 22 px; each button must admit a fully visible position.
 Local result: PASS, including the 320 px positive witness. Three independent
 mutations are rejected for the intended reasons: removing the inset, shrinking
 a button to 14 px and leaving too little room for one tool.
+
+The reachability model assumes the dock can scroll in its active direction.
+The checker requires explicit `overflow-x: auto` in the horizontal mobile
+and desktop dock rules (desktop top and bottom share one rule). Two additional
+negative controls set each rule to `overflow-x: hidden` in isolation and must
+fail with that mode's scroll error. This ties the horizontal reachability
+assumption to both rules; it is not a full CSS cascade or browser scroll test.
+Result: PASS for both unmodified rules and all five dock mutation controls.
+An independent fixture mutation of each original stylesheet declaration also
+confirmed that the previous verifier accepted both defects and the updated
+verifier rejected each one with the expected mode-specific error.
 
 This is an interval abstraction, not a browser engine. Spacing and end slack
 are modeled, not measured: 18 px outer allowance, 5/6 px gaps and a grouped

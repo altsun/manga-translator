@@ -34,6 +34,47 @@ assert.match(rule(".brush-bar"), /overflow-x: auto/);
 assert.doesNotMatch(rule(".brush-bar"), /position:\s*(absolute|fixed)/);
 assert.match(rule(".stage-wrap"), /container-type: inline-size/);
 
+// Connect the horizontal reachability assumption to both actual media rules.
+// This deliberately reads flat declarations, not the full browser cascade.
+function horizontalDockRules(stylesheet) {
+  const clean = stylesheet.replace(/\/\*[\s\S]*?\*\//g, "");
+  return [
+    ["mobile", "@media (max-width: 860px)", ".cb-panel"],
+    ["desktop", "@media (min-width: 861px)", ".center-bar.pos-top .cb-panel, .center-bar.pos-bottom .cb-panel"],
+  ].map(([name, media, selector]) => {
+    const matches = [];
+    for (const [, header, contents] of clean.matchAll(/(@media[^{]+?)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)) {
+      if (header.trim() !== media) continue;
+      for (const [block, selectors, declarations] of contents.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (selectors.trim() === selector && /(?:^|;)\s*flex-direction:\s*row\s*;/.test(declarations)) {
+          matches.push({ name, block, declarations });
+        }
+      }
+    }
+    assert.equal(matches.length, 1, name + ": expected one horizontal dock rule");
+    return matches[0];
+  });
+}
+
+function verifyHorizontalDockScrolling(stylesheet) {
+  for (const { name, declarations } of horizontalDockRules(stylesheet)) {
+    const overflow = [...declarations.matchAll(/(?:^|;)\s*(overflow(?:-x)?)\s*:\s*([^;]+)/g)]
+      .map(([, property, value]) => [property, value.trim()]);
+    assert.ok(overflow.length === 1 && overflow[0][0] === "overflow-x" && overflow[0][1] === "auto",
+      name + ": dock must allow horizontal scrolling");
+  }
+}
+
+verifyHorizontalDockScrolling(css);
+const uncommentedCss = css.replace(/\/\*[\s\S]*?\*\//g, "");
+for (const { name, block } of horizontalDockRules(uncommentedCss)) {
+  const mutatedBlock = block.replace(/overflow-x:\s*auto/, "overflow-x: hidden");
+  const mutated = uncommentedCss.replace(block, mutatedBlock);
+  assert.notEqual(mutated, uncommentedCss, name + ": negative control must change the CSS");
+  assert.throws(() => verifyHorizontalDockScrolling(mutated),
+    { message: name + ": dock must allow horizontal scrolling" });
+}
+
 const horizontal = css.match(/\.cb-panel button \{ width: (\d+)px; height: (\d+)px; \}/g);
 assert.equal(horizontal.length, 2);
 assert.equal(horizontal[0], horizontal[1]);
@@ -81,5 +122,5 @@ witness({ button: 30, margin: 16 });
 assert.throws(() => witness({ margin: 0 }), /dock escapes pane inset/);
 assert.throws(() => witness({ button: 14 }), /tool shrank/);
 assert.throws(() => witness({ margin: 270 }), /unreachable tool/);
-console.log({ model: "bounded editor dock", states, positive: 1, rejectedMutants: 3, verdict: "PASS" });
+console.log({ model: "bounded editor dock", states, positive: 1, horizontalCssModes: 2, rejectedMutants: 5, verdict: "PASS" });
 
