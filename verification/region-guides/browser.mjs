@@ -80,6 +80,37 @@ try {
     check(get("#overlay polygon").getAttribute("points") === get("#resultRegions polygon").getAttribute("points"), "quad points");
     check(frame.contentWindow.getComputedStyle(b).pointerEvents === "auto", "translation guides accept pointers");
   };
+  // Exercise real commands and DOM geometry, independent of the finite CSS model.
+  {
+    const rect = q => get(q).getBoundingClientRect();
+    const fits = (child, parent) => child.left >= parent.left - 1 && child.right <= parent.right + 1 &&
+      child.top >= parent.top - 1 && child.bottom <= parent.bottom + 1;
+    const checkRows = () => {
+      for (const selector of [".chapterbar", ".zoombar"]) {
+        const bar = get(selector);
+        check(bar.scrollWidth <= bar.clientWidth + 1, selector + " has no clipped horizontal controls");
+        for (const el of bar.querySelectorAll("button, select, label")) {
+          check(fits(el.getBoundingClientRect(), rect(selector)), selector + " control stays inside row");
+        }
+      }
+      const zoom = rect(".zoombar .zone.center");
+      const bar = rect(".zoombar");
+      check(Math.abs(zoom.left + zoom.right - bar.left - bar.right) < 2, "zoom group is centered");
+      check(fits(rect(".cb-panel"), rect("#panes")), "dock fits within panes");
+      check(rect("#btnDetect").width >= 30 && rect("#btnDetect").height >= 30, "tools do not shrink");
+    };
+    checkRows();
+    const originalHeight = rect("#panes").height;
+    get("#btnBrush").click();
+    const brush = rect("#brushBar");
+    check(brush.height > 0 && brush.top >= rect("#panes").bottom - 1 &&
+      brush.bottom <= rect(".zoombar").top + 1, "brush owns a separate row");
+    checkRows();
+    check(rect("#stage").height <= rect("#stageScroll").height + 1, "fit remains in the pane");
+    check(rect("#stage").height === rect("#resultStage").height, "compare stages remain synchronized");
+    get("#brushDone").click();
+    check(Math.abs(rect("#panes").height - originalHeight) <= 1, "leaving brush restores workspace");
+  }
   compareGeometry();
   check(!get("#showRegionLabels").checked && !get("#overlay .tag"), "default label hidden");
   check(!get("#resultRegions .tag, #resultRegions .handle"), "read-only result guides");

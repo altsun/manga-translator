@@ -98,3 +98,46 @@ dark themes (152 visible control states): all measured outer heights were
 - The pure Node checker is the formal artifact used by CI. The Chromium script
   is a supplemental engine regression and is not a substitute for the
   finite-state model.
+
+## Responsive dock and editor rows
+
+Run `npm run verify:controls` (Node 20+). The second checker, `layout.mjs`,
+models the active axis of a scrollable dock. Inputs include the production
+tool count, collapse button, separators, CSS button extents, available-space
+caps, nonshrinking children and scroll constraints. The oracle is geometric:
+to expose [a,b] in a visible span V there must be a legal scroll offset
+in [b−V,a]. It does not run the app's scrolling logic.
+
+The finite state product is all integral horizontal spans 320–1920 and
+vertical spans 104–1080 CSS px, start/center/end anchors, collapsed/expanded
+states and a 0/10/16 px clearance budget: **46,404 states**. Each dock must
+stay at least 8 px inside its pane; ordinary tools must retain at least 30 px
+and the toggle 22 px; each button must admit a fully visible position.
+Local result: PASS, including the 320 px positive witness. Three independent
+mutations are rejected for the intended reasons: removing the inset, shrinking
+a button to 14 px and leaving too little room for one tool.
+
+The reachability model assumes the dock can scroll in its active direction.
+The checker requires explicit `overflow-x: auto` in the horizontal mobile
+and desktop dock rules (desktop top and bottom share one rule). Two additional
+negative controls set each rule to `overflow-x: hidden` in isolation and must
+fail with that mode's scroll error. This ties the horizontal reachability
+assumption to both rules; it is not a full CSS cascade or browser scroll test.
+Result: PASS for both unmodified rules and all five dock mutation controls.
+An independent fixture mutation of each original stylesheet declaration also
+confirmed that the previous verifier accepted both defects and the updated
+verifier rejected each one with the expected mode-specific error.
+
+This is an interval abstraction, not a browser engine. Spacing and end slack
+are modeled, not measured: 18 px outer allowance, 5/6 px gaps and a grouped
+reserve for dividers, checkbox and tool-group decoration. It does not prove
+text or checkbox fit, cross-axis behavior, browser cascade, clipping from
+unrelated overlays, touch behavior or visual appearance. The original
+height model does not interpret container queries; they do not override
+the modeled toolbar or chapter control heights.
+
+Separate runtime oracle: `node verification/region-guides/browser.mjs`
+with Chromium on PATH or `CHROME_BIN` set. Its existing isolated app fixture
+checks 1150 and 390 px layouts, actual DOM bounds, centered zoom, brush entry,
+paired canvases and exit. No downloaded model, account or real project is
+required. A browser startup failure is **NOT RUN**, not a passing control.

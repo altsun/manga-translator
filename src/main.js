@@ -2275,7 +2275,13 @@ function setBrushMode(on) {
   els.overlay.classList.toggle("brushing", on);
   els.brushBar.classList.toggle("hidden", !on);
   $("btnBrush").classList.toggle("primary", on);
-  renderBrush();
+  // The brush row now takes real space; refit both panes and hit regions together.
+  if (state.display.fit && activePage()) {
+    applyScale();
+    renderOverlay();
+  } else {
+    renderBrush();
+  }
 }
 function startStroke(e) {
   const page = activePage();
