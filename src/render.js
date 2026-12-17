@@ -13,6 +13,8 @@ import {
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 import { planTableTitleLayouts } from "./table-title-layout.js";
+import { cleanupCrop } from "./cleanup-policy.js";
+import { paperNumberRegion, repairPaperGhostPixels } from "./paper-ghost.js";
 
 let measureCtx = null;
 function getMeasureCtx() {
@@ -168,6 +170,44 @@ function restoreKept(ctx, r, originalImage) {
   ctx.restore();
 }
 
+// Older saved clean layers can retain a residue of source page numbers. Repair
+// only source-glyph pixels inside verified flat-paper crops, immediately
+// before translated typesetting, so existing projects preview and export
+// cleanly without rewriting their stored rasters or touching artwork.
+function repairPaperNumberGhosts(ctx, originalImage, regions) {
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  let sample = null;
+  let sampleCtx = null;
+  for (const region of regions) {
+    if (!paperNumberRegion(region)) continue;
+    const crop = cleanupCrop(region, width, height);
+    if (!crop || crop.w * crop.h > 262144) continue;
+    try {
+      if (!sample) {
+        sample = document.createElement("canvas");
+        sampleCtx = sample.getContext("2d", { willReadFrequently: true });
+      }
+      if (!sampleCtx) return;
+      if (sample.width !== crop.w) sample.width = crop.w;
+      if (sample.height !== crop.h) sample.height = crop.h;
+      sampleCtx.clearRect(0, 0, crop.w, crop.h);
+      sampleCtx.drawImage(
+        originalImage, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h,
+      );
+      const original = sampleCtx.getImageData(0, 0, crop.w, crop.h).data;
+      const clean = ctx.getImageData(crop.x, crop.y, crop.w, crop.h).data;
+      const repaired = repairPaperGhostPixels(original, clean, crop.w, crop.h, crop.focus);
+      if (!repaired) continue;
+      const output = ctx.createImageData(crop.w, crop.h);
+      output.data.set(repaired);
+      ctx.putImageData(output, crop.x, crop.y);
+    } catch {
+      // An unreadable or restricted crop keeps the saved clean raster intact.
+    }
+  }
+}
+
 // Canvas dimensions and getContext() can both succeed even when the backing
 // raster cannot be drawn (browser size limits or memory pressure).
 export function pageCanvasContext(canvas, width, height) {
@@ -209,6 +249,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
       if (!r.style?.keep) continue;
       restoreKept(ctx, r, originalImage);
     }
+    repairPaperNumberGhosts(ctx, originalImage, regions);
   }
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);

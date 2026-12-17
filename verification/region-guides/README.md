@@ -150,3 +150,7 @@ Its merged title/page row also models the Chapter 7 failure mode: the legacy
 OCR box extends past the page rail and its source string has a damaged closing
 delimiter plus a trailing full stop. The row must still split into one shared
 title size and a rail-aligned page number without changing the saved region.
+The same Canvas fixture also models an older saved clean layer that still has
+the gray source `101` under freshly typeset text. Preview must remove the
+residue on verified flat paper while leaving both stored rasters unchanged;
+textured paper must retain the saved raster.

@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { verifyTableTypography } from "./check-table-typography.mjs";
+import { verifyPaperGhostPolicy } from "./check-paper-ghost.mjs";
 import "./check-page-reset.mjs";
 import "./check-table-rows.mjs";
 import { readFileSync } from "node:fs";
@@ -1538,6 +1539,7 @@ const results = {
   pageKeepPolicy: verifyPageKeepPolicy(),
   detectionRowsPolicy: await verifyDetectionRowsPolicy(),
   tableTypography: await verifyTableTypography(),
+  paperGhostPolicy: verifyPaperGhostPolicy(),
   geminiCompletionPolicy: await verifyGeminiCompletionPolicy(),
 };
 console.log(JSON.stringify({

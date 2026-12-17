@@ -3,7 +3,8 @@
 This directory contains executable finite-state models for the stateful behavior changed by the
 multi-chapter project, `manga-reader` transfer work, automatic uppercase policy, detected-text
 cleanup fallback, multi-row detection splitting, Gemini completion retries and the per-page
-keep-original policy. The models are deliberately smaller than
+keep-original policy, together with automatic flat-paper repair of stale page-number residue
+in saved clean layers. The models are deliberately smaller than
 production state spaces, but preserve every safety-relevant transition. They are checked by an
 exhaustive transition explorer written in plain Node.js (no external solver).
 
@@ -32,6 +33,7 @@ throws with the shortest action trace that reaches it.
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. When at least three complete rows establish a recurring three-or-more-column matrix, a row whose single box spans adjacent inferred column gutters is split only at real whitespace of at least `max(11px, 0.5 × ink-band height)` nearest each inferred boundary. Missing cells are never invented, ink is never cut, and every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
 | `tableTypography` | `src/table-title-layout.js` and shared render/preview paths | For bounded, horizontal contents with repeated Chapter / Title / Page columns, recover eligible partial rows, infer only a supported source edge, and select the largest safe one-line font shared by all feasible automatic cells of each column. Independent oracle enumerates ink and clipping-frame positions inside fixture-defined row slots instead of reusing the fitter. Explicit overrides, unsupported pages, and project geometry remain unchanged. Non-vacuity: increasing-number fixture with variable-width columns and missing/bad OCR labels plus eligible and unfit text. Also checks an archived title+page region with independent glyph slots for both projected fragments: the terminal page token must be separated from words in both strings, match in source and translation, and lie between neighboring page numbers; source OCR may carry a damaged closing delimiter before whitespace or trailing punctuation, and the padded box may extend up to 1.25 median row heights past the rail. Explicit left alignment joins only a geometrically left column; right and mismatched alignment keep the legacy path. The original strings and single region persist unchanged, and the whole row falls back for uncertain numbers, manual placement, a moved obstruction, or an unfit fragment. Rejects forced center, independent sizing, ignored obstacles and overrides, disabled planner, omitted partial-row recovery, unconstrained numeric inference, attached word digits, an intact-delimiter requirement, rejection of an OCR trailing mark, a tighter rail bound, mismatched explicit alignment and dropped-suffix mutations. Limits: synthetic scalable font and finite geometry only, not arbitrary OCR, app state, or font engines; native Chromium is checked separately. |
+| `paperGhostPolicy` | `src/paper-ghost.js`, `src/flat-brush-policy.js`, and the saved-clean-layer path in `src/render.js` | Only eligible detected rectangular page-number labels, or legacy title+page cells ending in the same number in source and translation, may enter automatic residue repair. The source glyph footprint and its four-neighbor halo bound every candidate write. On the saved clean layer, every selected pixel must be opaque and neutral, and its external 8-neighborhood must be opaque uniform near-white paper; then only selected dark pixels become the observed paper tone. Textured, colored, translucent, empty-source or unreadable crops fail closed without mutating either raster. Repair executes after Keep restoration and before translated typesetting, and never mutates stored source/clean rasters. |
 | `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
 The chapter model uses three slots and bounded manual additions, the revision model uses two
@@ -65,7 +67,12 @@ schedules for the actual orchestrator: three targets in size-two batches over tw
 two targets in size-one batches over three passes. Response outcomes include string/object
 success, blank and omission; negative controls reject blank-as-success, ordinal fallback,
 adjacent crop swapping, shifted-key application, overwriting applied work and dropping the
-Chapter 7 page number.
+Chapter 7 page number. The paper-ghost model exhausts all 511 nonempty subsets of a 3×3
+source-glyph domain on a 9×7 crop across ghost-present, already-clean, colored, translucent and
+textured-paper variants: 2,555 states. The independent oracle derives the four-neighbor source
+halo and external 8-neighbor paper ring from the labelled glyph set, then specifies the exact
+repaired raster or fail-closed null result. An unrelated dark mark outside the glyph footprint
+must remain byte-identical.
 
 ## Tool and result
 
@@ -73,11 +80,12 @@ Chapter 7 page number.
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of production preview sizing,
   row-projection/splitting and Gemini batching/orchestration.
-- Checked properties: the twelve rows in the table above; the current run reports PASS for
+- Checked properties: the thirteen rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `cleanupPolicy` (4,204 states), `focusInkPolicy`
   (12,600 states), `pageKeepPolicy` (64 states, 576 transitions), `detectionRowsPolicy`
   (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
-  `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls) and
+  `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
+  `paperGhostPolicy` (2,555 states and 3 rejected mutant controls) and
   `geminiCompletionPolicy` (9,155 states).
 - Run command: `npm run verify:formal`.
 
@@ -134,6 +142,12 @@ Chapter 7 page number.
   modeled entry shapes and response timing remain external; the loop makes at most four passes.
   A string-only Gemini entry has no source string from which to recover an omitted page number;
   trailing non-ASCII numerals, Roman numerals and numbers inside prose are not rewritten.
+- Paper-ghost repair is a bounded decoded-pixel result on a verified near-white uniform clean
+  crop. It recovers the original glyph footprint through the existing conservative ink mask and
+  changes only dark neutral pixels inside that footprint. It does not prove that a textured or
+  artistic background is safe to flatten, recognize a page number semantically, or repair ink
+  outside the source footprint; those cases fail closed. Native Chromium checks the Canvas
+  preview and confirms both stored rasters remain unchanged.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
 

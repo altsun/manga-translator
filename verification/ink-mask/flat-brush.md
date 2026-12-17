@@ -17,7 +17,8 @@ erase overlays of unrelated regions. A selected crop near a **Giữ nguyên**
 region is also rejected. A read or write on a stale page, original, brush,
 clean raster or open project is not published.
 
-The finite pixel model treats a source pixel as selected only when the
+The pure pixel policy lives in `src/flat-brush-policy.js` and is re-exported by
+`src/flat-brush.js` for the editor action. It treats a source pixel as selected only when the
 brush's red channel exceeds 127 (same threshold as the AI brush). A local
 nonempty crop is admitted only if every selected pixel is opaque and
 neutral (channel spread ≤8); each pixel in the adjacent external

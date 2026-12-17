@@ -54,7 +54,7 @@ test("flat brush: model crop uses stroke extents, padding and a bounded ROI", ()
   assert.equal(flatBrushBounds([{ size: 6, pts: [[20, 20], [800, 800]] }], 1000, 1000), null);
 });
 
-const pureSource = readFileSync(new URL("../src/flat-brush.js", import.meta.url), "utf8");
+const pureSource = readFileSync(new URL("../src/flat-brush-policy.js", import.meta.url), "utf8");
 test("flat brush: negative controls detect unmasked writes and unvalidated ring", () => {
   const code = pureSource.replace(/^import[^\n]+\n/gm, "").replaceAll("export function", "function");
   const wide = runInNewContext(code.replace("!selected(i) || Math.max", "Math.max") + "\nflatBrushPixels");

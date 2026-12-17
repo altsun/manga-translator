@@ -823,6 +823,54 @@ try {
       }
     }
   }
+  // A previously saved clean layer can still carry the old 101 underneath a
+  // freshly typeset page number. Preview/export must remove that residue only
+  // on verified flat paper; textured paper keeps the saved raster unchanged.
+  {
+    const makeSource = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 120; canvas.height = 64;
+      const paint = canvas.getContext("2d");
+      paint.fillStyle = "#fff"; paint.fillRect(0, 0, 120, 64);
+      paint.fillStyle = "#111";
+      for (const [x, w] of [[18, 5], [56, 7], [92, 5]]) paint.fillRect(x, 20, w, 18);
+      return canvas;
+    };
+    const makeClean = textured => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 120; canvas.height = 64;
+      const paint = canvas.getContext("2d");
+      paint.fillStyle = "#fff"; paint.fillRect(0, 0, 120, 64);
+      if (textured) {
+        for (let y = 0; y < 64; y += 2) {
+          paint.fillStyle = y % 4 ? "rgb(249,249,249)" : "rgb(254,254,254)";
+          paint.fillRect(0, y, 120, 2);
+        }
+      }
+      paint.fillStyle = "#8a8a8a";
+      for (const [x, w] of [[18, 5], [56, 7], [92, 5]]) paint.fillRect(x, 20, w, 18);
+      return canvas;
+    };
+    const region = makeRegion({
+      cls: "text_free", box: { x: 12, y: 12, w: 96, h: 32 }, source: "101", text: "7",
+    });
+    const original = makeSource();
+    const clean = makeClean(false);
+    const result = renderPage(clean, [region], { preferredSize: 24, skipErase: true, originalImage: original });
+    const output = result.getContext("2d").getImageData(0, 0, 120, 64).data;
+    const originalRaster = original.getContext("2d").getImageData(0, 0, 120, 64).data;
+    const cleanRaster = clean.getContext("2d").getImageData(0, 0, 120, 64).data;
+    const channel = (data, x, y) => data[(y * 120 + x) * 4];
+    check(channel(output, 20, 25) === 255 && channel(output, 94, 25) === 255,
+      "flat-paper saved clean layer loses residual 101 before translation draws");
+    check(channel(originalRaster, 20, 25) === 17 && channel(cleanRaster, 20, 25) === 138,
+      "automatic paper repair leaves both stored rasters unchanged");
+    const textured = renderPage(makeClean(true), [region], {
+      preferredSize: 24, skipErase: true, originalImage: original,
+    });
+    check(channel(textured.getContext("2d").getImageData(0, 0, 120, 64).data, 20, 25) === 138,
+      "textured clean paper is never flattened by automatic ghost repair");
+  }
   // A deleted page number can still be baked into an old saved clean layer.
   // Repair the raster through the real editor brush, with no OCR region there.
   {
