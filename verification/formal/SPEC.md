@@ -38,6 +38,19 @@ throws with the shortest action trace that reaches it.
 | `paperGhostPolicy` | `src/paper-ghost.js`, `src/flat-brush-policy.js`, and the saved-clean-layer path in `src/render.js` | Only eligible detected rectangular page-number labels, or legacy title+page cells ending in the same number in source and translation, may enter automatic residue repair. The source glyph footprint, its four-neighbor halo and the bounded two-step neutral antialias fringe below 245 bound every candidate write. On the saved clean layer, every selected pixel must be opaque and neutral, and its external 8-neighborhood must be opaque uniform near-white paper; then only selected dark pixels become the observed paper tone. Textured, colored, translucent, empty-source or unreadable crops fail closed without mutating either raster. Repair executes after Keep restoration and before translated typesetting, and never mutates stored source/clean rasters. |
 | `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
+### Fork repository metadata
+
+`verification/formal/check-fork-metadata.mjs` specifies that the canonical app-owned repository URL is
+exactly `https://github.com/altsun/manga-translator`. The `#appVersion` anchor in `index.html` must
+be present once, use that URL, open in a new tab, and retain `noopener` and `noreferrer`. Every
+tracked product file outside `verification/` and `test/` must contain no upstream repository slug,
+and every GitHub `manga-translator` repository URL found there must equal the canonical fork URL.
+`package.json` and `src/version.js` must also expose the same SemVer value. The URL predicate is
+exhaustively checked over 120 nearby scheme, host, owner, repository-name, and suffix variants;
+the production surfaces are then audited directly. Negative cases reject HTTP, lookalike hosts,
+the upstream owner, alternate repository names, `.git` and trailing-slash forms, and the checker
+requires at least one observed canonical link so the audit cannot pass vacuously.
+
 The chapter model uses three slots and bounded manual additions, the revision model uses two
 projects/two tabs with revision bounded at two, and the import model uses one chapter of three
 pages. The preview model exhaustively enumerates 8 × 8 native dimensions × 8 scales × 9 DPR values
@@ -103,6 +116,9 @@ warning-driven rewriting.
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of production preview sizing,
   row-projection/splitting and Gemini batching/orchestration.
+- Fork metadata checker: `verification/formal/check-fork-metadata.mjs` runs first in
+  `npm run verify:formal`; it reports PASS for 120 URL-policy states, the tracked product-surface
+  audit, the exact `#appVersion` link, and synchronized version sources.
 - Checked properties: the fifteen rows in the table above; the current run reports PASS for
   `uppercasePolicy` (8,888 states), `lineWrappingPolicy` (232,600 states and 3 rejected mutants),
   `cleanupPolicy` (4,204 states), `focusInkPolicy`
@@ -192,6 +208,9 @@ warning-driven rewriting.
   preview and confirms both stored rasters remain unchanged.
 - Transfer protocol cryptography and server-side authorization are modeled separately in the
   `manga-reader` repository at `verification/formal/check-transfer.mjs`.
+- The fork metadata check proves exact repository URLs in the tracked product text and parsed
+  `#appVersion` anchor. It does not query GitHub, verify server-side redirects, or prove how a
+  browser renders external links; reachability remains an external network property.
 
 
 ## Table-row ownership (L3: OCR, cleanup and exported geometry)
