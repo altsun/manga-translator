@@ -30,17 +30,21 @@ test("manual font size and explicit line breaks are preserved", () => {
   assert.deepEqual(out.lines, ["Xin", "chào"]);
 });
 
-test("an overwide proper name stays whole and auto-fit lowers the font size", () => {
+test("auto-fit keeps a proper name whole when modest shrinking is enough", () => {
   const style = { ...defaultStyle(12), textTransform: "uppercase" };
   const first = fitText(metrics(), "TÔI LÀ YATSUHASHI MIYAKO", 58, 120, style);
-  assert.ok(first.size < 12);
+  assert.equal(first.size, 10);
   assert.equal(first.overflow, undefined);
   assert.deepEqual(first.lines, ["TÔI LÀ", "YATSUHASHI", "MIYAKO"]);
+});
 
+test("auto-fit inserts a balanced hyphen before shrinking too far below the original size", () => {
+  const style = { ...defaultStyle(12), textTransform: "uppercase" };
   const second = fitText(metrics(), "VẬY THÌ, ĐẠI DIỆN LỚP 2 SẼ LÀ YATSUHASHI.", 58, 200, style);
-  assert.ok(second.size < 12);
+  assert.equal(second.size, 12);
   assert.equal(second.overflow, undefined);
-  assert.ok(second.lines.includes("YATSUHASHI."));
+  assert.deepEqual(second.lines,
+    ["VẬY THÌ,", "ĐẠI DIỆN", "LỚP 2 SẼ", "LÀ", "YATSU-", "HASHI."]);
 });
 
 test("fixed-size wrapping moves an overwide word intact to a fresh line", () => {

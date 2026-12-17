@@ -363,8 +363,51 @@ export function applyTransform(text, transform) {
 
 // ASCII and typographic hyphens between letters are soft break points.
 const COMPOUND_BREAK = /(?<=[\p{L}\p{M}][-‐])(?=\p{L})/u;
+export const AUTO_FIT_HYPHEN_RATIO = 0.8;
+const AUTO_HYPHEN_MIN_GRAPHEMES = 8;
+const AUTO_HYPHEN_MIN_SIDE = 3;
+const LETTER_START = /^\p{L}/u;
+const graphemes = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
-export function wrapText(ctx, tokens, maxWidth) {
+function graphemeUnits(text) {
+  return graphemes
+    ? Array.from(graphemes.segment(text), ({ segment }) => segment)
+    : Array.from(text);
+}
+
+// Insert one automatic hyphen at the most balanced legal letter boundary.
+// The caller only enables this when auto-fit would otherwise shrink below the
+// readable ratio, so fixed-size text and modest auto-fit reductions stay intact.
+function autoHyphenateToken(ctx, token, maxWidth) {
+  if (/[-‐]/u.test(token)) return null;
+  const units = graphemeUnits(token);
+  if (units.length < AUTO_HYPHEN_MIN_GRAPHEMES ||
+      units.length < AUTO_HYPHEN_MIN_SIDE * 2) return null;
+  let best = null;
+  for (let cut = AUTO_HYPHEN_MIN_SIDE; cut <= units.length - AUTO_HYPHEN_MIN_SIDE; cut++) {
+    if (!LETTER_START.test(units[cut - 1]) || !LETTER_START.test(units[cut])) continue;
+    const left = units.slice(0, cut).join("") + "-";
+    const right = units.slice(cut).join("");
+    const leftW = ctx.measureText(left).width;
+    const rightW = ctx.measureText(right).width;
+    if (leftW > maxWidth || rightW > maxWidth) continue;
+    const score = {
+      widthDelta: Math.abs(leftW - rightW),
+      centerDelta: Math.abs(cut - units.length / 2),
+      cut,
+      parts: [left, right],
+    };
+    if (!best ||
+        score.widthDelta < best.widthDelta ||
+        (score.widthDelta === best.widthDelta && score.centerDelta < best.centerDelta) ||
+        (score.widthDelta === best.widthDelta && score.centerDelta === best.centerDelta &&
+          score.cut < best.cut)) best = score;
+  }
+  return best?.parts ?? null;
+}
+
+export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false) {
   const lines = [];
   let line = "";
   const push = () => {
@@ -372,8 +415,17 @@ export function wrapText(ctx, tokens, maxWidth) {
     line = "";
   };
   const fits = (text) => ctx.measureText(text).width <= maxWidth;
-  const place = (part) => {
+  const place = (part, hyphenate = false) => {
     if (line && !fits(line + part)) push();
+    if (!line && hyphenate && !fits(part)) {
+      const parts = autoHyphenateToken(ctx, part, maxWidth);
+      if (parts) {
+        line = parts[0];
+        push();
+        line = parts[1];
+        return;
+      }
+    }
     line += part;
   };
   for (const tok of tokens) {
@@ -389,22 +441,22 @@ export function wrapText(ctx, tokens, maxWidth) {
       place(tok);
       continue;
     }
-    // A word is indivisible: proper names and other Latin/Vietnamese words
-    // must never be cut between letters. Existing hyphens are the only soft
-    // break points; auto-fit lowers the font size when an intact word is wider
-    // than the box.
+    // Existing hyphens are always soft break points. A word without one is
+    // only hyphenated when fitText explicitly enables the readable-size
+    // fallback; ordinary and fixed-size wraps still keep names indivisible.
     const parts = tok.split(COMPOUND_BREAK);
-    for (const part of parts) place(part);
+    if (parts.length > 1) for (const part of parts) place(part);
+    else place(tok, allowHyphenation);
   }
   push();
   return lines.length ? lines : [""];
 }
 
 // Tôn trọng ký tự xuống hàng thủ công "\n"; phần còn lại tự bẻ dòng theo bề rộng.
-function wrapPreservingBreaks(ctx, text, maxWidth) {
+function wrapPreservingBreaks(ctx, text, maxWidth, allowHyphenation = false) {
   const lines = [];
   for (const segment of String(text ?? "").split(/\r\n|\r|\n/)) {
-    lines.push(...wrapText(ctx, tokenize(segment), maxWidth));
+    lines.push(...wrapText(ctx, tokenize(segment), maxWidth, allowHyphenation));
   }
   return lines.length ? lines : [""];
 }
@@ -438,15 +490,26 @@ export function fitText(ctx, text, boxW, boxH, style) {
 
   const preferred = Number.isFinite(style.size) && style.size > 0 ? style.size : 24;
   const cap = Math.floor(clamp(Math.min(boxH, preferred), min, 160));
-  for (let size = cap; size >= min; size--) {
+  const layoutAt = (size, allowHyphenation) => {
     ctx.font = fontString(style, size);
-    const lines = wrapPreservingBreaks(ctx, raw, safeW);
+    const lines = wrapPreservingBreaks(ctx, raw, safeW, allowHyphenation);
     const lh = size * style.lineHeight;
     const total = lines.length * lh;
     const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    if (total <= boxH + 1 && widest <= safeW + 0.5) return { size, lines, lh, total };
+    return {
+      size, lines, lh, total, widest,
+      fits: total <= boxH + 1 && widest <= safeW + 0.5,
+    };
+  };
+  const finish = ({ size, lines, lh, total }) => ({ size, lines, lh, total });
+  const readable = Math.max(min, Math.ceil(cap * AUTO_FIT_HYPHEN_RATIO));
+  for (let size = cap; size >= readable; size--) {
+    const layout = layoutAt(size, false);
+    if (layout.fits) return finish(layout);
   }
-  ctx.font = fontString(style, min);
-  const lines = wrapPreservingBreaks(ctx, raw, safeW);
-  return { size: min, lines, lh: min * style.lineHeight, total: lines.length * min * style.lineHeight, overflow: true };
+  for (let size = cap; size >= min; size--) {
+    const layout = layoutAt(size, true);
+    if (layout.fits) return finish(layout);
+  }
+  return { ...finish(layoutAt(min, true)), overflow: true };
 }

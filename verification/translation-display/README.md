@@ -41,24 +41,30 @@ third-party packages and does not replace the bounded verifier above.
   application use the same promotion path; an explicit preset size can still
   intentionally change the cap.
 
-### Whole-word names and hyphenated speech-balloon text
+### Whole-word names and readable auto-fit hyphenation
 
 Run `node verification/translation-display/check.mjs` and
 `node --test test/translation-display.test.js`. The bounded checker enumerates
 3,744 combinations of 2 × 2 letters, 2 existing hyphens, 6 × 6 segment lengths,
-and 13 available widths. A non-hyphenated word/name must remain whole at every
-width; an overwide compound may break only after its hyphen, and neither half
-is split between letters even if it overflows. An additional 576 cases check
-that a whole compound moves intact when it fits a fresh line but not the
-occupied one. The checker also covers 55 fixed-size whole-name cases and 72
-auto-fit layouts of the two phrases from the reported screenshot across
-preferred sizes, widths and heights. Negative controls for arbitrary
-character splitting and splitting a compound that fits a fresh line are both
-rejected. A recording canvas must draw the exact same lines as the layout used
-by the preview. Unit tests cover manual breaks, dialogue prefixes, combining
-accents, fixed-size overflow and auto-fit shrinking to preserve a name.
+and 13 available widths. Ordinary and fixed-size wrapping keeps every
+non-hyphenated word/name whole; an overwide compound may break only after its
+existing hyphen, and neither half is split between letters even if it
+overflows. An additional 576 cases check that a whole compound moves intact
+when it fits a fresh line but not the occupied one. The checker also covers 55
+fixed-size whole-name cases and 72 auto-fit layouts of the two phrases from
+the reported screenshot across preferred sizes, widths and heights. Auto-fit
+preserves an intact name while the selected size stays at or above 80% of the
+original cap; below that ratio it may insert one balanced line-final `-`, and
+removing inserted line-final hyphens recovers the original non-whitespace
+text. Negative controls for arbitrary character splitting and splitting a
+compound that fits a fresh line are both rejected. A recording canvas must
+draw the exact same lines as the layout used by the preview. Unit tests cover
+manual breaks, dialogue prefixes, combining accents, fixed-size overflow,
+modest auto-fit shrinking and balanced auto-fit hyphenation.
 
 Limits: widths and glyph metrics are synthetic; the result does not assert
-native browser font metrics, every Unicode line-breaking rule, unspaced
-scripts beyond the existing CJK tokenizer, or aesthetic quality after
-auto-fit. All bounded checks passed.
+native browser font metrics, linguistic/dictionary syllabification, every
+Unicode line-breaking rule, unspaced scripts beyond the existing CJK tokenizer,
+or aesthetic quality after auto-fit. The exact 80% threshold and balanced
+split policy are exhaustively checked separately by the formal line-wrapping
+model. All bounded checks passed.

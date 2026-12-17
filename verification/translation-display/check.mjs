@@ -79,7 +79,10 @@ for (const preferred of [12, 24, 36]) for (const width of [8, 24, 48, 120, 240])
     const style = defaultStyle(preferred);
     const out = fitText(ctx, text, width, height, style);
     assert.ok(out.size >= 7 && out.size <= preferred);
-    assert.equal(out.lines.join("").replace(/\s/g, ""), text.replace(/\s/g, ""));
+    const restored = out.lines.map((line) => line.endsWith("-") ? line.slice(0, -1) : line)
+      .join("").replace(/\s/g, "");
+    assert.equal(restored, text.replace(/\s/g, ""));
+    assert.ok(out.lines.every((line) => !line.includes("-") || line.endsWith("-")));
     if (!out.overflow) {
       assert.ok(out.total <= height + 1);
       assert.ok(out.lines.every(line => ctx.measureText(line).width <= Math.max(8, width - 4) + 0.5));
@@ -243,13 +246,15 @@ const intactGuard = [
 ].join(String.fromCharCode(10));
 const mutant = wrapCode.replace(intactGuard, "");
 assert.notEqual(mutant, wrapCode);
-const mutantWrap = new Function(mutant.replaceAll("export function ", "function ") + "\nreturn wrapText;")();
+const mutantWrap = new Function(mutant.replaceAll("export function ", "function ")
+  .replaceAll("export const ", "const ") + "\nreturn wrapText;")();
 const badCtx = fakeContext();
 badCtx.font = "700 12px sans-serif";
 assert.notDeepEqual(mutantWrap(badCtx, ["Bánh", " ", "cream-pie."], 66), ["Bánh", "cream-pie."]);
 
-// Fixed-size layout and the screenshot phrases must keep every non-hyphenated
-// token intact, including when auto-fit lowers the font or reports overflow.
+// Fixed-size layout always keeps every non-hyphenated token intact. Auto-fit
+// may insert a line-final hyphen only after shrinking would cross the readable
+// ratio; short tokens remain whole and the original characters are restored.
 const properNames = ["YATSUHASHI", "YATSUHASHI.", "Nguyễn", "MIYAKO!", "O'Neil"];
 let wholeNameStates = 0;
 for (const name of properNames) for (const cells of [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20]) {
@@ -265,10 +270,24 @@ for (const preferred of [12, 18, 24]) for (const width of [40, 48, 56, 64, 72, 8
   for (const height of [64, 120]) for (const phrase of screenshotPhrases) {
     const ctx = fakeContext();
     const out = fitText(ctx, phrase, width, height, defaultStyle(preferred));
-    assert.equal(out.lines.join(" ").replace(/\s+/g, " ").trim(), phrase);
+    const restored = out.lines.map((line) => line.endsWith("-") ? line.slice(0, -1) : line)
+      .join("").replace(/\s+/g, "");
+    assert.equal(restored, phrase.replace(/\s+/g, ""));
+    assert.ok(out.lines.every((line) => !line.includes("-") || line.endsWith("-")));
+    const inserted = out.lines.some((line) => line.endsWith("-"));
+    if (inserted) {
+      const safeW = Math.max(8, width - 4);
+      const longTokens = phrase.split(/\s+/).filter((token) => [...token].length >= 8);
+      assert.ok(longTokens.some((token) => ctx.measureText(token).width > safeW),
+        "a hyphen was inserted even though every long token fits whole");
+    }
     for (const token of phrase.split(/\s+/)) {
-      assert.ok(out.lines.some((line) => line.split(/\s+/).includes(token)),
-        `token was broken across lines: ${token}`);
+      if ([...token].length < 8) {
+        assert.ok(out.lines.some((line) => line.split(/\s+/).includes(token)),
+          `short token was broken across lines: ${token}`);
+      } else if (!out.lines.some((line) => line.split(/\s+/).includes(token))) {
+        assert.ok(inserted, `long token disappeared without a hyphenated boundary: ${token}`);
+      }
     }
     if (!out.overflow) {
       const safeW = Math.max(8, width - 4);

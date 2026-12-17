@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
-import { defaultStyle, fitText, wrapText } from "../../src/regions.js";
+import {
+  AUTO_FIT_HYPHEN_RATIO,
+  defaultStyle,
+  fitText,
+  wrapText,
+} from "../../src/regions.js";
 
 // Bounded exhaustive model for the typography contract shared by preview and
-// export: a non-hyphenated word is indivisible; a hyphen is the only soft break;
-// auto-fit either shrinks to fit an intact word or reports overflow at min size.
+// export: ordinary/fixed wrapping never cuts a word; auto-fit preserves intact
+// words down to the readable ratio, then may insert one balanced hyphen before
+// shrinking further, or finally report overflow at the minimum font size.
 
 const lineHeight = 1.2;
 const minSize = 7;
+const autoMinGraphemes = 8;
+const autoMinSide = 3;
 const unitCtx = {
   font: "700 12px sans-serif",
   measureText(text) {
@@ -49,17 +57,58 @@ function hyphenOracle(left, dash, right, maxWidth) {
     ? [whole] : [`${left}${dash}`, right];
 }
 
-function expectedAtomicFit(name, boxW, boxH, preferred) {
+function autoHyphenOracle(name, maxWidth, size) {
+  const units = Array.from(name);
+  if (units.length < autoMinGraphemes || units.length < autoMinSide * 2 ||
+      /[-‐]/u.test(name) || widthAt(name, size) <= maxWidth) return [name];
+  let best = null;
+  for (let cut = autoMinSide; cut <= units.length - autoMinSide; cut++) {
+    if (!/^\p{L}/u.test(units[cut - 1]) || !/^\p{L}/u.test(units[cut])) continue;
+    const lines = [units.slice(0, cut).join("") + "-", units.slice(cut).join("")];
+    const leftW = widthAt(lines[0], size);
+    const rightW = widthAt(lines[1], size);
+    if (leftW > maxWidth || rightW > maxWidth) continue;
+    const score = {
+      widthDelta: Math.abs(leftW - rightW),
+      centerDelta: Math.abs(cut - units.length / 2),
+      cut,
+      lines,
+    };
+    if (!best ||
+        score.widthDelta < best.widthDelta ||
+        (score.widthDelta === best.widthDelta && score.centerDelta < best.centerDelta) ||
+        (score.widthDelta === best.widthDelta && score.centerDelta === best.centerDelta &&
+          score.cut < best.cut)) best = score;
+  }
+  return best?.lines ?? [name];
+}
+
+function expectedHybridFit(name, boxW, boxH, preferred) {
   const safeW = Math.max(8, boxW - 4);
   const cap = Math.floor(Math.max(minSize, Math.min(boxH, preferred, 160)));
-  for (let size = cap; size >= minSize; size--) {
-    const total = size * lineHeight;
-    if (total <= boxH + 1 && widthAt(name, size) <= safeW + 0.5) {
-      return { size, lines: [name], lh: total, total, overflow: false };
-    }
+  const readable = Math.max(minSize, Math.ceil(cap * AUTO_FIT_HYPHEN_RATIO));
+  const layoutAt = (size, allowHyphenation) => {
+    const lines = allowHyphenation ? autoHyphenOracle(name, safeW, size) : [name];
+    const lh = size * lineHeight;
+    const total = lines.length * lh;
+    const widest = Math.max(...lines.map((line) => widthAt(line, size)));
+    return {
+      size, lines, lh, total, overflow: false,
+      fits: total <= boxH + 1 && widest <= safeW + 0.5,
+    };
+  };
+  const finish = ({ size, lines, lh, total, overflow }) => ({
+    size, lines, lh, total, overflow,
+  });
+  for (let size = cap; size >= readable; size--) {
+    const layout = layoutAt(size, false);
+    if (layout.fits) return finish(layout);
   }
-  const lh = minSize * lineHeight;
-  return { size: minSize, lines: [name], lh, total: lh, overflow: true };
+  for (let size = cap; size >= minSize; size--) {
+    const layout = layoutAt(size, true);
+    if (layout.fits) return finish(layout);
+  }
+  return finish({ ...layoutAt(minSize, true), overflow: true });
 }
 
 function assertAtomic(wrap, prefix, name, maxWidth) {
@@ -70,6 +119,17 @@ function assertAtomic(wrap, prefix, name, maxWidth) {
 function assertHyphenated(wrap, left, dash, right, maxWidth) {
   assert.deepEqual(wrap([`${left}${dash}${right}`], maxWidth),
     hyphenOracle(left, dash, right, maxWidth));
+}
+
+function assertHybridFit(fit, name, boxW, boxH, preferred) {
+  const actual = fit(name, boxW, boxH, preferred);
+  const oracle = expectedHybridFit(name, boxW, boxH, preferred);
+  assert.equal(actual.size, oracle.size,
+    `font size for ${name} at ${boxW}/${boxH}/${preferred}`);
+  assert.deepEqual(actual.lines, oracle.lines, "hybrid line layout");
+  assert.equal(actual.lh, oracle.lh);
+  assert.equal(actual.total, oracle.total);
+  assert.equal(Boolean(actual.overflow), oracle.overflow);
 }
 
 export function verifyLineWrappingPolicy() {
@@ -92,20 +152,22 @@ export function verifyLineWrappingPolicy() {
       hyphenStates++;
     }
 
-  const fitNames = strings(["Y", "a", "Đ"], 2, 6);
+  const autoFitNames = strings(["Y", "a"], 2, 10);
+  let directAutoStates = 0;
+  for (const name of autoFitNames) for (const maxWidth of
+    [24, 30, 36, 42, 48, 54, 60, 66, 72, 84, 96, 108, 120]) {
+    assert.deepEqual(wrapText(unitCtx, [name], maxWidth, true),
+      autoHyphenOracle(name, maxWidth, 12));
+    directAutoStates++;
+  }
+
   const safeWidths = [8, 14, 20, 26, 32, 40, 52, 64];
   let autoFitStates = 0;
-  for (const name of fitNames) for (const safeW of safeWidths) for (const boxH of [8, 200])
+  for (const name of autoFitNames) for (const safeW of safeWidths) for (const boxH of [8, 200])
     for (const preferred of [10, 16, 24]) {
-      const boxW = safeW + 4;
-      const ctx = metricCtx();
-      const actual = fitText(ctx, name, boxW, boxH, defaultStyle(preferred));
-      const oracle = expectedAtomicFit(name, boxW, boxH, preferred);
-      assert.equal(actual.size, oracle.size, `font size for ${name} at ${safeW}/${boxH}/${preferred}`);
-      assert.deepEqual(actual.lines, oracle.lines, "a name never splits across lines");
-      assert.equal(actual.lh, oracle.lh);
-      assert.equal(actual.total, oracle.total);
-      assert.equal(Boolean(actual.overflow), oracle.overflow);
+      assertHybridFit((text, boxW, height, preferred_) =>
+        fitText(metricCtx(), text, boxW, height, defaultStyle(preferred_)),
+      name, safeW + 4, boxH, preferred);
       autoFitStates++;
     }
 
@@ -117,10 +179,16 @@ export function verifyLineWrappingPolicy() {
   for (const phrase of screenshotPhrases) for (const preferred of [12, 18, 24])
     for (const width of [40, 48, 56, 64, 72, 88]) for (const height of [64, 120]) {
       const actual = fitText(metricCtx(), phrase, width, height, defaultStyle(preferred));
-      assert.equal(actual.lines.join(" ").replace(/\s+/gu, " ").trim(), phrase);
+      const restored = actual.lines
+        .map((line) => line.endsWith("-") ? line.slice(0, -1) : line)
+        .join("").replace(/\s+/gu, "");
+      assert.equal(restored, phrase.replace(/\s+/gu, ""));
+      assert.ok(actual.lines.every((line) => !line.includes("-") || line.endsWith("-")));
       for (const token of phrase.split(/\s+/u)) {
-        assert.ok(actual.lines.some((line) => line.split(/\s+/u).includes(token)),
-          `screenshot token split across lines: ${token}`);
+        if (Array.from(token).length < autoMinGraphemes ||
+            actual.lines.some((line) => line.split(/\s+/u).includes(token))) continue;
+        assert.ok(actual.lines.some((line) => line.endsWith("-")),
+          `missing automatic hyphen for split token: ${token}`);
       }
       screenshotStates++;
     }
@@ -156,14 +224,31 @@ export function verifyLineWrappingPolicy() {
   assert.throws(() => assertHyphenated(chunkingMutant, "abcdef", "-", "ghijkl", 36),
     assert.AssertionError, "splitting a compound side between letters must be rejected");
 
-  const states = atomicStates + hyphenStates + autoFitStates + screenshotStates;
+  function shrinkOnlyMutant(name, boxW, boxH, preferred) {
+    const safeW = Math.max(8, boxW - 4);
+    const cap = Math.floor(Math.max(minSize, Math.min(boxH, preferred, 160)));
+    for (let size = cap; size >= minSize; size--) {
+      const lh = size * lineHeight;
+      if (lh <= boxH + 1 && widthAt(name, size) <= safeW + 0.5) {
+        return { size, lines: [name], lh, total: lh };
+      }
+    }
+    return { size: minSize, lines: [name], lh: minSize * lineHeight,
+      total: minSize * lineHeight, overflow: true };
+  }
+  assert.throws(() => assertHybridFit(shrinkOnlyMutant, "YYYYYYYYYY", 40, 200, 24),
+    assert.AssertionError, "shrink-only behavior must be rejected when readability requires a hyphen");
+
+  const states = atomicStates + hyphenStates + directAutoStates +
+    autoFitStates + screenshotStates;
   return {
     states,
     transitions: states,
     atomicStates,
     hyphenStates,
+    directAutoHyphenStates: directAutoStates,
     autoFitStates,
     screenshotStates,
-    negativeControls: 2,
+    negativeControls: 3,
   };
 }
