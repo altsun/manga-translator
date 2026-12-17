@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "stylesheet": "https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;700&family=Be+Vietnam+Pro:wght@400;600;700&family=Comic+Neue:wght@400;700&family=Fuzzy+Bubbles:wght@400;700&family=Itim&family=M+PLUS+Rounded+1c:wght@400;700&family=Mali:wght@400;700&family=Noto+Sans:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&family=Nunito:wght@400;700&family=Pangolin&family=Patrick+Hand&family=Playpen+Sans:wght@400;700&family=Quicksand:wght@400;700&family=Shantell+Sans:wght@400;700&display=swap",
+    "retrieved": "2026-12-17",
+    "note": "Coverage ranges are parsed from glyph-id-nonzero cmap entries in each official TTF instance."
+  },
+  "fonts": {
+    "Pangolin": {
+      "weights": {
+        "400": {
+          "url": "https://fonts.gstatic.com/s/pangolin/v12/cY9GfjGcW0FPpi-tWPfK.ttf",
+          "sha256": "6ff60c2ddfee8b8985902b9d2698c58cca398f356a939431a3282f24c2432b5e",
+          "bytes": 588736,
+          "cmapEntries": 856,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        }
+      }
+    },
+    "Itim": {
+      "weights": {
+        "400": {
+          "url": "https://fonts.gstatic.com/s/itim/v16/0nknC9ziJOYewAQ.ttf",
+          "sha256": "7d10dad1fb4a5172448458e2b4ec8f73bde34ed02eaef3d67bfc07b0a7482971",
+          "bytes": 353128,
+          "cmapEntries": 773,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        }
+      }
+    },
+    "Playpen Sans": {
+      "weights": {
+        "400": {
+          "url": "https://fonts.gstatic.com/s/playpensans/v22/dg43_pj1p6gXP0gzAZgm4c8XQArSU7ACQSn4IvRhunQ.ttf",
+          "sha256": "bbdd663553c2affbd57cfcff6ec47d71823910226693374c5d113cb1ddf5304b",
+          "bytes": 704564,
+          "cmapEntries": 1051,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        },
+        "700": {
+          "url": "https://fonts.gstatic.com/s/playpensans/v22/dg43_pj1p6gXP0gzAZgm4c8XQArSU7ACQSn4IhNmunQ.ttf",
+          "sha256": "9efe8c868657795c672612629f3a625ff66e2636837beff3c8a81758c78e442a",
+          "bytes": 706336,
+          "cmapEntries": 1051,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        }
+      }
+    },
+    "Shantell Sans": {
+      "weights": {
+        "400": {
+          "url": "https://fonts.gstatic.com/s/shantellsans/v13/FeUaS0pCoLIo-lcdY7kjvNoQqWVWB0qWpl29ajppTuUTu_kJKmHesPOL-maYi4xZeHCNQ09eBlmv2QcUzJ39-rAISYR8S2i2.ttf",
+          "sha256": "335ce03b4f2e90df95a7e4a383979a817fc4843a33498e8cdb77e692cc740fc4",
+          "bytes": 392708,
+          "cmapEntries": 837,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        },
+        "700": {
+          "url": "https://fonts.gstatic.com/s/shantellsans/v13/FeUaS0pCoLIo-lcdY7kjvNoQqWVWB0qWpl29ajppTuUTu_kJKmHesPOL-maYi4xZeHCNQ09eBlmv2QcUzJ39-rAISYSbTGi2.ttf",
+          "sha256": "8582d69250e8a78463d49e5388fc28f20e0496abb65bc7cae848599128c74d57",
+          "bytes": 392812,
+          "cmapEntries": 837,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        }
+      }
+    },
+    "Fuzzy Bubbles": {
+      "weights": {
+        "400": {
+          "url": "https://fonts.gstatic.com/s/fuzzybubbles/v9/6qLGKZMbrgv9pwtjPEVNV0F2NnM.ttf",
+          "sha256": "24ec593f751522d1eff54a85401dd812adae37f8cac8b3e2ac4f7d84af774885",
+          "bytes": 143984,
+          "cmapEntries": 577,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        },
+        "700": {
+          "url": "https://fonts.gstatic.com/s/fuzzybubbles/v9/6qLbKZMbrgv9pwtjPEVNV0F2Ds_WQxM.ttf",
+          "sha256": "c4d241d31fd23a3cf01cd695be385f22895e8bb75b19e72990e53831d78edb19",
+          "bytes": 138504,
+          "cmapEntries": 577,
+          "requiredCoverageHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+        }
+      }
+    }
+  }
+}

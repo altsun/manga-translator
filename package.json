@@ -1,6 +1,6 @@
 {
   "name": "manga-translator",
-  "version": "0.13.19",
+  "version": "0.13.20",
   "private": true,
   "type": "module",
   "description": "Trình dịch manga chạy hoàn toàn trong trình duyệt: phát hiện bong bóng/ô chữ, OCR, gõ lại bản dịch và xuất ảnh.",
@@ -8,7 +8,7 @@
     "serve": "node scripts/serve.mjs",
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
-    "verify:formal": "node verification/formal/check-workspace.mjs && node verification/automation/check.mjs",
+    "verify:formal": "node verification/formal/check-workspace.mjs && node verification/automation/check.mjs && node verification/fonts/check.mjs",
     "verify:controls": "node verification/control-heights/check.mjs && node verification/control-heights/layout.mjs",
     "test": "node --test",
     "smoke:browser": "node verification/region-guides/browser.mjs --smoke"
