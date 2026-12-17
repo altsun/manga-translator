@@ -60,11 +60,14 @@ text. Negative controls for arbitrary character splitting and splitting a
 compound that fits a fresh line are both rejected. A recording canvas must
 draw the exact same lines as the layout used by the preview. Unit tests cover
 manual breaks, dialogue prefixes, combining accents, fixed-size overflow,
-modest auto-fit shrinking and balanced auto-fit hyphenation.
+modest auto-fit shrinking, balanced auto-fit hyphenation and a romaji Japanese
+name where a non-mora cut would fit at a larger font but `YATSU- / HASHI` is
+chosen by shrinking to a valid mora boundary.
 
 Limits: widths and glyph metrics are synthetic; the result does not assert
 native browser font metrics, linguistic/dictionary syllabification, every
 Unicode line-breaking rule, unspaced scripts beyond the existing CJK tokenizer,
 or aesthetic quality after auto-fit. The exact 80% threshold and balanced
 split policy are exhaustively checked separately by the formal line-wrapping
-model. All bounded checks passed.
+model, including all generated Hepburn-style mora sequences in its bounded
+alphabet. All bounded checks passed.

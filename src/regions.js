@@ -367,6 +367,19 @@ export const AUTO_FIT_HYPHEN_RATIO = 0.8;
 const AUTO_HYPHEN_MIN_GRAPHEMES = 8;
 const AUTO_HYPHEN_MIN_SIDE = 3;
 const LETTER_START = /^\p{L}/u;
+const ROMAJI_MORA_PATTERNS = [...new Set([
+  "kya", "kyu", "kyo", "gya", "gyu", "gyo", "sha", "shi", "shu", "sho",
+  "cha", "chi", "chu", "cho", "tsu", "ja", "ji", "ju", "jo", "nya", "nyu",
+  "nyo", "hya", "hyu", "hyo", "bya", "byu", "byo", "pya", "pyu", "pyo",
+  "mya", "myu", "myo", "rya", "ryu", "ryo",
+  "ka", "ki", "ku", "ke", "ko", "ga", "gi", "gu", "ge", "go",
+  "sa", "su", "se", "so", "za", "zu", "ze", "zo", "ta", "te", "to",
+  "da", "de", "do", "na", "ni", "nu", "ne", "no", "ha", "hi", "fu", "he", "ho",
+  "ba", "bi", "bu", "be", "bo", "pa", "pi", "pu", "pe", "po",
+  "ma", "mi", "mu", "me", "mo", "ya", "yu", "yo", "ra", "ri", "ru", "re", "ro",
+  "wa", "wi", "we", "wo", "fa", "fi", "fe", "fo", "va", "vi", "vu", "ve", "vo",
+  "si", "ti", "tu", "zi", "di", "du", "ye", "a", "i", "u", "e", "o", "n",
+])].sort((a, b) => b.length - a.length);
 const graphemes = typeof Intl.Segmenter === "function"
   ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
@@ -374,6 +387,33 @@ function graphemeUnits(text) {
   return graphemes
     ? Array.from(graphemes.segment(text), ({ segment }) => segment)
     : Array.from(text);
+}
+
+function normalizedLetter(unit) {
+  return unit.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+// Return cumulative grapheme boundaries between romanized Japanese mora, or
+// null when the whole letter run is not a valid romaji sequence.
+function japaneseMoraCuts(units) {
+  const keys = units.map(normalizedLetter);
+  if (keys.some((key) => key.length !== 1)) return null;
+  const text = keys.join("");
+  const cuts = [];
+  let pos = 0;
+  while (pos < text.length) {
+    if (pos + 1 < text.length && text[pos] === text[pos + 1] &&
+        "kstp".includes(text[pos])) {
+      pos++;
+      cuts.push(pos);
+      continue;
+    }
+    const match = ROMAJI_MORA_PATTERNS.find((mora) => text.startsWith(mora, pos));
+    if (!match) return null;
+    pos += match.length;
+    cuts.push(pos);
+  }
+  return cuts.slice(0, -1);
 }
 
 // Insert one automatic hyphen at the most balanced legal letter boundary.
@@ -384,8 +424,27 @@ function autoHyphenateToken(ctx, token, maxWidth) {
   const units = graphemeUnits(token);
   if (units.length < AUTO_HYPHEN_MIN_GRAPHEMES ||
       units.length < AUTO_HYPHEN_MIN_SIDE * 2) return null;
+  const firstLetter = units.findIndex((unit) => LETTER_START.test(unit));
+  const lastLetter = units.findLastIndex((unit) => LETTER_START.test(unit));
+  const core = firstLetter >= 0 && lastLetter >= firstLetter
+    ? units.slice(firstLetter, lastLetter + 1) : [];
+  const mora = core.length && core.every((unit) => LETTER_START.test(unit))
+    ? japaneseMoraCuts(core) : null;
+  const candidates = [];
+  if (mora) {
+    for (const cut of mora) {
+      const absolute = firstLetter + cut;
+      if (absolute >= AUTO_HYPHEN_MIN_SIDE &&
+          units.length - absolute >= AUTO_HYPHEN_MIN_SIDE) candidates.push(absolute);
+    }
+    if (!candidates.length) return null;
+  } else {
+    for (let cut = AUTO_HYPHEN_MIN_SIDE; cut <= units.length - AUTO_HYPHEN_MIN_SIDE; cut++) {
+      candidates.push(cut);
+    }
+  }
   let best = null;
-  for (let cut = AUTO_HYPHEN_MIN_SIDE; cut <= units.length - AUTO_HYPHEN_MIN_SIDE; cut++) {
+  for (const cut of candidates) {
     if (!LETTER_START.test(units[cut - 1]) || !LETTER_START.test(units[cut])) continue;
     const left = units.slice(0, cut).join("") + "-";
     const right = units.slice(cut).join("");

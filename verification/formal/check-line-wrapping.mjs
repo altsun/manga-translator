@@ -57,12 +57,18 @@ function hyphenOracle(left, dash, right, maxWidth) {
     ? [whole] : [`${left}${dash}`, right];
 }
 
-function autoHyphenOracle(name, maxWidth, size) {
+function autoHyphenOracle(name, maxWidth, size, boundaries = null) {
   const units = Array.from(name);
   if (units.length < autoMinGraphemes || units.length < autoMinSide * 2 ||
       /[-‐]/u.test(name) || widthAt(name, size) <= maxWidth) return [name];
+  const cuts = boundaries
+    ? boundaries.filter((cut) => cut >= autoMinSide &&
+      units.length - cut >= autoMinSide)
+    : Array.from({ length: units.length - autoMinSide * 2 + 1 },
+      (_, index) => index + autoMinSide);
+  if (!cuts.length) return [name];
   let best = null;
-  for (let cut = autoMinSide; cut <= units.length - autoMinSide; cut++) {
+  for (const cut of cuts) {
     if (!/^\p{L}/u.test(units[cut - 1]) || !/^\p{L}/u.test(units[cut])) continue;
     const lines = [units.slice(0, cut).join("") + "-", units.slice(cut).join("")];
     const leftW = widthAt(lines[0], size);
@@ -83,12 +89,13 @@ function autoHyphenOracle(name, maxWidth, size) {
   return best?.lines ?? [name];
 }
 
-function expectedHybridFit(name, boxW, boxH, preferred) {
+function expectedHybridFit(name, boxW, boxH, preferred, boundaries = null) {
   const safeW = Math.max(8, boxW - 4);
   const cap = Math.floor(Math.max(minSize, Math.min(boxH, preferred, 160)));
   const readable = Math.max(minSize, Math.ceil(cap * AUTO_FIT_HYPHEN_RATIO));
   const layoutAt = (size, allowHyphenation) => {
-    const lines = allowHyphenation ? autoHyphenOracle(name, safeW, size) : [name];
+    const lines = allowHyphenation
+      ? autoHyphenOracle(name, safeW, size, boundaries) : [name];
     const lh = size * lineHeight;
     const total = lines.length * lh;
     const widest = Math.max(...lines.map((line) => widthAt(line, size)));
@@ -121,15 +128,29 @@ function assertHyphenated(wrap, left, dash, right, maxWidth) {
     hyphenOracle(left, dash, right, maxWidth));
 }
 
-function assertHybridFit(fit, name, boxW, boxH, preferred) {
+function assertHybridFit(fit, name, boxW, boxH, preferred, boundaries = null) {
   const actual = fit(name, boxW, boxH, preferred);
-  const oracle = expectedHybridFit(name, boxW, boxH, preferred);
+  const oracle = expectedHybridFit(name, boxW, boxH, preferred, boundaries);
   assert.equal(actual.size, oracle.size,
     `font size for ${name} at ${boxW}/${boxH}/${preferred}`);
   assert.deepEqual(actual.lines, oracle.lines, "hybrid line layout");
   assert.equal(actual.lh, oracle.lh);
   assert.equal(actual.total, oracle.total);
   assert.equal(Boolean(actual.overflow), oracle.overflow);
+}
+
+function moraNames(moras, minDepth, maxDepth) {
+  const out = [];
+  let level = [{ name: "", boundaries: [] }];
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    level = level.flatMap((item) => moras.map((mora) => ({
+      name: item.name + mora,
+      boundaries: item.name
+        ? [...item.boundaries, item.name.length] : [],
+    })));
+    if (depth >= minDepth) out.push(...level);
+  }
+  return out;
 }
 
 export function verifyLineWrappingPolicy() {
@@ -152,13 +173,25 @@ export function verifyLineWrappingPolicy() {
       hyphenStates++;
     }
 
-  const autoFitNames = strings(["Y", "a"], 2, 10);
+  const autoFitNames = strings(["L", "q"], 2, 10);
   let directAutoStates = 0;
   for (const name of autoFitNames) for (const maxWidth of
     [24, 30, 36, 42, 48, 54, 60, 66, 72, 84, 96, 108, 120]) {
     assert.deepEqual(wrapText(unitCtx, [name], maxWidth, true),
       autoHyphenOracle(name, maxWidth, 12));
     directAutoStates++;
+  }
+
+  const japaneseNames = [
+    ...moraNames(["YA", "TSU", "HA", "SHI"], 2, 5),
+    ...moraNames(["KA", "MI", "MO", "TO"], 2, 5),
+  ];
+  const japaneseWidths = [24, 30, 36, 42, 48, 54, 60, 66, 72];
+  let japaneseDirectStates = 0;
+  for (const { name, boundaries } of japaneseNames) for (const maxWidth of japaneseWidths) {
+    assert.deepEqual(wrapText(unitCtx, [name], maxWidth, true),
+      autoHyphenOracle(name, maxWidth, 12, boundaries));
+    japaneseDirectStates++;
   }
 
   const safeWidths = [8, 14, 20, 26, 32, 40, 52, 64];
@@ -170,6 +203,20 @@ export function verifyLineWrappingPolicy() {
       name, safeW + 4, boxH, preferred);
       autoFitStates++;
     }
+
+  const autoFitJapaneseNames = [
+    ...moraNames(["YA", "TSU", "HA", "SHI"], 4, 4),
+    ...moraNames(["KA", "MI", "MO", "TO"], 4, 4),
+  ];
+  let japaneseAutoFitStates = 0;
+  for (const { name, boundaries } of autoFitJapaneseNames)
+    for (const safeW of safeWidths) for (const boxH of [8, 200])
+      for (const preferred of [10, 16, 24]) {
+        assertHybridFit((text, boxW, height, preferred_) =>
+          fitText(metricCtx(), text, boxW, height, defaultStyle(preferred_)),
+        name, safeW + 4, boxH, preferred, boundaries);
+        japaneseAutoFitStates++;
+      }
 
   const screenshotPhrases = [
     "TÔI LÀ YATSUHASHI MIYAKO",
@@ -240,14 +287,16 @@ export function verifyLineWrappingPolicy() {
     assert.AssertionError, "shrink-only behavior must be rejected when readability requires a hyphen");
 
   const states = atomicStates + hyphenStates + directAutoStates +
-    autoFitStates + screenshotStates;
+    japaneseDirectStates + autoFitStates + japaneseAutoFitStates + screenshotStates;
   return {
     states,
     transitions: states,
     atomicStates,
     hyphenStates,
     directAutoHyphenStates: directAutoStates,
+    japaneseDirectStates,
     autoFitStates,
+    japaneseAutoFitStates,
     screenshotStates,
     negativeControls: 3,
   };

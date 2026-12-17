@@ -47,6 +47,21 @@ test("auto-fit inserts a balanced hyphen before shrinking too far below the orig
     ["VẬY THÌ,", "ĐẠI DIỆN", "LỚP 2 SẼ", "LÀ", "YATSU-", "HASHI."]);
 });
 
+test("a Japanese name splits only at mora boundaries even when a narrower cut fits", () => {
+  const advances = { Y: 10, A: 10, T: 10, S: 10, U: 10, H: 1, I: 1, "-": 5 };
+  const proportional = {
+    font: "",
+    measureText(text) {
+      const scale = Number(this.font.match(/(\d+)px/)[1]) / 12;
+      return { width: [...text].reduce((sum, ch) => sum + (advances[ch] ?? 10), 0) * scale };
+    },
+  };
+  const out = fitText(proportional, "YATSUHASHI", 49, 200, defaultStyle(12));
+  assert.equal(out.size, 9);
+  assert.deepEqual(out.lines, ["YATSU-", "HASHI"]);
+  assert.ok(!out.lines.includes("YATS-"));
+});
+
 test("fixed-size wrapping moves an overwide word intact to a fresh line", () => {
   const word = "YATSUHASHI";
   const out = fitText(metrics(), `x ${word}`, 40, 200, { ...defaultStyle(12), autoFit: false });
