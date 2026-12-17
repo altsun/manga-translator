@@ -2,21 +2,21 @@ import { uid, rect, unionRects, centerInside, containment, area, pad, clamp } fr
 import { effectiveTextTransform } from "./text-case.js";
 
 export const FONT_FAMILIES = [
-  { label: "Be Vietnam Pro (khuyến nghị)", value: "'Be Vietnam Pro', 'Noto Sans', sans-serif" },
-  { label: "M PLUS Rounded 1c (manga)", value: "'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif" },
-  { label: "Baloo 2 (bo tròn)", value: "'Baloo 2', 'Be Vietnam Pro', sans-serif" },
-  { label: "Patrick Hand (viết tay)", value: "'Patrick Hand', 'Be Vietnam Pro', sans-serif" },
-  { label: "Pangolin (viết tay gọn)", value: "'Pangolin', 'Be Vietnam Pro', sans-serif" },
-  { label: "Itim (viết tay mềm)", value: "'Itim', 'Be Vietnam Pro', sans-serif" },
-  { label: "Playpen Sans (viết tay tự nhiên)", value: "'Playpen Sans', 'Be Vietnam Pro', sans-serif" },
-  { label: "Shantell Sans (viết tay hoạt hình)", value: "'Shantell Sans', 'Be Vietnam Pro', sans-serif" },
-  { label: "Fuzzy Bubbles (bong bóng)", value: "'Fuzzy Bubbles', 'Be Vietnam Pro', sans-serif" },
-  { label: "Mali (viết tay)", value: "'Mali', 'Be Vietnam Pro', sans-serif" },
-  { label: "Nunito (bo tròn)", value: "'Nunito', 'Be Vietnam Pro', sans-serif" },
-  { label: "Quicksand", value: "'Quicksand', 'Be Vietnam Pro', sans-serif" },
-  { label: "Noto Sans", value: "'Noto Sans', sans-serif" },
-  { label: "Comic Neue (không có tiếng Việt)", value: "'Comic Neue', 'Be Vietnam Pro', sans-serif" },
-  { label: "system-ui", value: "system-ui, -apple-system, sans-serif" },
+  { label: "Be Vietnam Pro (khuyến nghị)", value: "'Be Vietnam Pro', 'Noto Sans', sans-serif", vietnamese: true },
+  { label: "M PLUS Rounded 1c (manga)", value: "'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif", vietnamese: true },
+  { label: "Baloo 2 (bo tròn)", value: "'Baloo 2', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Patrick Hand (viết tay)", value: "'Patrick Hand', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Pangolin (viết tay gọn)", value: "'Pangolin', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Itim (viết tay mềm)", value: "'Itim', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Playpen Sans (viết tay tự nhiên)", value: "'Playpen Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Shantell Sans (viết tay hoạt hình)", value: "'Shantell Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Fuzzy Bubbles (bong bóng)", value: "'Fuzzy Bubbles', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Mali (viết tay)", value: "'Mali', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Nunito (bo tròn)", value: "'Nunito', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Quicksand", value: "'Quicksand', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { label: "Noto Sans", value: "'Noto Sans', sans-serif", vietnamese: true },
+  { label: "Comic Neue (không có tiếng Việt)", value: "'Comic Neue', 'Be Vietnam Pro', sans-serif", vietnamese: false },
+  { label: "system-ui", value: "system-ui, -apple-system, sans-serif", vietnamese: false },
 ];
 
 export const DEFAULT_FONT = FONT_FAMILIES[0].value;

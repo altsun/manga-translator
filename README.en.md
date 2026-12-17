@@ -25,7 +25,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **Import from manga-reader**: admin-only controls open the static translator through a short-lived one-time link; there is no public catalog API. Import a chapter, range, or whole manga, retry missing pages, and keep the old snapshot when a source chapter changes.
 - **Manual images**: files, direct image URLs, or chapter-page extraction through Jina Reader (optional, off by default, key persistence unchanged). Manual pages go to a manual chapter and never mutate a reader chapter.
 - **Auto-save project** (IndexedDB), import/export `.mtproj`, export PNG / ZIP.
-- **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus light/dark theme and shared + per-region text styling.
+- **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-font matching**: after OCR, the app compares ink masks on-device to choose the closest family and weight for each region, with an enable/disable switch and manual per-region/page controls. Also includes light/dark theme and shared + per-region text styling.
 
 ## Tech stack
 

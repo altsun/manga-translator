@@ -16,6 +16,7 @@ test("Vietnamese handwriting fonts are selectable with a safe fallback stack", (
     assert.equal(matches.length, 1, `${family} must appear exactly once`);
     assert.match(matches[0].label, new RegExp(`^${family} \\(`));
     assert.match(matches[0].value, new RegExp(`^'${family}', 'Be Vietnam Pro', sans-serif$`));
+    assert.equal(matches[0].vietnamese, true);
   }
 });
 

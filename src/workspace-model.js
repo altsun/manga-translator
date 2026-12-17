@@ -211,6 +211,7 @@ export function hydrateProject(metadata, assets = []) {
   project.styles = Array.isArray(metadata.styles) ? metadata.styles : [];
   project.palette = Array.isArray(metadata.palette) ? metadata.palette : [];
   if (metadata.settings) Object.assign(project.settings, metadata.settings);
+  project.settings.autoFont = project.settings.autoFont !== false;
   if (metadata.display) Object.assign(project.display, metadata.display);
   const byPage = new Map(assets.map((asset) => [asset.pageId, asset]));
   project.chapters = (metadata.chapters || []).map((chapter) => {
@@ -261,6 +262,7 @@ export function migrateLegacyProject(legacy, name = "") {
   project.styles = structuredClone(legacy.styles || []);
   project.palette = structuredClone(legacy.palette || []);
   if (legacy.settings) Object.assign(project.settings, structuredClone(legacy.settings));
+  project.settings.autoFont = project.settings.autoFont !== false;
   if (legacy.display) Object.assign(project.display, structuredClone(legacy.display));
   const chapter = project.chapters[0];
   chapter.title = "Chương cũ";

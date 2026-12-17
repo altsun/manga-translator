@@ -44,6 +44,8 @@ import {
   rectCorners,
   rectangleDimensions,
 } from "./regions.js";
+import { findFontMatchesInImage, fontMatchText } from "./font-match-browser.js";
+import { applyFontMatchToRegion, autoFontEnabled } from "./font-match.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
@@ -153,6 +155,7 @@ const els = {
   threshold: $("threshold"),
   thresholdVal: $("thresholdVal"),
   ocrModeRegion: $("ocrModeRegion"),
+  autoFontToggle: $("autoFontToggle"),
   webgpuToggle: $("webgpuToggle"),
   ocrLang: $("ocrLang"),
   btnTranslate: $("btnTranslate"),
@@ -570,6 +573,7 @@ const globalTextStyle = () => state.settings.style;
 function applyGlobalToRegion(r) {
   r.custom = false;
   for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
+  r.style.fontMatchSource = fontMatchText(r);
 }
 
 // Kiểu chữ nhanh (preset): CHỈ các thuộc tính kiểu chữ, không gồm cài đặt xoá nền.
@@ -591,6 +595,7 @@ function matchingPreset(r) {
 function applyPresetToRegion(r, preset) {
   enableCustomTextStyle(r, globalTextStyle().size);
   for (const k of PRESET_KEYS) if (preset.style[k] !== undefined) r.style[k] = preset.style[k];
+  r.style.fontMatchSource = fontMatchText(r);
   renderFields();
   refresh();
   schedulePersist();
@@ -621,6 +626,78 @@ function customFontName(family) {
   const n = fontFamilyName(family);
   return FONT_FAMILIES.some((f) => fontFamilyName(f.value) === n) ? "" : n;
 }
+
+function setAutoFontSetting(enabled, { persist = true } = {}) {
+  state.settings.autoFont = !!enabled;
+  if (els.autoFontToggle) els.autoFontToggle.checked = state.settings.autoFont;
+  const globalToggle = els.globalFields?.querySelector("#gAutoFont");
+  if (globalToggle) globalToggle.checked = state.settings.autoFont;
+  if (persist) persistSoon();
+}
+
+function applyFontMatches(matches) {
+  let changed = 0;
+  for (const match of matches) changed += applyFontMatchToRegion(
+    match.region, match, globalTextStyle().size,
+  );
+  return changed;
+}
+
+async function applyAutoFontMatches(page, image, regions, { canPublish, onlyStale = true } = {}) {
+  if (!autoFontEnabled(state.settings)) return { matches: [], eligible: 0, changed: 0 };
+  const found = await findFontMatchesInImage(image, regions, { onlyStale, yieldBetween: nextFrame });
+  if (canPublish && !canPublish()) return { matches: [], eligible: 0, changed: 0 };
+  return { ...found, changed: applyFontMatches(found.matches) };
+}
+
+async function matchFontsInteractive(regions = null) {
+  const page = activePage();
+  if (!page || busy) return;
+  if (keepOriginalEnabled(page)) {
+    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi tự chọn font.");
+    return;
+  }
+  const targets = regions || page.regions;
+  if (!targets.some((region) => fontMatchText(region))) {
+    setStatus("Cần có nguyên văn (OCR hoặc nhập tay) để so khớp font với bản gốc.");
+    return;
+  }
+  const project = state;
+  setBusy(true);
+  try {
+    const { img } = await getPageImage(page);
+    setStatus("Đang so khớp nét chữ với bản gốc…", true);
+    const found = await findFontMatchesInImage(img, targets, {
+      onlyStale: false,
+      yieldBetween: nextFrame,
+    });
+    if (state !== project || !project.pages.includes(page)) return;
+    if (!found.matches.length) {
+      setStatus("Không đủ nét chữ Latin rõ để so khớp font; giữ nguyên font hiện tại.");
+      return;
+    }
+    const changed = applyFontMatches(found.matches);
+    opUI();
+    schedulePersist();
+    const pick = found.matches[0].pick;
+    const summary = targets.length === 1
+      ? `${fontFamilyName(pick.family)} ${pick.weight}`
+      : `cho ${found.matches.length}/${found.eligible} vùng`;
+    setStatus(
+      targets.length === 1
+        ? `Đã tự chọn ${summary} theo nét chữ gốc (độ khớp ${pick.confidence}%).`
+        : `Đã tự chọn font theo nét chữ gốc ${summary}${changed ? ` (đổi ${changed} vùng)` : ""}.`,
+      false,
+      true,
+    );
+  } catch (err) {
+    console.error(err);
+    setStatus(`Lỗi tự chọn font: ${err.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function loadLocalFonts() {
   if (!("queryLocalFonts" in window)) {
     throw new Error("Trình duyệt không hỗ trợ đọc font trong máy (chỉ Chrome/Edge).");
@@ -639,6 +716,7 @@ function updateGlobalStyle(key, value) {
     for (const r of page.regions) {
       if (!r.custom) {
         r.style[key] = value;
+        if (key === "family") r.style.fontMatchSource = fontMatchText(r);
         if (key === "textTransform") r.style.autoUppercase = false;
       }
     }
@@ -660,6 +738,7 @@ function updateGlobalStyle(key, value) {
 function renderGlobalFields() {
   const g = globalTextStyle();
   const autoUppercase = autoUppercaseEnabled(g);
+  const autoFont = autoFontEnabled(state.settings);
   const fontOptions = FONT_FAMILIES.map(
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === g.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
@@ -672,6 +751,12 @@ function renderGlobalFields() {
       <input type="text" id="gFontCustom" list="localFontsList" placeholder="Font tùy chỉnh…" value="${escapeHtml(customFontName(g.family))}"/>
       <button id="gFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
     </div>
+    <div class="region-actions">
+      <button type="button" id="gFontAutoPage" style="flex:1" title="So khớp nét chữ gốc cho mọi vùng có nguyên văn trên trang đang xem">Tự chọn font giống bản gốc (trang này)</button>
+    </div>
+    <label class="inline" style="text-transform:none;color:var(--text)" title="Sau OCR hoặc Gemini đọc chữ, tự chọn font tiếng Việt và độ đậm khớp nét gốc nhất; bỏ qua ảnh nhiễu hoặc chữ không phải Latin">
+      <input type="checkbox" id="gAutoFont" ${autoFont ? "checked" : ""}/> Tự chọn font giống bản gốc sau OCR
+    </label>
     <div class="grid3">
       <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${escapeHtml(g.size)}"/></div>
       <div><label>Kiểu</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>Thường</option><option value="700" ${g.weight === "700" ? "selected" : ""}>Đậm</option></select></div>
@@ -723,6 +808,8 @@ function renderGlobalFields() {
       setStatus(err.message);
     }
   });
+  on("#gFontAutoPage", "click", () => matchFontsInteractive());
+  on("#gAutoFont", "change", (e) => setAutoFontSetting(e.target.checked));
   on("#gWeight", "change", (e) => updateGlobalStyle("weight", e.target.value));
   on("#gColor", "input", (e) => updateGlobalStyle("color", e.target.value));
   on("#gTransform", "change", (e) => updateGlobalStyle("textTransform", e.target.value));
@@ -995,6 +1082,7 @@ async function activateProject(next, message = "") {
   els.ocrLang.value = state.settings.ocrLang || "jpn";
   els.transDir.value = state.settings.transDir || "en-vi";
   els.ocrModeRegion.checked = state.settings.ocrMode !== "page";
+  setAutoFontSetting(autoFontEnabled(state.settings), { persist: false });
   els.webgpuToggle.checked = state.settings.webgpu !== false;
   els.showBoxes.checked = state.display.showBoxes !== false;
   renderChaptersUI();
@@ -2968,6 +3056,9 @@ function renderFields() {
         <button id="fldFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
       </div>
       <div class="region-actions">
+        <button type="button" id="btnFontFromSource" style="flex:1" ${fontMatchText(r) ? "" : "disabled"} title="${fontMatchText(r) ? "So khớp nét chữ trong vùng gốc để chọn font tiếng Việt và độ đậm giống nhất" : "Cần OCR hoặc nhập nguyên văn trước khi so khớp font"}">Tự chọn font giống bản gốc</button>
+      </div>
+      <div class="region-actions">
         <button id="btnFamilyAll" style="flex:1" title="Đặt kiểu chữ này cho mọi vùng của tất cả các trang">Áp dụng cho tất cả vùng</button>
       </div>
     </div>
@@ -3166,6 +3257,11 @@ function renderFields() {
     renderOverlay();
     persistSoon();
   });
+  on("#fldSource", "change", () => {
+    if (autoFontEnabled(state.settings) && fontMatchText(r) && !busy) {
+      matchFontsInteractive([r]);
+    }
+  });
   on("#btnUseSource", "click", () => {
     r.text = r.source;
     renderOverlay();
@@ -3194,6 +3290,7 @@ function renderFields() {
   on("#fldFamily", "change", (e) => {
     ensureCustom(r);
     r.style.family = e.target.value;
+    r.style.fontMatchSource = fontMatchText(r);
     refresh();
   });
   on("#fldFontCustom", "change", (e) => {
@@ -3201,6 +3298,7 @@ function renderFields() {
     if (!n) return;
     ensureCustom(r);
     r.style.family = fontStack(n);
+    r.style.fontMatchSource = fontMatchText(r);
     renderFields();
     refresh();
   });
@@ -3214,11 +3312,15 @@ function renderFields() {
     }
   });
   on("#btnFamilyAll", "click", () => {
-    for (const page of state.pages) for (const reg of page.regions) reg.style.family = r.style.family;
+    for (const page of state.pages) for (const reg of page.regions) {
+      reg.style.family = r.style.family;
+      reg.style.fontMatchSource = fontMatchText(reg);
+    }
     renderOverlay();
     schedulePersist();
     setStatus("Đã đổi kiểu chữ cho tất cả vùng.", false, true);
   });
+  on("#btnFontFromSource", "click", () => matchFontsInteractive([r]));
   on("#fldSize", "input", (e) => {
     ensureCustom(r);
     r.style.size = Number(e.target.value) || r.style.size;
@@ -3464,7 +3566,7 @@ function joinLine(words) {
   return out;
 }
 
-function assignWordsToRegions(regions, words) {
+function assignWordsToRegions(regions, words, onAssign = null) {
   for (const r of regions) {
     const inBox = words.filter((w) => containsPoint(r, center(w)));
     if (!inBox.length) continue;
@@ -3481,10 +3583,12 @@ function assignWordsToRegions(regions, words) {
       }
     }
     lines.sort((a, b) => a.cy - b.cy);
-    r.source = lines
+    const source = lines
       .map((l) => joinLine(l.words.sort((a, b) => a.x - b.x)))
       .join("\n")
       .trim();
+    if (onAssign) onAssign(r, source);
+    else r.source = source;
   }
 }
 
@@ -3512,6 +3616,7 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
   const mode = state.settings.ocrMode || "region";
   setBusy(true);
   try {
+    let fontMatchCount = 0;
     if (mode === "region") {
       const targets = page.regions.filter((r) => missingOnly ? needsAutoOcr(r) : !r.style.keep);
       let failed = 0;
@@ -3523,15 +3628,36 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
           if (canPublish && !canPublish()) return false;
           if (missingOnly && !needsAutoOcr(r)) continue;
           const source = await ocrCanvas(img, { x: r.x, y: r.y, w: r.w, h: r.h }, { lang, padding: 8 });
-          if (canPublish) results.set(r, source);
-          else r.source = source;
+          results.set(r, source);
         } catch {
           failed++; // giữ nguyên văn cũ nếu lỗi
         }
         await nextFrame();
       }
       if (canPublish && !canPublish()) return false;
+      const stagedFonts = autoFontEnabled(state.settings)
+        ? [...results].map(([region, source]) => ({
+          region,
+          copy: { ...region, source, style: { ...region.style } },
+        })) : [];
+      let fontMatches = [];
+      if (stagedFonts.length) {
+        const found = await findFontMatchesInImage(
+          img, stagedFonts.map((item) => item.copy),
+          { onlyStale: true, yieldBetween: nextFrame },
+        );
+        const originals = new Map(stagedFonts.map((item) => [item.copy, item.region]));
+        fontMatches = found.matches.map((match) => ({
+          ...match,
+          region: originals.get(match.region),
+        }));
+        if (canPublish && !canPublish()) return false;
+      }
+      // Publish OCR text and the already-computed style atomically after the
+      // final stale-input check; canPublish compares against pre-OCR inputs.
       for (const [region, source] of results) region.source = source;
+      fontMatchCount = fontMatches.length;
+      applyFontMatches(fontMatches);
       if (failed) {
         opUI();
         schedulePersist();
@@ -3544,17 +3670,41 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
         onProgress: ({ phase, ratio }) => setStatus(`OCR (${phase})… ${Math.round(ratio * 100)}%`, true),
       });
       if (canPublish && !canPublish()) return false;
-      assignWordsToRegions(missingOnly ? page.regions.filter(needsAutoOcr) : page.regions, words);
+      const targetRegions = missingOnly ? page.regions.filter(needsAutoOcr) : page.regions;
+      const assignments = new Map();
+      assignWordsToRegions(targetRegions, words, (region, source) => assignments.set(region, source));
+      const stagedFonts = autoFontEnabled(state.settings)
+        ? [...assignments].map(([region, source]) => ({
+          region,
+          copy: { ...region, source, style: { ...region.style } },
+        })) : [];
+      let fontMatches = [];
+      if (stagedFonts.length) {
+        const found = await findFontMatchesInImage(img, stagedFonts.map((item) => item.copy), {
+          onlyStale: true,
+          yieldBetween: nextFrame,
+        });
+        const originals = new Map(stagedFonts.map((item) => [item.copy, item.region]));
+        fontMatches = found.matches.map((match) => ({
+          ...match,
+          region: originals.get(match.region),
+        }));
+      }
+      if (canPublish && !canPublish()) return false;
+      for (const [region, source] of assignments) region.source = source;
+      fontMatchCount = fontMatches.length;
+      applyFontMatches(fontMatches);
     }
     opUI();
     schedulePersist();
     const garbled = page.regions.filter((r) => looksGarbled(r.source)).length;
+    const fontNote = fontMatchCount ? ` · tự chọn font ${fontMatchCount} vùng` : "";
     if (garbled >= Math.max(2, Math.ceil(page.regions.length * 0.4))) {
       setStatus(
-        `OCR xong nhưng ${garbled} vùng có vẻ sai — kiểm tra "Ngôn ngữ" phải đúng ngôn ngữ GỐC của truyện.`,
+        `OCR xong nhưng ${garbled} vùng có vẻ sai — kiểm tra "Ngôn ngữ" phải đúng ngôn ngữ GỐC của truyện.${fontNote}`,
       );
     } else {
-      setStatus(`OCR xong (${lang}, ${mode === "region" ? "theo vùng" : "cả trang"}). Chỉnh lại nguyên văn nếu cần.`, false, true);
+      setStatus(`OCR xong (${lang}, ${mode === "region" ? "theo vùng" : "cả trang"}). Chỉnh lại nguyên văn nếu cần.${fontNote}`, false, true);
     }
     return true;
   } catch (err) {
@@ -4039,14 +4189,53 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
       },
     });
     requireCurrent();
+    let fontNote = "";
+    let stagedFontMatches = [];
+    if (autoFontEnabled(state.settings)) {
+      const { img } = await getPageImage(page);
+      if (canPublish) {
+        const copies = page.regions.map((region) => ({
+          ...region,
+          style: { ...region.style },
+        }));
+        const copyFor = new Map(page.regions.map((region, index) => [region, copies[index]]));
+        for (const update of staged) {
+          const copy = copyFor.get(update.target);
+          if (copy && update.source && !(copy.source || "").trim()) copy.source = update.source;
+        }
+        const found = await findFontMatchesInImage(img, copies, {
+          onlyStale: true,
+          yieldBetween: nextFrame,
+        });
+        const originalFor = new Map(copies.map((copy, index) => [copy, page.regions[index]]));
+        stagedFontMatches = found.matches.map((match) => ({
+          ...match,
+          region: originalFor.get(match.region),
+        }));
+        requireCurrent();
+      } else {
+        const fontResult = await applyAutoFontMatches(page, img, page.regions, {
+          onlyStale: true,
+        });
+        if (fontResult.matches.length) {
+          fontNote = ` Đã tự chọn font cho ${fontResult.matches.length} vùng.`;
+          opUI();
+        }
+      }
+    }
     if (canPublish && (staged.length || matches.size)) publish(staged.splice(0), true);
+    if (stagedFontMatches.length) {
+      applyFontMatches(stagedFontMatches);
+      fontNote = ` Đã tự chọn font cho ${stagedFontMatches.length} vùng.`;
+      opUI();
+    }
     const missing = outcome.remaining.length;
     if (missing) {
       setStatus(
-        `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing} vùng dở dang. Bấm “Dịch” để thử lại.`,
+        `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing} vùng dở dang. Bấm “Dịch” để thử lại.${fontNote}`,
       );
     } else {
-      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.`, false, completed === targets.length);
+      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.${fontNote}`, false, completed === targets.length);
     }
     return true;
   } catch (err) {
@@ -5349,6 +5538,9 @@ function wire() {
   els.ocrModeRegion.addEventListener("change", () => {
     state.settings.ocrMode = els.ocrModeRegion.checked ? "region" : "page";
     persistSoon();
+  });
+  els.autoFontToggle?.addEventListener("change", () => {
+    setAutoFontSetting(els.autoFontToggle.checked);
   });
   els.webgpuToggle?.addEventListener("change", () => {
     state.settings.webgpu = els.webgpuToggle.checked;

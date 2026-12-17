@@ -86,6 +86,9 @@
     <label class="menu-row" title="Cắt từng vùng rồi OCR riêng — chính xác hơn cho manga">
       <input type="checkbox" id="ocrModeRegion" checked /> OCR theo từng vùng
     </label>
+    <label class="menu-row" title="Sau OCR, so khớp nét chữ gốc để tự chọn font tiếng Việt và độ đậm phù hợp nhất">
+      <input type="checkbox" id="autoFontToggle" checked /> Tự chọn font giống bản gốc sau OCR
+    </label>
     <label class="menu-row" title="Chạy model trên GPU (WebGPU/Metal) — nhanh và mát máy hơn; tự quay về CPU nếu trình duyệt không hỗ trợ">
       <input type="checkbox" id="webgpuToggle" /> Tăng tốc WebGPU (GPU/Metal)
     </label>
@@ -401,6 +404,7 @@
           <li><span class="hb"><i data-lucide="languages"></i><b>Dịch</b></span> — nên dùng <b>Gemini</b> (đọc chữ từ ảnh, không cần OCR). Nếu chọn <b>Offline</b> thì bấm <span class="hb"><i data-lucide="scan-text"></i><b>OCR</b></span> trước (OCR cơ bản, hợp chữ sạch).</li>
           <li>Thiếu key? Bấm <span class="hb"><i data-lucide="key-round"></i><b>Nhập Gemini key</b></span> trên thanh trên.</li>
           <li>Sửa bản dịch ở bảng phải; áp nhanh bằng <span class="hb"><i data-lucide="palette"></i><b>Kiểu chữ nhanh</b></span>; chỉnh font/màu/viền, ký tự trước–sau.</li>
+          <li><b>Tự chọn font giống bản gốc</b> — bật trong menu <b>⋯</b> để tự chạy sau OCR/Gemini, hoặc bấm nút trong bảng kiểu chữ để so khớp thủ công theo vùng/trang. Ứng dụng chỉ chọn trong các font có hỗ trợ tiếng Việt.</li>
           <li><span class="hb"><i data-lucide="wand-sparkles"></i><b>Xoá chữ AI</b></span> hoặc <span class="hb"><i data-lucide="brush"></i><b>Cọ tẩy</b></span> — dọn chữ gốc, tái tạo nền. <span class="hb"><i data-lucide="rotate-ccw"></i></span> để hoàn tác xoá.</li>
           <li><span class="hb"><i data-lucide="file-archive"></i><b>Xuất ZIP (cả bộ)</b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> — xuất ảnh đã dịch.</li>
         </ol>

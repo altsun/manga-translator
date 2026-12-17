@@ -155,6 +155,9 @@ export function auditRegistry(registry) {
     if (!matches[0].label.startsWith(`${family} (`)) {
       failures.push(`${family} label must identify the family and its Vietnamese style`);
     }
+    if (matches[0].vietnamese !== true) {
+      failures.push(`${family} must be marked as Vietnamese-capable for automatic matching`);
+    }
   }
   return failures;
 }

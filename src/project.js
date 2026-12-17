@@ -17,7 +17,7 @@ export function createState() {
     tm: [],
     styles: [],
     palette: [],
-    settings: { ocrLang: "jpn", ocrMode: "region", threshold: 0.4, transDir: "en-vi", transProvider: "gemini", geminiModel: "gemini-3.1-flash-lite", geminiLimits: { rpm: 15, tpm: 250000, rpd: 500 }, useTM: true, webgpu: true, toolsPos: "center", style: defaultStyle(24) },
+    settings: { ocrLang: "jpn", ocrMode: "region", threshold: 0.4, transDir: "en-vi", transProvider: "gemini", geminiModel: "gemini-3.1-flash-lite", geminiLimits: { rpm: 15, tpm: 250000, rpd: 500 }, useTM: true, autoFont: true, webgpu: true, toolsPos: "center", style: defaultStyle(24) },
     display: { scale: 1, fit: true, showBoxes: true, compare: true, filter: null },
   };
 }
@@ -151,6 +151,7 @@ export async function restore() {
   state.styles = meta?.styles || [];
   state.palette = meta?.palette || [];
   if (meta?.settings) Object.assign(state.settings, meta.settings);
+  state.settings.autoFont = state.settings.autoFont !== false;
   state.settings.style = normalizeStoredStyle(state.settings.style, 24);
   return state;
 }
@@ -328,6 +329,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
     throw new Error("Dữ liệu project không hợp lệ.");
   }
   Object.assign(state.settings, data.settings || {});
+  state.settings.autoFont = state.settings.autoFont !== false;
   state.settings.toolsPos = normalizeToolsPosition(state.settings.toolsPos);
   const invalidStyle = () => { throw new Error("Kiểu chữ trong project không hợp lệ."); };
   state.settings.style = archiveStyle(state.settings.style, 24, invalidStyle);

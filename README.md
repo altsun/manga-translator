@@ -23,7 +23,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Chuyển từ manga-reader**: nút trong trang quản lý truyện mở translator bằng liên kết một lần, ngắn hạn; không có API catalog công khai. Có thể nhập một chương, khoảng chương hoặc cả truyện, tải bù trang thiếu và giữ snapshot cũ nếu nguồn thay đổi.
 - **Thêm ảnh thủ công**: từ máy, URL ảnh trực tiếp hoặc URL trang chương qua Jina Reader (tuỳ chọn, mặc định tắt, vẫn lưu khóa như cũ). Ảnh thủ công đi vào chương nhập tay, không ghép vào chương reader.
 - **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
-- **Font hỗ trợ tiếng Việt**: bổ sung bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
+- **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự chọn font theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font và độ đậm giống ảnh gốc nhất; có thể bật/tắt hoặc áp dụng thủ công theo vùng/trang. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
 
 ## Công nghệ
 

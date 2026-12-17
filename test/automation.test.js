@@ -45,7 +45,12 @@ function fixture(pages, overrides = {}) {
     renderOverlay: noop, renderRegionsList: noop, renderFields: noop, renderPages: noop,
     opUI: noop, schedulePersist: noop, nextFrame: noop, updatePageBadge: noop, updatePageInfo: noop,
     getPageImage: async () => ({ img: {} }), addGeminiUsage: noop, selectedId: null,
-    runInpaint: noop, buildRegions: (boxes) => boxes, applyGlobalToRegion: noop, ...overrides,
+    runInpaint: noop, buildRegions: (boxes) => boxes, applyGlobalToRegion: noop,
+    autoFontEnabled: () => false,
+    applyAutoFontMatches: async () => ({ matches: [], eligible: 0, changed: 0 }),
+    applyFontMatches: () => 0,
+    findFontMatchesInImage: async () => ({ matches: [], eligible: 0 }),
+    ...overrides,
   };
   const api = new Function(...Object.keys(env), handlers +
     "\nreturn { autoProcessPage, runAuto, queueAutoAll, running: () => queueRunning };")(...Object.values(env));
@@ -130,6 +135,43 @@ test("whole-page OCR only assigns missing sources, including on an empty respons
   app.state.settings.ocrMode = "page";
   assert.deepEqual(await app.autoProcessPage(page), { stage: "ocr", status: "partial", missing: 1 });
   assert.deepEqual(page.regions.map((r) => r.source), ["", "manual", "", ""]);
+});
+
+test("automatic OCR matches staged copies and publishes source plus font atomically", async () => {
+  const target = region();
+  const page = { regions: [target] };
+  const seen = [];
+  const app = fixture([page], {
+    autoFontEnabled: () => true,
+    ocrCanvas: async () => "Seal",
+    findFontMatchesInImage: async (_img, copies) => {
+      seen.push({ stagedSource: copies[0].source, sameObject: copies[0] === target });
+      return {
+        eligible: 1,
+        matches: [{
+          region: copies[0],
+          text: "Seal",
+          pick: { accepted: true, family: "'Pangolin', sans-serif", weight: "400" },
+        }],
+      };
+    },
+    applyFontMatches: (matches) => {
+      seen.push({ sameOriginal: matches[0].region === target, publishedSource: target.source });
+      return 1;
+    },
+    translateBatch: async () => ["Hải cẩu"],
+    runInpaint: async (target) => {
+      target.cleanBlob = {};
+      return { skipped: 0, processed: 1 };
+    },
+  });
+  assert.deepEqual(await app.autoProcessPage(page), { status: "done" });
+  assert.equal(target.source, "Seal");
+  assert.equal(target.text, "Hải cẩu");
+  assert.deepEqual(seen, [
+    { stagedSource: "Seal", sameObject: false },
+    { sameOriginal: true, publishedSource: "Seal" },
+  ]);
 });
 
 test("Gemini retries only absent entries; cleanup retry does not request an API key", async () => {
