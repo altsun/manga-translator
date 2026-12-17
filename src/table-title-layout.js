@@ -9,6 +9,7 @@ const MAX_SIZE = 160;
 const GUTTER = 4;
 const MAX_CELL_LENGTH = 2048;
 const ROLES = ["chapter", "title", "label"];
+const CLOSING_DELIMITER = /[\]\)}」』〉》】〕〗］）｝»”]$/u;
 
 const right = r => r.x + r.w;
 const bottom = r => r.y + r.h;
@@ -29,22 +30,31 @@ function pageNumber(region) {
 }
 
 // The detector may leave one source rectangle over a TOC title and its
-// page number. Only recover an explicit terminal marker present with the same
-// number in both strings; digits that belong to the title stay in the title.
-function terminalNumber(value) {
+// page number. Recover only a separated terminal page token present with the
+// same number in both strings; digits attached to a word stay in the title.
+// Source OCR may append a full stop to the number, but rendered text may not.
+function terminalNumber(value, { source = false } = {}) {
   if (typeof value !== "string" || value.length > MAX_CELL_LENGTH || /[\r\n\u2028\u2029]/u.test(value)) return null;
-  const match = value.match(/^(.+[\]\)}」』〉》】〕〗］）｝»”])([^\S\r\n]*)([0-9０-９]{1,5})[^\S\r\n]*$/u);
-  if (!match) return null;
-  return { body: match[1], separator: match[2], digits: match[3], number: Number(match[3].normalize("NFKC")) };
+  const core = source ? value.replace(/[.\u3002\uff0e\u00b7\u2026\s]+$/u, "") : value.replace(/\s+$/u, "");
+  const match = core.match(/([0-9０-９]+)$/u);
+  if (!match || match[1].length > 5) return null;
+  const prefix = core.slice(0, -match[1].length);
+  if (!prefix || /[\p{L}\p{N}]$/u.test(prefix)) return null;
+  const body = prefix.replace(/[^\S\r\n]+$/u, "");
+  if (!body.trim()) return null;
+  const separator = prefix.slice(body.length);
+  if (!separator && !CLOSING_DELIMITER.test(body)) return null;
+  return { body, separator, digits: match[1], number: Number(match[1].normalize("NFKC")) };
 }
 
 function fusedContentsTitle(title, chapter, rights, seeds, anchors, height, pitch) {
   const style = title.style;
   if (!chapter || title.custom || title.translationPosition || !style?.autoFit || style.keep ||
-      style.prefix || style.suffix || ["left", "right"].includes(style.align) ||
-      Math.abs(right(title) - anchors.label) > Math.max(6, 0.55 * height) ||
+      style.prefix || style.suffix ||
+      (style.align === "right" || (style.align === "left" && columnAlignment(seeds, "title") !== "left")) ||
+      Math.abs(right(title) - anchors.label) > Math.max(6, 1.25 * height) ||
       rights.some(r => r !== title && sameBand(r, title))) return null;
-  const source = terminalNumber(title.source);
+  const source = terminalNumber(title.source, { source: true });
   const translated = terminalNumber(title.text);
   if (!source || !translated || source.number !== translated.number) return null;
   const y = midY(title);
@@ -229,8 +239,9 @@ function slotFor(row, role, group, align, page, obstacles) {
   const useSource = r.style.align !== "left" && r.style.align !== "right";
   const groupEdge = align === "left" ? median(group.seed.map(peer => peer[role].x))
     : median(group.seed.map(peer => right(peer[role])));
-  const anchor = align === "left" ? Math.max(lo, useSource ? groupEdge : r.x)
-    : align === "right" ? Math.min(hi, useSource ? groupEdge : right(r)) : (r.x + right(r)) / 2;
+  const sharedEdge = useSource || (row.fused && role === "title");
+  const anchor = align === "left" ? Math.max(lo, sharedEdge ? groupEdge : r.x)
+    : align === "right" ? Math.min(hi, sharedEdge ? groupEdge : right(r)) : (r.x + right(r)) / 2;
   const maxWidth = align === "left" ? hi - anchor : align === "right" ? anchor - lo
     : 2 * Math.min(anchor - lo, hi - anchor);
   return { anchor, maxWidth };

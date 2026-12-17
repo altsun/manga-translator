@@ -132,9 +132,10 @@ function verifyCase(planner, fixture) {
 }
 
 function verifyMergedRow(planner, { jitter, h, preferred, separator, mode }) {
+  const align = mode === "explicit-left" ? "left" : "center";
   const fixture = makeTable({
     narrow: false, height: h, lengths: [12, 17, 19, 25, 22],
-    obstacle: false, mode: "ordinary", align: "center", preferred,
+    obstacle: false, mode: "ordinary", align, preferred,
   });
   const row = 2;
   const owner = fixture.expected.title[row].cell;
@@ -146,7 +147,12 @@ function verifyMergedRow(planner, { jitter, h, preferred, separator, mode }) {
   owner.text = body + separator + (mode === "out-of-order" ? "999" : digits);
   owner.w = 393 + jitter - owner.x;
   const boxes = fixture.boxes.filter(cell => cell !== label || mode === "already-separate");
-  if (mode === "no-delimiter") owner.source = "Another title 103";
+  if (mode === "attached-digit") owner.source = "Another title103";
+  if (mode === "ocr-delimiter") owner.source = "[Another title| " + digits;
+  if (mode === "trailing-mark") owner.source = "[Another title] " + digits + ". ";
+  if (mode === "plain-space") owner.source = "Another title " + digits;
+  if (mode === "short-rail") owner.w = 333 - owner.x;
+  if (mode === "misaligned-style") owner.style.align = "right";
   if (mode === "manual") owner.custom = true;
   if (mode === "moved-chapter") chapter.translationPosition = { x: 214, y: owner.y + owner.h / 2 };
 
@@ -159,7 +165,8 @@ function verifyMergedRow(planner, { jitter, h, preferred, separator, mode }) {
   } } : metrics;
   const original = JSON.stringify(boxes);
   const plans = planner(() => font, boxes, page, preferred);
-  const expectedValid = ["supported", "fullwidth"].includes(mode);
+  const expectedValid = ["supported", "fullwidth", "ocr-delimiter", "trailing-mark", "plain-space",
+    "explicit-left"].includes(mode);
   const merged = plans.get(owner);
   assert.equal(JSON.stringify(boxes), original, "fused row modified the owner archive");
   assert.ok([...plans.keys()].every(cell => boxes.includes(cell)), "virtual rail became a region owner");
@@ -175,7 +182,8 @@ function verifyMergedRow(planner, { jitter, h, preferred, separator, mode }) {
   assert.equal(pageLabel.layout.lines[0], "103", "page marker changed");
   const railEnd = 393, railStart = 393 - 51;
   const makeOracleCell = (text, c, left, right, align) => ({ cell: { ...c, text }, left, right, align });
-  const leftBound = makeOracleCell(body, owner, 90, railStart - 4, "left");
+  const titlePeers = fixture.expected.title.filter((_, i) => i !== row);
+  const titleSlot = makeOracleCell(body, owner, 90, railStart - 4, "left");
   const rightBound = makeOracleCell(digits, owner, railStart, railEnd, "right");
   const findSize = (own, peers) => {
     const slots = [own, ...peers];
@@ -184,7 +192,7 @@ function verifyMergedRow(planner, { jitter, h, preferred, separator, mode }) {
     }
     return null;
   };
-  const expectedTitle = findSize(leftBound, fixture.expected.title.filter((_, i) => i !== row));
+  const expectedTitle = findSize(titleSlot, titlePeers);
   const expectedPage = findSize(rightBound, fixture.expected.label.filter((_, i) => i !== row));
   assert.equal(title.layout.size, expectedTitle, "fused title did not join the largest safe shared font");
   assert.equal(pageLabel.layout.size, expectedPage, "fused label did not join the page-number font");
@@ -234,19 +242,32 @@ export async function verifyTableTypography() {
     assert.throws(() => verifyCase(mutant, makeTable(fixture)), assert.AssertionError, name);
   }
   let mergedStates = 0;
-  for (const jitter of [-5, 0, 5])
+  for (const jitter of [-5, 0, 5, 20])
     for (const h of [21, 28, 34])
       for (const preferred of [16, 24, 30])
         for (const separator of ["", " ", "  "])
           for (const mode of ["supported", "fullwidth", "disagreement", "out-of-order",
-            "manual", "moved-chapter", "already-separate", "no-delimiter", "unfit-part"]) {
-            verifyMergedRow(planTableTitleLayouts, { jitter, h, preferred, mode, separator });
+            "manual", "moved-chapter", "already-separate", "attached-digit", "ocr-delimiter",
+            "trailing-mark", "plain-space", "short-rail", "explicit-left",
+            "misaligned-style", "unfit-part"]) {
+            const input = { jitter, h, preferred, mode, separator };
+            try { verifyMergedRow(planTableTitleLayouts, input); }
+            catch (cause) { throw new Error(JSON.stringify(input), { cause }); }
             mergedStates++;
           }
   const mergedMutants = [
     ["omit fused inference", s => s.replace("observedLabel ? null : fusedContentsTitle", "true ? null : fusedContentsTitle"), "supported"],
     ["accept disagreeing OCR and translation", s => s.replace("source.number !== translated.number", "false"), "disagreement"],
     ["accept unrelated terminal digits", s => s.replace("!(previous.number < source.number && source.number < next.number)", "false"), "out-of-order"],
+    ["split digits attached to a word", s => s.replace("/[\\p{L}\\p{N}]$/u.test(prefix)", "false")
+      .replace("if (!separator && !CLOSING_DELIMITER.test(body)) return null;", "if (false) return null;"),
+      "attached-digit"],
+    ["require an intact OCR closing delimiter", s => s.replace("if (!separator && !CLOSING_DELIMITER.test(body)) return null;", "if (!CLOSING_DELIMITER.test(body)) return null;"), "ocr-delimiter"],
+    ["reject an OCR trailing mark on the source", s => s.replace("terminalNumber(title.source, { source: true })", "terminalNumber(title.source)"), "trailing-mark"],
+    ["require a tight merged right rail", s => s.replace("1.25 * height", "0.1 * height"), "supported"],
+    ["override a mismatched explicit alignment", s => s.replace(
+      'style.align === "right" || (style.align === "left" && columnAlignment(seeds, "title") !== "left")',
+      "false"), "misaligned-style"],
     ["ignore moved chapter", s => s.replace("else if (moved || (", "else if (false || ("), "moved-chapter"],
     ["publish title without numeric suffix", s => s.replace("else result.delete(row.title);", "else if (!body) result.delete(row.title);"), "unfit-part"],
   ];
@@ -254,7 +275,8 @@ export async function verifyTableTypography() {
     const changed = mutate(source);
     assert.notEqual(changed, source, "fused negative control did not edit source: " + name);
     const { planTableTitleLayouts: mutant } = await import("data:text/javascript;base64," + Buffer.from(changed).toString("base64"));
-    assert.throws(() => verifyMergedRow(mutant, { jitter: 5, h: 28, preferred: 24, mode, separator: " " }),
+    assert.throws(() => verifyMergedRow(mutant, { jitter: name === "require a tight merged right rail" ? 20 : 5,
+      h: 28, preferred: 24, mode, separator: " " }),
       assert.AssertionError, name);
   }
   return { states, mergedStates, negativeControls: negatives.length + mergedMutants.length };

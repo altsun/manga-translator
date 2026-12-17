@@ -633,9 +633,10 @@ try {
       const h = [22, 30, 28, 30, 26, 28, 28, 28, 30][i];
       const text = i === 2 ? "[THE LONGER CHAPTER TITLE] 27" : i === 8 ? "H".repeat(180) : "H";
       // Legacy recognition put title and page 27 in one oversized region.
-      // Its source box extends 5px past the consensus right rail.
-      const mid = cell({ x: i === 3 ? 120 : 116, y: center - h/2, w: i === 2 ? 363 : i % 2 ? 166 : 192, h },
-        text, i === 2 ? "[Original title 3]27" : "Original title " + (i + 1));
+      // Its padded box extends past the right rail, while OCR damaged the
+      // closing delimiter and appended a full stop after the page number.
+      const mid = cell({ x: i === 3 ? 120 : 116, y: center - h/2, w: i === 2 ? 383 : i % 2 ? 166 : 192, h },
+        text, i === 2 ? "[Original title 3| 27. " : "Original title " + (i + 1));
       if (i === 6) {
         mid.custom = true;
         mid.style.size = 11;

@@ -142,3 +142,7 @@ The production path must give the default titles one measured size, preserve
 manual and non-TOC styles, leave the row gutters clear, and produce matching
 comparison, PNG and ZIP pixels. All inputs are synthetic; there is no OCR,
 external font download, translation service, or native Safari in this check.
+Its merged title/page row also models the Chapter 7 failure mode: the legacy
+OCR box extends past the page rail and its source string has a damaged closing
+delimiter plus a trailing full stop. The row must still split into one shared
+title size and a rail-aligned page number without changing the saved region.
