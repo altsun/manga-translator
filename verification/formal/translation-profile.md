@@ -4,6 +4,7 @@ Run these commands from the repository root:
 
 ```powershell
 node verification/formal/check-translation-profile.mjs
+node verification/formal/check-export-review.mjs
 node --test test/translation-profile.test.js test/gemini-request.test.js test/gemini-batch.test.js test/workspace-archive.test.js
 npm run verify:formal
 ```
@@ -58,6 +59,20 @@ independent oracles:
 affected-region witnesses; manual edits remain byte-identical when excluded. Three negative
 controls reject tier-blind selection, manual-edit invalidation and warning-driven rewriting.
 
+## Export review gate
+
+The companion checker `verification/formal/check-export-review.mjs` extracts
+`pendingProfileReviewRegions` and `confirmProfileReviewForExport` from `src/main.js` and executes
+them against an independent oracle. It exhausts 480 page/region selection states and 960
+confirmation outcomes for proceed/cancel decisions, including pending and keep-original pages,
+kept regions, blank text, already accepted regions, warning/stale flags and malformed keep values.
+A multi-region witness verifies that one confirmation covers every and only pending region while
+leaving pending-page, kept-page and excluded-region data unchanged. Two static call-order checks
+verify that standalone PNG and ZIP handlers request review before encoding or downloading.
+Five behavior mutants (skipping keep-original pages, re-requesting accepted reviews, ignoring
+cancel, omitting persistence and accepting only the first region) and one missing-handler-gate
+mutant are rejected.
+
 ## Tool, assumptions and limits
 
 - Tool: plain Node.js executable checker (`node --version` recorded in the delivery result).
@@ -66,3 +81,7 @@ controls reject tier-blind selection, manual-edit invalidation and warning-drive
 - Gemini's semantic compliance, actual API output, browser DOM rendering, IndexedDB durability
   and asynchronous UI event ordering are environmental and are not proved by this checker.
   They are covered by unit tests, persistence round-trips and the formal/integration suites.
+- The export-review model assumes the browser `confirm` result is a single boolean decision and
+  that `schedulePersist` schedules persistence without synchronously throwing. Native dialog
+  rendering, IndexedDB commit timing and the actual PNG/ZIP encoder remain outside the model;
+  the export-failure verifier exercises the handlers with injected callbacks.

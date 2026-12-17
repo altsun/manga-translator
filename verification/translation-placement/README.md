@@ -70,6 +70,12 @@ or success on error, ZIP completion only when every page encodes, page
 identity in the error, unchanged project data, and release of the busy
 state. Both negative controls (continuing ZIP after failure and reporting a
 false PNG success) are rejected. The region-guide CI runs the same verifier.
+The extracted handlers include the profile-review gate added for translation
+rules, so the fixture explicitly supplies the production `keepOriginalEnabled`
+predicate and inert `confirm`/`schedulePersist` callbacks. Its empty-region
+failure traces do not approve reviews; the gate itself is checked exhaustively
+by `node verification/formal/check-export-review.mjs` as part of
+`npm run verify:formal`.
 
 The Chromium command above also passed at widths 1150 and 390 with a silently
 unavailable comparison canvas and a null PNG on the second ZIP page. It

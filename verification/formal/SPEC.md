@@ -110,12 +110,21 @@ worlds with manual-edit protection, manual chapter-note precedence, locked/prefe
 partitioning and optional whole-page context/crop association. Three negative controls reject tier-blind selection, manual invalidation and
 warning-driven rewriting.
 
+The export-review checker (`check-export-review.mjs`) directly executes the two production
+review-gate helpers extracted from `src/main.js`. It exhausts 480 page/region selection states
+and 960 confirmation outcomes over proceed/cancel decisions, pending and keep-original pages,
+kept regions, blank text, already accepted regions, warning/stale flags and malformed keep
+values. A multi-region witness verifies one confirmation covers every and only pending region
+without changing excluded state, and static call-order checks verify both PNG and ZIP handlers
+confirm before encoding or downloading. Five behavior mutants and one missing-wiring mutant are
+rejected.
+
 ## Tool and result
 
 - Tool: plain Node.js executable model checker `verification/formal/check-workspace.mjs`.
 - Method: exhaustive breadth-first exploration of the explicit transition relation for stateful
   policies, plus direct bounded exhaustive invariant checking of production preview sizing,
-  row-projection/splitting and Gemini batching/orchestration.
+  row-projection/splitting, Gemini batching/orchestration and export profile-review gating.
 - Fork metadata checker: `verification/formal/check-fork-metadata.mjs` runs first in
   `npm run verify:formal`; it reports PASS for 120 URL-policy states, the tracked product-surface
   audit, the exact `#appVersion` link, and synchronized version sources.
@@ -128,7 +137,9 @@ warning-driven rewriting.
   `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
   `paperGhostPolicy` (2,555 states and 3 rejected mutant controls),
   `geminiCompletionPolicy` (9,155 states), and
-  `translationProfilePolicy` (2,653 states, 3 rejected mutants, plus page-context part association).
+  `translationProfilePolicy` (2,653 states, 3 rejected mutants, plus page-context part association),
+  and `exportReviewPolicy` (480 selection states, 960 confirmation outcomes, one bulk witness,
+  two handler-order checks and six rejected mutants).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -173,6 +184,10 @@ warning-driven rewriting.
 - The page keep-original model verifies the shared policy, automation eligibility and production
   call-site wiring. IndexedDB/archive field round-trips and chapter-bar control geometry are outside
   this finite-state model and are exercised by unit tests and `verify:controls`.
+- The export-review model treats the browser `confirm` answer and `schedulePersist` callback as
+  environmental inputs. It proves selection, cancellation, per-region acceptance, single-pass
+  persistence and handler call order over its finite domain; native dialog rendering, IndexedDB
+  commit timing and actual encoder completion remain outside the model.
 - Row splitting presumes a standalone horizontal-text crop has a mostly uniform background and
   sparse ink, at most 262,144 pixels per read and at most 200 projected rows per crop. The model proves projection,
   separation, coordinate containment and non-mutation over its finite domains; it does not prove

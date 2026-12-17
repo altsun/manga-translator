@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { exportPageBlob, pageCanvasContext, assertPageCanvasAlive } from "../../src/render.js";
-import { pageRenderPolicy } from "../../src/page-policy.js";
+import { keepOriginalEnabled, pageRenderPolicy } from "../../src/page-policy.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const handlers = main.slice(main.indexOf("function pageRasterError("), main.indexOf("function maybeNameProject("))
@@ -63,7 +63,7 @@ async function observe(source, input, action, selected = 0) {
     setBusy: v => { globals.busy = v; }, setStatus: (...s) => statuses.push(s),
     workingImage: async p => ({ mode:p.mode }), getPageImage: async () => ({img:{}}),
     globalTextStyle: () => ({size:24}), nextFrame: async () => {}, console: {error(){}},
-    pageRenderPolicy,
+    pageRenderPolicy, keepOriginalEnabled, confirm: () => true, schedulePersist: () => {},
     download: (blob, name) => exports.push({blob,name}),
     exportPageBlob: async image => {
       if (image.mode !== "ok") throw new Error("failed raster");
@@ -161,7 +161,7 @@ async function observeReplacement(source, { kind, at, error, rename = false, cha
     setBusy: value => { ctx.busy = value; },
     setStatus: message => events.push("status:"+message),
     globalTextStyle: () => ({ size:24 }),
-    pageRenderPolicy,
+    pageRenderPolicy, keepOriginalEnabled, confirm: () => true, schedulePersist: () => {},
     workingImage: async () => ({}),
     nextFrame: async () => hit("yield"),
     exportPageBlob: async () => { hit("encode"); return {}; },
