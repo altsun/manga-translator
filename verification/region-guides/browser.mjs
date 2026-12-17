@@ -1058,6 +1058,44 @@ try {
     check(same(await decode(kept.cleanBlob), ghostBytes) && kept.regions[1].style.keep &&
       kept.brushMask?.strokes.length === 1, "Keep refusal preserves the saved raster, region, and stroke");
   }
+  // Structured translation profile: UI edits stay in a draft until Apply and persist on save.
+  {
+    const setValue = (el, value, event = "input") => {
+      el.value = value;
+      el.dispatchEvent(new Event(event, { bubbles: true }));
+    };
+    get("#btnMenu").click();
+    get("#btnProfile").click();
+    check(!get("#profileModal").classList.contains("hidden"), "profile editor opens from the translate menu");
+    get('[data-profile-tab="characters"]').click();
+    get("#profileAddCharacter").click();
+    setValue(get('#profilePane [data-char-field="name"]'), "Hùng");
+    get("#profileAddCharacter").click();
+    const names = [...frame.contentDocument.querySelectorAll('#profilePane [data-char-field="name"]')];
+    setValue(names[1], "Lan");
+    get('[data-profile-tab="address"]').click();
+    get("#profileAddRule").click();
+    const speakerIds = [...get('#profilePane [data-rule-field="speakerId"]').options]
+      .map(option => option.value).filter(Boolean);
+    setValue(get('#profilePane [data-rule-field="speakerId"]'), speakerIds[0], "change");
+    const listenerIds = [...get('#profilePane [data-rule-field="listenerId"]').options]
+      .map(option => option.value).filter(Boolean);
+    setValue(get('#profilePane [data-rule-field="listenerId"]'), listenerIds[1], "change");
+    setValue(get('#profilePane [data-rule-field="selfTerm"]'), "tớ");
+    setValue(get('#profilePane [data-rule-field="addressTerm"]'), "cậu");
+    setValue(get('#profilePane [data-rule-field="enforcement"]'), "locked", "change");
+    get("#profileApply").click();
+    await until(() => get("#profileModal").classList.contains("hidden"));
+    await save();
+    const saved = await restore();
+    check(saved.translationProfile.characters.map(character => character.name).join(",") === "Hùng,Lan",
+      "profile characters persist after save");
+    check(saved.translationProfile.addressRules.length === 1 &&
+      saved.translationProfile.addressRules[0].selfTerm === "tớ" &&
+      saved.translationProfile.addressRules[0].addressTerm === "cậu" &&
+      saved.translationProfile.addressRules[0].enforcement === "locked",
+    "locked address rule persists after save");
+  }
   document.querySelector("#verdict").textContent = "PASS";
 } catch (error) {
   document.querySelector("#verdict").textContent = "FAIL " + (error.stack || error.message);

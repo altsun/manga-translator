@@ -2,6 +2,7 @@ import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./uti
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
+import { defaultTranslationProfile, normalizeTranslationProfile } from "./translation-profile.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -17,6 +18,8 @@ export function createState() {
     tm: [],
     styles: [],
     palette: [],
+    translationProfile: defaultTranslationProfile(),
+    profileHistory: [],
     settings: { ocrLang: "jpn", ocrMode: "region", threshold: 0.4, transDir: "en-vi", transProvider: "gemini", geminiModel: "gemini-3.1-flash-lite", geminiLimits: { rpm: 15, tpm: 250000, rpd: 500 }, useTM: true, autoFont: true, webgpu: true, toolsPos: "center", style: defaultStyle(24) },
     display: { scale: 1, fit: true, showBoxes: true, compare: true, filter: null },
   };
@@ -108,7 +111,7 @@ async function writeProject(state) {
             regions: page.regions,
           });
         }
-        meta.put({ revision: nextRevision, name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [] }, "state");
+        meta.put({ revision: nextRevision, name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], translationProfile: normalizeTranslationProfile(state.translationProfile), profileHistory: Array.isArray(state.profileHistory) ? state.profileHistory.slice(-10) : [] }, "state");
       };
     };
     t.oncomplete = () => {
@@ -133,7 +136,10 @@ export async function restore() {
   ]);
   savedRevision = meta?.revision ?? null;
   const hasGlossary = (meta?.glossary || []).length || (meta?.tm || []).length || !!meta?.name;
-  if (!pages.length && !hasGlossary) return null;
+  const hasProfile = !!meta?.translationProfile &&
+    (JSON.stringify(normalizeTranslationProfile(meta.translationProfile)) !== JSON.stringify(defaultTranslationProfile()) ||
+      (meta?.profileHistory || []).length > 0);
+  if (!pages.length && !hasGlossary && !hasProfile) return null;
   const state = createState();
   const byId = new Map(pages.map((p) => [p.id, p]));
   const order = meta?.order || pages.map((p) => p.id);
@@ -150,6 +156,13 @@ export async function restore() {
   state.tm = meta?.tm || [];
   state.styles = meta?.styles || [];
   state.palette = meta?.palette || [];
+  state.translationProfile = normalizeTranslationProfile(meta?.translationProfile);
+  state.profileHistory = Array.isArray(meta?.profileHistory) ? meta.profileHistory.slice(-10).map((entry) => ({
+    id: typeof entry?.id === "string" ? entry.id : uid("rev"),
+    at: typeof entry?.at === "string" ? entry.at : "",
+    reason: typeof entry?.reason === "string" ? entry.reason : "",
+    profile: normalizeTranslationProfile(entry?.profile),
+  })) : [];
   if (meta?.settings) Object.assign(state.settings, meta.settings);
   state.settings.autoFont = state.settings.autoFont !== false;
   state.settings.style = normalizeStoredStyle(state.settings.style, 24);
@@ -209,7 +222,7 @@ export async function exportProject(state) {
   }
   zip.file(
     "project.json",
-    JSON.stringify({ version: 1, app: "manga-translator", name: state.name || "", activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], pages }, null, 2),
+    JSON.stringify({ version: 1, app: "manga-translator", name: state.name || "", activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], translationProfile: normalizeTranslationProfile(state.translationProfile), profileHistory: Array.isArray(state.profileHistory) ? state.profileHistory.slice(-10) : [], pages }, null, 2),
   );
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
@@ -325,6 +338,13 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
   state.styles = archiveList(data.styles);
   state.palette = [...new Set(archiveList(data.palette)
     .map((color) => normalizeHexColor(color, null)).filter(Boolean))];
+  state.translationProfile = normalizeTranslationProfile(data.translationProfile);
+  state.profileHistory = archiveList(data.profileHistory).filter(archiveObject).slice(-10).map((entry) => ({
+    id: typeof entry.id === "string" ? entry.id : uid("rev"),
+    at: typeof entry.at === "string" ? entry.at : "",
+    reason: typeof entry.reason === "string" ? entry.reason : "",
+    profile: normalizeTranslationProfile(entry.profile),
+  }));
   if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject)) {
     throw new Error("Dữ liệu project không hợp lệ.");
   }

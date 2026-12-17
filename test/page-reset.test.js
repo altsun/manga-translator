@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canResetPage, keepOriginalEnabled, originalPage } from "../src/page-policy.js";
 import { makeChapter, makeProject, projectMetadata, projectAssets, hydrateProject } from "../src/workspace-model.js";
+import { normalizeTranslationProfile } from "../src/translation-profile.js";
 
 // Exercise the actual click, selection and history handlers without an AI model.
 // Storage, DOM, timers and confirm are controllable boundary ports.
@@ -37,7 +38,7 @@ function editor(options = {}) {
   const timer = name => ({ cancel: () => cancelled.push(name) });
   const els = { pageImg: {}, projectName: {}, pagesList: { querySelector: noop }, btnResetPage: {}, btnUndo: {}, btnRedo: {} };
   const env = {
-    state, canResetPage, keepOriginalEnabled, originalPage, els,
+    state, canResetPage, keepOriginalEnabled, originalPage, normalizeTranslationProfile, els,
     selectedId: "r", drag: null, drawStart: null, currentStroke: null, brushMode: false, drawMode: false,
     projectDirty: false, projectOpen: { active: false }, queueRunning: false, autoRunning: false, busy: false,
     debounce: () => timer("history"), refresh: timer("refresh"), persistSoon: timer("persist"),

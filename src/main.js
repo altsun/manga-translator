@@ -8,6 +8,7 @@ import {
   containsPoint,
   center,
   nextFrame,
+  uid,
   TOOLS_POSITIONS,
   normalizeToolsPosition,
   normalizeHexColor,
@@ -15,9 +16,34 @@ import {
 import { detect, CLASS_LABEL_VI, clearDetector } from "./detector.js";
 import { splitImageTextDetectionRows } from "./detection-rows.js";
 import { preserveTrailingNumber } from "./translation-text.js";
+import {
+  ADDRESS_GROUPS,
+  ENFORCEMENT_MODES,
+  FIDELITY_LEVELS,
+  FORMALITY_LEVELS,
+  HONORIFIC_MODES,
+  LOCALIZATION_LEVELS,
+  POLITENESS_LEVELS,
+  PROFILE_TEXT_TYPES,
+  PROFILE_TEXT_TYPE_LABELS,
+  STYLE_PRESETS,
+  buildProfilePromptGuidance,
+  glossarySignature,
+  markProfileStale,
+  mergeProfileDraft,
+  normalizeGlossaryEntries,
+  normalizeProfileMetadata,
+  normalizeTranslationProfile,
+  preserveManualChapterNotes,
+  profileChangeImpact,
+  profileDiffSummary,
+  profileValidationErrors,
+  resolveAddressRule,
+  validateRegionTranslation,
+} from "./translation-profile.js";
 import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
-import { geminiTranslatePage, listGeminiModels } from "./gemini.js";
+import { geminiProfileAssistant, geminiTranslatePage, listGeminiModels } from "./gemini.js";
 import {
   geminiTargets,
   geminiVisualKeys,
@@ -214,6 +240,14 @@ const els = {
   urlFetch: $("urlFetch"),
   urlExtract: $("urlExtract"),
   urlCancel: $("urlCancel"),
+  btnProfile: $("btnProfile"),
+  profileModal: $("profileModal"),
+  profileClose: $("profileClose"),
+  profileTabs: $("profileTabs"),
+  profilePane: $("profilePane"),
+  profileStatus: $("profileStatus"),
+  profileCancel: $("profileCancel"),
+  profileApply: $("profileApply"),
   btnGlossary: $("btnGlossary"),
   btnAuto: $("btnAuto"),
   btnAutoAll: $("btnAutoAll"),
@@ -903,6 +937,8 @@ function cloneModel(s) {
     tm: structuredClone(s.tm || []),
     styles: structuredClone(s.styles || []),
     palette: structuredClone(s.palette || []),
+    translationProfile: structuredClone(normalizeTranslationProfile(s.translationProfile)),
+    profileHistory: structuredClone(s.profileHistory || []),
     pages: s.pages.map((p) => ({
       ...p, // Includes pending reader slots, stable source IDs and indices.
       brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
@@ -959,6 +995,8 @@ function applySnapshot(snap) {
   state.tm = structuredClone(snap.tm || []);
   state.styles = structuredClone(snap.styles || []);
   state.palette = structuredClone(snap.palette || []);
+  state.translationProfile = normalizeTranslationProfile(snap.translationProfile);
+  state.profileHistory = structuredClone(snap.profileHistory || []);
   state.pages = snap.pages.map((p) => ({
     ...p, thumb: oldThumbs.get(p.id) || null,
     regions: structuredClone(p.regions),
@@ -1076,6 +1114,10 @@ async function activateProject(next, message = "") {
   if (!state.settings.style) state.settings.style = defaultStyle(24);
   if (!state.styles) state.styles = [];
   if (!state.palette) state.palette = [];
+  state.translationProfile = normalizeTranslationProfile(state.translationProfile);
+  if (!Array.isArray(state.profileHistory)) state.profileHistory = [];
+  state.glossary = normalizeGlossaryEntries(state.glossary);
+  revalidateProject();
   els.projectName.value = state.name || "";
   els.threshold.value = state.settings.threshold ?? 0.4;
   els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
@@ -2983,10 +3025,17 @@ function renderRegionsList() {
   }
   page.regions.forEach((r, i) => {
     const div = document.createElement("div");
-    div.className = "region-item" + (r.id === selectedId ? " active" : "") + (r.style.keep ? " keep" : "");
+    const warnings = (r.validationWarnings || []).length;
+    div.className = "region-item" + (r.id === selectedId ? " active" : "") + (r.style.keep ? " keep" : "") +
+      (r.profileStale ? " stale" : "") + (warnings ? " warning" : "") + (r.manual ? " manual-edit" : "");
     const dst = r.style.keep ? "— giữ nguyên —" : r.text || "— chưa dịch —";
+    const badges = [
+      r.manual ? '<span class="badge-profile">tay</span>' : "",
+      r.profileStale ? '<span class="badge-profile">cần dịch lại</span>' : "",
+      warnings ? `<span class="badge-profile">${warnings} cảnh báo</span>` : "",
+    ].join("");
     div.innerHTML = `<span class="src">${i + 1}. ${escapeHtml(r.source || CLASS_LABEL_VI[r.cls] || r.cls)}</span>
-      <span class="dst">${escapeHtml(dst)}</span>`;
+      <span class="dst">${escapeHtml(dst)}${badges}</span>`;
     div.addEventListener("click", () => select(r.id));
     els.regionList.appendChild(div);
   });
@@ -3020,6 +3069,31 @@ function renderFields() {
 
   const activePreset = matchingPreset(r);
   const activePresetId = activePreset ? activePreset.id : null;
+  const profileState = normalizeTranslationProfile(state.translationProfile);
+  const chapterNumber = activeChapterNumber();
+  const addressResolution = resolveAddressRule(profileState, {
+    speakerId: r.speakerId || "",
+    listenerId: r.listenerId || "",
+    chapterNumber,
+  });
+  const ruleNote = addressResolution.conflict
+    ? "Xung đột quy tắc xưng hô — mở Hồ sơ dịch để xử lý."
+    : addressResolution.rule
+      ? `${addressResolution.rule.label || "Quy tắc"} · ${addressResolution.rule.enforcement === "locked" ? "khóa cứng" : "ưu tiên"} · tự xưng “${addressResolution.rule.selfTerm || "…"}”, gọi “${addressResolution.rule.addressTerm || "…"}”`
+      : "";
+  const characterOptions = (selected) => [
+    '<option value="">— chưa gán —</option>',
+    ...profileState.characters.map((character) =>
+      `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name)}</option>`),
+  ].join("");
+  const profileWarnings = Array.isArray(r.validationWarnings) ? r.validationWarnings : [];
+  const profileWarningHtml = profileWarnings.length
+    ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${profileWarnings
+        .map((warning) => `<li>${escapeHtml(warning.message || warning)}</li>`).join("")}</ul></div>`
+    : "";
+  const staleHtml = r.profileStale
+    ? `<div class="profile-warning-box"><b>Bản dịch có thể đã cũ.</b> Hồ sơ dịch đã thay đổi sau lần dịch này; bản cũ được giữ nguyên và không tự ghi đè.</div>`
+    : "";
 
   els.fields.innerHTML = `
     <div class="inline-title">
@@ -3039,6 +3113,27 @@ function renderFields() {
     </div>
     <textarea id="fldText" aria-describedby="fldOverflow" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
     <p id="fldOverflow" role="status" style="margin:0"></p>
+    ${staleHtml}
+    ${profileWarningHtml}
+    <div class="field-assignment">
+      <div class="inline-title">
+        <label style="margin:0">Người nói → người nghe</label>
+        <span class="assign-state${r.assignmentConfirmed ? " confirmed" : ""}">${r.assignmentConfirmed ? "Đã xác nhận" : (r.speakerId || r.listenerId) ? "AI đề xuất — chưa xác nhận" : "Chưa gán"}</span>
+      </div>
+      ${profileState.characters.length ? `
+        <div class="grid2">
+          <label>Người nói<select id="fldSpeaker">${characterOptions(r.speakerId || "")}</select></label>
+          <label>Người nghe<select id="fldListener">${characterOptions(r.listenerId || "")}</select></label>
+        </div>` : '<p class="muted">Chưa có nhân vật trong hồ sơ. Mở “Hồ sơ dịch” để thêm hoặc để AI soạn bản nháp.</p>'}
+      ${ruleNote ? `<p class="profile-hint">Quy tắc đang áp dụng: ${escapeHtml(ruleNote)}</p>` : ""}
+      <div class="field-profile-tools">
+        ${profileState.characters.length ? '<button id="btnConfirmAssignment" type="button">Xác nhận cặp</button>' : ""}
+        <button id="btnOpenProfileFromField" type="button">Hồ sơ dịch…</button>
+        ${(r.speakerId || r.listenerId) ? '<button id="btnQuickAddressRule" type="button">Lưu xưng hô thành quy tắc…</button>' : ""}
+        <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>Lưu cụm từ vào glossary</button>
+        ${profileWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
+      </div>
+    </div>
 
     <div>
       <label>Nguyên văn (OCR)</label>
@@ -3242,12 +3337,75 @@ function renderFields() {
 
   on("#fldText", "input", (e) => {
     r.text = e.target.value;
+    r.manual = true;
+    r.profileStale = false;
+    r.profileStaleAt = null;
+    r.profileStaleReason = "";
+    r.appliedSelfTerm = "";
+    r.appliedAddressTerm = "";
+    r.validationWarnings = validateRegionTranslation({
+      profile: state.translationProfile,
+      glossary: state.glossary,
+      region: r,
+      chapterNumber: activeChapterNumber(),
+    });
+    r.reviewAccepted = false;
     tmRememberSoon(r.source, r.text);
     renderOverlay();
     renderRegionsList();
     updatePageInfo();
     if (activePage()) updatePageBadge(activePage().id);
     persistSoon();
+  });
+  on("#fldSpeaker", "change", (e) => {
+    r.speakerId = e.target.value;
+    r.assignmentConfirmed = true;
+    revalidateRegion(r);
+    renderFields();
+    renderRegionsList();
+    persistSoon();
+  });
+  on("#fldListener", "change", (e) => {
+    r.listenerId = e.target.value;
+    r.assignmentConfirmed = true;
+    revalidateRegion(r);
+    renderFields();
+    renderRegionsList();
+    persistSoon();
+  });
+  on("#btnConfirmAssignment", "click", () => {
+    r.assignmentConfirmed = Boolean(r.speakerId || r.listenerId);
+    revalidateRegion(r);
+    renderFields();
+    renderRegionsList();
+    persistSoon();
+    setStatus(r.assignmentConfirmed ? "Đã xác nhận người nói/người nghe cho bong bóng." : "Hãy chọn ít nhất một nhân vật trước khi xác nhận.", false, r.assignmentConfirmed);
+  });
+  on("#btnOpenProfileFromField", "click", () => openProfileModal());
+  on("#btnQuickAddressRule", "click", () => {
+    profileDraft = normalizeTranslationProfile(state.translationProfile);
+    profileDraft.addressRules.push({
+      id: uid("rule"),
+      label: r.assignmentConfirmed ? "Từ bong bóng đã xác nhận" : "Từ bong bóng đang sửa",
+      speakerId: r.speakerId || "",
+      listenerId: r.listenerId || "",
+      listenerGroup: "",
+      selfTerm: r.appliedSelfTerm || "",
+      addressTerm: r.appliedAddressTerm || "",
+      enforcement: r.assignmentConfirmed ? "locked" : "soft",
+      startChapter: null,
+      endChapter: null,
+    });
+    openProfileModal("address");
+    setProfileStatus("Đã điền sẵn quy tắc từ bong bóng. Chọn phạm vi chương/mức thực thi rồi bấm “Áp dụng thay đổi”.");
+  });
+  on("#btnQuickGlossary", "click", () => quickPromoteToGlossary(r));
+  on("#btnAcceptWarnings", "click", () => {
+    r.reviewAccepted = true;
+    renderFields();
+    renderRegionsList();
+    persistSoon();
+    setStatus("Đã chấp nhận ngoại lệ cho cảnh báo của bong bóng này.", false, true);
   });
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
@@ -3264,6 +3422,17 @@ function renderFields() {
   });
   on("#btnUseSource", "click", () => {
     r.text = r.source;
+    r.manual = true;
+    r.profileStale = false;
+    r.appliedSelfTerm = "";
+    r.appliedAddressTerm = "";
+    r.reviewAccepted = false;
+    r.validationWarnings = validateRegionTranslation({
+      profile: state.translationProfile,
+      glossary: state.glossary,
+      region: r,
+      chapterNumber: activeChapterNumber(),
+    });
     renderOverlay();
     renderRegionsList();
     renderFields();
@@ -3773,8 +3942,22 @@ function translationMemoryMatches(page) {
   }
   return matches;
 }
-function applyTranslationMemory(matches) {
-  for (const [region, text] of matches) region.text = text;
+function applyTranslationMemory(matches, page = null) {
+  const targetPage = page || activePage();
+  for (const [region, text] of matches) {
+    region.text = text;
+    region.manual = false;
+    region.profileStale = false;
+    region.profileStaleAt = null;
+    region.profileStaleReason = "";
+    region.reviewAccepted = false;
+    region.validationWarnings = validateRegionTranslation({
+      profile: state.translationProfile,
+      glossary: state.glossary,
+      region,
+      chapterNumber: chapterNumberForPage(targetPage),
+    });
+  }
 }
 
 async function runTranslate(pageArg, options) {
@@ -3988,6 +4171,14 @@ async function runOfflineTranslate(pageArg, { canPublish } = {}) {
       const t = typeof out[i] === "string" ? preserveTrailingNumber(r.source, out[i]) : "";
       if (typeof t === "string" && t.trim() && !r.style.keep && !(r.text || "").trim()) {
         r.text = t;
+        r.manual = false;
+        r.profileStale = false;
+        r.validationWarnings = validateRegionTranslation({
+          profile: state.translationProfile,
+          glossary: state.glossary,
+          region: r,
+          chapterNumber: chapterNumberForPage(page),
+        });
         tmRemember(r.source, t);
       }
     });
@@ -4049,6 +4240,22 @@ async function buildGeminiCropImages(page, targets, keys) {
     ctx.strokeRect(bodyX - 1.5, bodyY - 1.5, bodyW + 3, bodyH + 3);
     return canvas.toDataURL("image/png");
   });
+}
+
+async function buildGeminiPageContextImage(page) {
+  const { img } = await getPageImage(page);
+  const W = img.naturalWidth || img.width;
+  const H = img.naturalHeight || img.height;
+  if (!W || !H) return null;
+  const scale = Math.min(1, 1400 / Math.max(W, H));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(W * scale));
+  canvas.height = Math.max(1, Math.round(H * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.82);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4128,7 +4335,25 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
       const r = update.target;
       if (r.style.keep || (r.text || "").trim()) continue;
       if (update.source && !(r.source || "").trim()) r.source = update.source;
+      const profileMeta = update.meta ? normalizeProfileMetadata(update.meta, state.translationProfile) : {};
+      if (!r.assignmentConfirmed && (profileMeta.speakerId || profileMeta.listenerId)) {
+        r.speakerId = profileMeta.speakerId || r.speakerId || "";
+        r.listenerId = profileMeta.listenerId || r.listenerId || "";
+      }
+      r.appliedSelfTerm = profileMeta.appliedSelfTerm || "";
+      r.appliedAddressTerm = profileMeta.appliedAddressTerm || "";
       r.text = update.text;
+      r.manual = false;
+      r.profileStale = false;
+      r.profileStaleAt = null;
+      r.profileStaleReason = "";
+      r.reviewAccepted = false;
+      r.validationWarnings = validateRegionTranslation({
+        profile: state.translationProfile,
+        glossary: state.glossary,
+        region: r,
+        chapterNumber: chapterNumberForPage(page),
+      });
       if (r.source) tmRemember(r.source, update.text);
       completed++;
     }
@@ -4140,17 +4365,29 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
   try {
     setStatus(`Đang gửi ${targets.length} vùng cho Gemini…`, true);
     const dir = els.transDir.value;
+    const chapter = activeChapter(state);
+    const chapterNumber = chapterNumberForPage(page);
+    const profileGuidance = buildProfilePromptGuidance({
+      profile: state.translationProfile,
+      glossary: state.glossary,
+      chapterContext: chapter ? state.translationProfile.chapters?.[chapter.id] || null : null,
+      chapterNumber,
+    });
     const baseOpts = {
       apiKey: key,
       srcLang: dir.startsWith("en") ? "English" : dir.startsWith("vi") ? "Vietnamese" : "auto",
       targetLang: dir.endsWith("vi") ? "Vietnamese" : "English",
       context: state.name || "",
       glossary: state.glossary || [],
+      profileInstructions: profileGuidance,
+      includeProfileMetadata: true,
     };
     const modelOrder = [
       els.geminiModel.value,
       ...[...els.geminiModel.options].map((o) => o.value).filter((v) => v !== els.geminiModel.value),
     ];
+    const pageContextDataUrl = await buildGeminiPageContextImage(page).catch(() => null);
+    requireCurrent();
     const outcome = await translateGeminiTargets({
       targets,
       runBatch: async (batch) => {
@@ -4163,6 +4400,12 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
           images: images.map((dataUrl, index) => ({ key: keys[index], dataUrl })),
           keys,
           count: batch.length,
+          pageContextDataUrl,
+          assignments: batch.map((region) => ({
+            speakerId: region.speakerId || "",
+            listenerId: region.listenerId || "",
+            confirmed: region.assignmentConfirmed === true,
+          })),
         }, modelOrder, batch.length);
         return {
           ...result,
@@ -4394,10 +4637,41 @@ async function encodePagePng(page, preferredSize) {
   }
 }
 
+function pendingProfileReviewRegions(chapters) {
+  const pending = [];
+  for (const chapter of chapters) {
+    for (const page of chapter.pages || []) {
+      if (page.pending || keepOriginalEnabled(page)) continue;
+      for (const region of page.regions || []) {
+        if (region.style?.keep || !(region.text || "").trim()) continue;
+        const warnings = Array.isArray(region.validationWarnings) ? region.validationWarnings.length : 0;
+        if (!region.reviewAccepted && (warnings || region.profileStale)) pending.push(region);
+      }
+    }
+  }
+  return pending;
+}
+
+function confirmProfileReviewForExport(chapters, label) {
+  const pending = pendingProfileReviewRegions(chapters);
+  if (!pending.length) return true;
+  const warnings = pending.filter((region) => (region.validationWarnings || []).length).length;
+  const stale = pending.filter((region) => region.profileStale).length;
+  const message = `Trước khi ${label}, còn ${pending.length} bong bóng cần xác nhận:\n` +
+    `${warnings} bong bóng có cảnh báo quy tắc hồ sơ.\n` +
+    `${stale} bong bóng được đánh dấu có thể đã cũ sau khi hồ sơ thay đổi.\n\n` +
+    `OK = chấp nhận ngoại lệ và tiếp tục xuất · Cancel = quay lại sửa.`;
+  if (!confirm(message)) return false;
+  for (const region of pending) region.reviewAccepted = true;
+  schedulePersist();
+  return true;
+}
+
 async function exportPng() {
   const project = state;
   const page = activePage();
   if (!page) return;
+  if (!confirmProfileReviewForExport([{ pages: [page] }], "xuất PNG")) return;
   const canContinue = () => state === project && project.pages.includes(page);
   const suffix = pageRenderPolicy(page).keepOriginal ? "original" : "translated";
   const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.${suffix}.png`;
@@ -4417,6 +4691,7 @@ async function exportZipChapters(chapters, filename, label) {
     .filter((page) => !page.pending)
     .map((page, index) => ({ page, chapter, indexInChapter: index })));
   if (!jobs.length || busy) return;
+  if (!confirmProfileReviewForExport(chapters, label.toLowerCase())) return;
   const canContinue = () => {
     if (state !== project) return false;
     return jobs.every(({ page, chapter }) => project.chapters.includes(chapter) && chapter.pages.includes(page));
@@ -4748,6 +5023,552 @@ function closeUrlModal() {
   els.urlModal.classList.add("hidden");
 }
 
+/* ---------------- Hồ sơ dịch & xưng hô ---------------- */
+let profileDraft = null;
+let profileActiveTab = "style";
+let profileAssistantSummary = "";
+let profileAssistantBusy = false;
+
+function chapterNumberFor(chapter, index = state.chapters.indexOf(chapter)) {
+  if (!chapter) return null;
+  return Number.isInteger(chapter.number) ? chapter.number : Math.max(0, index) + 1;
+}
+
+function activeChapterNumber() {
+  return chapterNumberFor(activeChapter(state));
+}
+
+function chapterNumberForPage(page) {
+  for (let index = 0; index < (state.chapters || []).length; index++) {
+    const chapter = state.chapters[index];
+    if ((chapter.pages || []).includes(page)) return chapterNumberFor(chapter, index);
+  }
+  return activeChapterNumber();
+}
+
+function revalidateRegion(region, chapterNumber = activeChapterNumber()) {
+  if (!region) return [];
+  const previous = JSON.stringify(region.validationWarnings || []);
+  const next = validateRegionTranslation({
+    profile: state.translationProfile,
+    glossary: state.glossary,
+    region,
+    chapterNumber,
+  });
+  if (next.length) region.validationWarnings = next;
+  else delete region.validationWarnings;
+  if (JSON.stringify(next) !== previous) region.reviewAccepted = false;
+  return region.validationWarnings;
+}
+
+function revalidateProject() {
+  for (let index = 0; index < (state.chapters || []).length; index++) {
+    const chapter = state.chapters[index];
+    const number = chapterNumberFor(chapter, index);
+    for (const page of chapter.pages || []) {
+      if (page.pending) continue;
+      for (const region of page.regions || []) revalidateRegion(region, number);
+    }
+  }
+}
+
+function applyGlossaryImpact(before) {
+  const profile = normalizeTranslationProfile(state.translationProfile);
+  const plan = profileChangeImpact(profile, profile, {
+    chapters: state.chapters || [],
+    oldGlossary: before,
+    newGlossary: state.glossary || [],
+  });
+  markProfileStale(plan);
+  revalidateProject();
+  if (activePage()) {
+    renderRegionsList();
+    renderFields();
+  }
+  return plan;
+}
+
+function quickPromoteToGlossary(region) {
+  const src = (region?.source || "").trim();
+  const dst = (region?.text || "").trim();
+  if (!src || !dst) return;
+  if (!Array.isArray(state.glossary)) state.glossary = [];
+  const before = structuredClone(state.glossary);
+  const existing = state.glossary.find((entry) => (entry.src || "").trim() === src);
+  if (existing) {
+    existing.dst = dst;
+  } else {
+    state.glossary.push({ src, dst, note: "Lưu từ trình dịch", enforcement: "soft" });
+  }
+  state.glossary = normalizeGlossaryEntries(state.glossary);
+  applyGlossaryImpact(before);
+  renderFields();
+  renderRegionsList();
+  schedulePersist();
+  setStatus(`Đã lưu “${src}” vào glossary ở chế độ Ưu tiên. Sửa sang Khóa cứng trong Bảng thuật ngữ nếu cần.`, false, true);
+}
+
+const valuesHtml = (map, selected) => Object.entries(map)
+  .map(([value, label]) => `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`)
+  .join("");
+
+function setProfileStatus(message, error = false) {
+  if (!els.profileStatus) return;
+  els.profileStatus.textContent = message || "";
+  els.profileStatus.classList.toggle("error", error);
+}
+
+function profileDraftDirty() {
+  return !!profileDraft && JSON.stringify(normalizeTranslationProfile(profileDraft)) !==
+    JSON.stringify(normalizeTranslationProfile(state.translationProfile));
+}
+
+function renderProfileStylePane() {
+  const style = profileDraft.style;
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">Thiết lập chung cho bộ truyện; từng loại văn bản có thể ghi đè. Glossary nằm trong mục riêng ở menu Dịch.</p>
+    <div class="profile-grid">
+      <label>Phong cách chung<select id="profileStylePreset">${valuesHtml(STYLE_PRESETS, style.preset)}</select></label>
+      <label>Mức trang trọng<select id="profileFormality">${valuesHtml(FORMALITY_LEVELS, style.formality)}</select></label>
+      <label>Độ bám sát nghĩa<select id="profileFidelity">${valuesHtml(FIDELITY_LEVELS, style.fidelity)}</select></label>
+      <label>Mức Việt hóa<select id="profileLocalization">${valuesHtml(LOCALIZATION_LEVELS, style.localization)}</select></label>
+      <label>Hậu tố / danh xưng Nhật<select id="profileHonorifics">${valuesHtml(HONORIFIC_MODES, style.honorifics)}</select></label>
+    </div>
+    <label>Ghi chú văn phong tự do
+      <textarea id="profileStyleNotes" placeholder="Ví dụ: Truyện học đường, khẩu ngữ tự nhiên; tránh từ Hán Việt nặng…">${escapeHtml(style.notes)}</textarea>
+    </label>
+    <div class="profile-card-head">
+      <div class="profile-section-title">Thiết lập riêng theo loại văn bản</div>
+      <button type="button" id="profileOpenGlossary">Mở glossary…</button>
+    </div>
+    <div class="profile-list">
+      ${PROFILE_TEXT_TYPES.map((type) => {
+        const item = style.textTypes[type];
+        const choices = { inherit: "Kế thừa cài đặt chung", ...STYLE_PRESETS };
+        return `<div class="profile-card">
+          <div class="profile-card-head"><b>${escapeHtml(PROFILE_TEXT_TYPE_LABELS[type])}</b></div>
+          <div class="profile-grid">
+            <label>Phong cách<select data-profile-type="${type}" data-profile-type-field="preset">${valuesHtml(choices, item.preset)}</select></label>
+            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder="Tùy chọn…"/></label>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  const bind = (id, key, event = "change") =>
+    els.profilePane.querySelector(`#${id}`)?.addEventListener(event, (e) => {
+      style[key] = e.target.value;
+      setProfileStatus("Có thay đổi chưa áp dụng.");
+    });
+  bind("profileStylePreset", "preset");
+  bind("profileFormality", "formality");
+  bind("profileFidelity", "fidelity");
+  bind("profileLocalization", "localization");
+  bind("profileHonorifics", "honorifics");
+  bind("profileStyleNotes", "notes", "input");
+  els.profilePane.querySelectorAll("[data-profile-type]").forEach((input) => {
+    input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => {
+      style.textTypes[input.dataset.profileType][input.dataset.profileTypeField] = input.value;
+      setProfileStatus("Có thay đổi chưa áp dụng.");
+    });
+  });
+  els.profilePane.querySelector("#profileOpenGlossary")?.addEventListener("click", () => {
+    openGlossary();
+  });
+}
+
+function renderProfileCharactersPane() {
+  const characters = profileDraft.characters;
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">Chỉ tên là bắt buộc. Các trường vai trò, nhóm xã hội, tính cách và khẩu ngữ giúp AI suy luận xưng hô mặc định; đây cũng là danh sách dùng để gán người nói/người nghe.</p>
+    <div class="profile-list">
+      ${characters.length ? characters.map((character, index) => `
+        <div class="profile-card" data-character-index="${index}">
+          <div class="profile-card-head"><b>${escapeHtml(character.name || `Nhân vật ${index + 1}`)}</b><button type="button" class="danger" data-del-character="${index}">Xoá</button></div>
+          <div class="profile-grid">
+            <label>Tên *<input data-char-field="name" value="${escapeHtml(character.name)}"/></label>
+            <label>Bí danh (cách nhau bằng dấu phẩy)<input data-char-field="aliases" value="${escapeHtml(character.aliases.join(", "))}"/></label>
+            <label>Nhóm tuổi<input data-char-field="ageGroup" value="${escapeHtml(character.ageGroup)}" placeholder="học sinh, thiếu niên, trưởng thành…"/></label>
+            <label>Giới tính<input data-char-field="gender" value="${escapeHtml(character.gender)}"/></label>
+            <label>Vai trò / quan hệ xã hội<input data-char-field="role" value="${escapeHtml(character.role)}" placeholder="học sinh, giáo viên, senpai…"/></label>
+            <label>Nhóm dùng cho quy tắc “người nghe”<select data-char-field="socialGroup"><option value="">— chưa chọn —</option>${valuesHtml(ADDRESS_GROUPS, character.socialGroup)}</select></label>
+            <label>Mức lịch sự mặc định<select data-char-field="politeness">${valuesHtml(POLITENESS_LEVELS, character.politeness)}</select></label>
+            <label>Khẩu ngữ / vùng miền<input data-char-field="dialect" value="${escapeHtml(character.dialect)}"/></label>
+          </div>
+          <label>Ghi chú riêng<textarea data-char-field="notes">${escapeHtml(character.notes)}</textarea></label>
+        </div>`).join("") : '<p class="muted">Chưa có nhân vật. Bạn có thể thêm thủ công hoặc dùng tab “Trợ lý AI”.</p>'}
+    </div>
+    <div><button type="button" id="profileAddCharacter">+ Nhân vật</button></div>`;
+  els.profilePane.querySelectorAll("[data-character-index]").forEach((card) => {
+    const index = Number(card.dataset.characterIndex);
+    const character = characters[index];
+    card.querySelectorAll("[data-char-field]").forEach((input) => {
+      input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => {
+        const field = input.dataset.charField;
+        character[field] = field === "aliases"
+          ? input.value.split(",").map((item) => item.trim()).filter(Boolean)
+          : input.value;
+        if (field === "name") card.querySelector("b").textContent = input.value || `Nhân vật ${index + 1}`;
+        setProfileStatus("Có thay đổi chưa áp dụng.");
+      });
+    });
+  });
+  els.profilePane.querySelectorAll("[data-del-character]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const index = Number(button.dataset.delCharacter);
+      const removed = profileDraft.characters[index];
+      profileDraft.characters.splice(index, 1);
+      if (removed) {
+        for (const rule of profileDraft.addressRules) {
+          if (rule.speakerId === removed.id) rule.speakerId = "";
+          if (rule.listenerId === removed.id) rule.listenerId = "";
+        }
+      }
+      renderProfilePane();
+    });
+  });
+  els.profilePane.querySelector("#profileAddCharacter")?.addEventListener("click", () => {
+    profileDraft.characters.push({
+      id: uid("char"), name: "", aliases: [], ageGroup: "", gender: "", role: "",
+      socialGroup: "", politeness: "neutral", dialect: "", notes: "",
+    });
+    renderProfilePane();
+    els.profilePane.querySelector("[data-char-field=\"name\"]")?.focus();
+  });
+}
+
+function renderProfileAddressPane() {
+  const characters = profileDraft.characters;
+  const errors = profileValidationErrors(profileDraft);
+  const characterOptions = (selected) => [
+    '<option value="">— mọi nhân vật —</option>',
+    ...characters.map((character) => `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name || character.id)}</option>`),
+  ].join("");
+  const listenerOptions = (selected) => [
+    '<option value="">— theo nhóm / mọi người —</option>',
+    ...characters.map((character) => `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name || character.id)}</option>`),
+  ].join("");
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">Ưu tiên: cặp người nói → người nghe cụ thể &gt; người nói + nhóm người nghe &gt; mặc định nhân vật &gt; toàn truyện. Trong cùng mức, khoảng chương hẹp hơn thắng. Có thể dùng “tớ/mình” hoặc “cậu/bạn” để cho phép nhiều cách.</p>
+    ${errors.length ? `<div class="profile-error-box"><b>Chưa thể áp dụng</b><ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul></div>` : ""}
+    <div class="profile-list">
+      ${profileDraft.addressRules.length ? profileDraft.addressRules.map((rule, index) => `
+        <div class="profile-card" data-rule-index="${index}">
+          <div class="profile-card-head">
+            <b>${escapeHtml(rule.label || `Quy tắc ${index + 1}`)}</b>
+            <button type="button" class="danger" data-del-rule="${index}">Xoá</button>
+          </div>
+          <div class="profile-grid three">
+            <label>Tên giai đoạn / ghi chú ngắn<input data-rule-field="label" value="${escapeHtml(rule.label)}" placeholder="Ví dụ: sau khi thân thiết"/></label>
+            <label>Người nói<select data-rule-field="speakerId">${characterOptions(rule.speakerId)}</select></label>
+            <label>Người nghe cụ thể<select data-rule-field="listenerId">${listenerOptions(rule.listenerId)}</select></label>
+            <label>Hoặc nhóm người nghe<select data-rule-field="listenerGroup" ${rule.listenerId ? "disabled" : ""}><option value="">— không dùng nhóm —</option>${valuesHtml(ADDRESS_GROUPS, rule.listenerGroup)}</select></label>
+            <label>Tự xưng<input data-rule-field="selfTerm" value="${escapeHtml(rule.selfTerm)}" placeholder="tớ / mình / em…"/></label>
+            <label>Cách gọi người nghe<input data-rule-field="addressTerm" value="${escapeHtml(rule.addressTerm)}" placeholder="cậu / bạn / thầy…"/></label>
+            <label>Mức thực thi<select data-rule-field="enforcement">${valuesHtml(ENFORCEMENT_MODES, rule.enforcement)}</select></label>
+            <label>Từ chương<input data-rule-field="startChapter" type="number" min="1" value="${rule.startChapter ?? ""}" placeholder="không giới hạn"/></label>
+            <label>Đến chương<input data-rule-field="endChapter" type="number" min="1" value="${rule.endChapter ?? ""}" placeholder="không giới hạn"/></label>
+          </div>
+        </div>`).join("") : '<p class="muted">Chưa có quy tắc xưng hô. Hãy thêm một quy tắc hoặc để AI soạn bản nháp từ mô tả truyện.</p>'}
+    </div>
+    <div><button type="button" id="profileAddRule">+ Quy tắc xưng hô</button></div>`;
+  els.profilePane.querySelectorAll("[data-rule-index]").forEach((card) => {
+    const index = Number(card.dataset.ruleIndex);
+    const rule = profileDraft.addressRules[index];
+    card.querySelectorAll("[data-rule-field]").forEach((input) => {
+      input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => {
+        const field = input.dataset.ruleField;
+        if (field === "startChapter" || field === "endChapter") {
+          const number = Number(input.value);
+          rule[field] = input.value === "" ? null : (Number.isInteger(number) && number > 0 ? number : null);
+        } else {
+          rule[field] = input.value;
+          if (field === "listenerId" && input.value) {
+            rule.listenerGroup = "";
+            const group = card.querySelector('[data-rule-field="listenerGroup"]');
+            if (group) { group.value = ""; group.disabled = true; }
+          }
+          if (field === "listenerId" && !input.value) {
+            const group = card.querySelector('[data-rule-field="listenerGroup"]');
+            if (group) group.disabled = false;
+          }
+          if (field === "listenerGroup" && input.value) {
+            rule.listenerId = "";
+            const listener = card.querySelector('[data-rule-field="listenerId"]');
+            if (listener) listener.value = "";
+          }
+        }
+        setProfileStatus("Có thay đổi chưa áp dụng.");
+        if (field === "listenerId" || field === "listenerGroup" || field === "startChapter" || field === "endChapter") {
+          // Re-render only after blur/change to keep typing focused for text fields.
+          if (input.tagName === "SELECT") renderProfilePane();
+        }
+      });
+    });
+  });
+  els.profilePane.querySelectorAll("[data-del-rule]").forEach((button) => {
+    button.addEventListener("click", () => {
+      profileDraft.addressRules.splice(Number(button.dataset.delRule), 1);
+      renderProfilePane();
+    });
+  });
+  els.profilePane.querySelector("#profileAddRule")?.addEventListener("click", () => {
+    profileDraft.addressRules.push({
+      id: uid("rule"), label: "", speakerId: "", listenerId: "", listenerGroup: "",
+      selfTerm: "", addressTerm: "", enforcement: "soft", startChapter: null, endChapter: null,
+    });
+    renderProfilePane();
+  });
+}
+
+function renderProfileChapterPane() {
+  const chapter = activeChapter(state);
+  if (!chapter) {
+    els.profilePane.innerHTML = '<p class="muted">Chưa có chương đang mở.</p>';
+    return;
+  }
+  const entry = profileDraft.chapters[chapter.id] || { summary: "", castNotes: "", manualNotes: "" };
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">Áp dụng cho <b>${escapeHtml(chapterLabel(chapter))}</b>. AI có thể cập nhật tóm tắt và ghi chú nhân vật; ghi chú thủ công đã xác nhận luôn được ưu tiên và không bị AI ghi đè.</p>
+    <label>Ghi chú thủ công đã xác nhận (ưu tiên cao nhất)
+      <textarea id="profileChapterManual" placeholder="Ví dụ: Chương này Lan giận Hùng nên tạm xưng tao–mày; cả hai vẫn là học sinh…">${escapeHtml(entry.manualNotes)}</textarea>
+    </label>
+    <label>Tóm tắt chương — bản nháp AI / ngữ cảnh
+      <textarea id="profileChapterSummary" placeholder="Tóm tắt những sự kiện đã xảy ra trong chương…">${escapeHtml(entry.summary)}</textarea>
+    </label>
+    <label>Nhân vật có mặt &amp; trạng thái quan hệ
+      <textarea id="profileChapterCast" placeholder="Ví dụ: Hùng, Lan. Họ đang cãi nhau sau buổi học…">${escapeHtml(entry.castNotes)}</textarea>
+    </label>
+    <div class="region-actions">
+      <button type="button" id="profileDraftChapterAI">AI cập nhật ngữ cảnh chương</button>
+    </div>`;
+  const bind = (id, key) => els.profilePane.querySelector(`#${id}`)?.addEventListener("input", (e) => {
+    profileDraft.chapters[chapter.id] = entry;
+    entry[key] = e.target.value;
+    setProfileStatus("Có thay đổi chưa áp dụng.");
+  });
+  bind("profileChapterManual", "manualNotes");
+  bind("profileChapterSummary", "summary");
+  bind("profileChapterCast", "castNotes");
+  els.profilePane.querySelector("#profileDraftChapterAI")?.addEventListener("click", () => {
+    void runProfileAssistant({
+      mode: "chapter",
+      instruction: "Tóm tắt chương hiện tại và cập nhật nhân vật có mặt/trạng thái quan hệ dựa trên văn bản quan sát được. Không sửa manualNotes.",
+    });
+  });
+}
+
+function collectProfileSamples() {
+  const chapter = activeChapter(state);
+  if (!chapter) return [];
+  const samples = [];
+  let size = 0;
+  for (const page of chapter.pages || []) {
+    if (page.pending) continue;
+    for (const region of page.regions || []) {
+      const parts = [];
+      if ((region.source || "").trim()) parts.push(`SRC: ${region.source.trim()}`);
+      if ((region.text || "").trim()) parts.push(`VI: ${region.text.trim()}`);
+      if (!parts.length) continue;
+      const line = parts.join(" | ");
+      if (size + line.length > 14000 || samples.length >= 120) return samples;
+      samples.push(line);
+      size += line.length;
+    }
+  }
+  return samples;
+}
+
+function renderProfileAssistantPane() {
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">AI chỉ tạo hoặc sửa <b>bản nháp hồ sơ</b>. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.</p>
+    ${profileAssistantSummary ? `<div class="profile-warning-box"><b>Đề xuất AI đã nạp vào bản nháp</b><br/>${escapeHtml(profileAssistantSummary)}</div>` : ""}
+    <label>Yêu cầu bằng ngôn ngữ tự nhiên
+      <textarea id="profileAssistantInstruction" placeholder="Ví dụ: Thêm Hùng và Lan là học sinh cùng lớp, bình thường xưng tớ–cậu. Từ chương 5 đến 7 hai người giận nhau nên dùng tao–mày. Giữ tên riêng Nhật."></textarea>
+    </label>
+    <label class="inline"><input type="checkbox" id="profileAssistantSamples" checked/> Gửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng</label>
+    <div class="region-actions">
+      <button type="button" id="profileRunAssistant" class="primary" ${profileAssistantBusy ? "disabled" : ""}>${profileAssistantBusy ? "AI đang soạn…" : "AI đề xuất hồ sơ"}</button>
+    </div>
+    <p class="profile-hint">Cần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái.</p>`;
+  els.profilePane.querySelector("#profileRunAssistant")?.addEventListener("click", () => {
+    void runProfileAssistant({
+      mode: "profile",
+      instruction: els.profilePane.querySelector("#profileAssistantInstruction")?.value || "",
+      includeSamples: els.profilePane.querySelector("#profileAssistantSamples")?.checked !== false,
+    });
+  });
+}
+
+function renderProfileHistoryPane() {
+  const rows = [...(state.profileHistory || [])].reverse();
+  els.profilePane.innerHTML = `
+    <p class="profile-hint">Mỗi lần áp dụng tạo một mốc để quay lại. Lịch sử chỉ lưu hồ sơ, không tự sửa bản dịch đã có.</p>
+    <div class="profile-list">
+      ${rows.length ? rows.map((entry, reverseIndex) => {
+        const originalIndex = state.profileHistory.indexOf(entry);
+        const profile = normalizeTranslationProfile(entry.profile);
+        return `<div class="profile-history-row">
+          <div><b>${escapeHtml(entry.reason || "Thay đổi hồ sơ")}</b>
+            <small>${escapeHtml(entry.at ? new Date(entry.at).toLocaleString("vi-VN") : "Không rõ thời gian")} · ${profile.characters.length} nhân vật · ${profile.addressRules.length} quy tắc</small>
+          </div>
+          <button type="button" data-restore-profile="${originalIndex}">Nạp vào bản nháp</button>
+        </div>`;
+      }).join("") : '<p class="muted">Chưa có lịch sử áp dụng.</p>'}
+    </div>`;
+  els.profilePane.querySelectorAll("[data-restore-profile]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const entry = state.profileHistory[Number(button.dataset.restoreProfile)];
+      if (!entry) return;
+      profileDraft = normalizeTranslationProfile(entry.profile);
+      profileActiveTab = "style";
+      renderProfileModal();
+      setProfileStatus("Đã nạp phiên bản cũ vào bản nháp. Kiểm tra rồi bấm “Áp dụng thay đổi” để khôi phục.", false);
+    });
+  });
+}
+
+function renderProfilePane() {
+  if (!profileDraft) return;
+  els.profileTabs?.querySelectorAll("[data-profile-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.profileTab === profileActiveTab);
+  });
+  if (profileActiveTab === "characters") return renderProfileCharactersPane();
+  if (profileActiveTab === "address") return renderProfileAddressPane();
+  if (profileActiveTab === "chapter") return renderProfileChapterPane();
+  if (profileActiveTab === "assistant") return renderProfileAssistantPane();
+  if (profileActiveTab === "history") return renderProfileHistoryPane();
+  return renderProfileStylePane();
+}
+
+function renderProfileModal() {
+  renderProfilePane();
+}
+
+function openProfileModal(tab = null) {
+  if (!profileDraft) profileDraft = normalizeTranslationProfile(state.translationProfile);
+  if (tab) profileActiveTab = tab;
+  profileAssistantSummary = "";
+  setProfileStatus("Đang chỉnh bản nháp hồ sơ.");
+  els.profileModal?.classList.remove("hidden");
+  renderProfileModal();
+}
+
+function closeProfileModal({ force = false } = {}) {
+  if (!els.profileModal || els.profileModal.classList.contains("hidden")) return;
+  if (!force && profileDraftDirty() && !confirm("Đóng mà không áp dụng các thay đổi hồ sơ đang sửa?")) return;
+  els.profileModal.classList.add("hidden");
+  profileDraft = null;
+  profileAssistantSummary = "";
+  setProfileStatus("");
+}
+
+async function runProfileAssistant({ mode = "profile", instruction = "", includeSamples = true } = {}) {
+  if (profileAssistantBusy) return;
+  const key = (els.geminiKey.value || "").trim();
+  if (!key) {
+    setProfileStatus("Chưa có Gemini API key — nhập trong menu ⋯ trước khi dùng trợ lý AI.", true);
+    return;
+  }
+  const chapter = activeChapter(state);
+  profileAssistantBusy = true;
+  if (profileActiveTab === "assistant") renderProfilePane();
+  setProfileStatus("Gemini đang soạn bản nháp hồ sơ…");
+  const before = normalizeTranslationProfile(profileDraft || state.translationProfile);
+  try {
+    const result = await geminiProfileAssistant({
+      apiKey: key,
+      model: els.geminiModel.value,
+      profile: before,
+      instruction,
+      chapterId: mode === "chapter" && chapter ? chapter.id : "",
+      chapterLabel: mode === "chapter" && chapter ? chapterLabel(chapter) : "",
+      samples: includeSamples ? collectProfileSamples() : [],
+      mode,
+    });
+    if (result.usage) addGeminiUsage(result.usage);
+    profileDraft = preserveManualChapterNotes(before, mergeProfileDraft(before, result.proposal, {
+      chapterId: mode === "chapter" && chapter ? chapter.id : "",
+    }));
+    profileAssistantSummary = profileDiffSummary(before, profileDraft);
+    profileActiveTab = mode === "chapter" ? "chapter" : "assistant";
+    renderProfileModal();
+    setProfileStatus(`${profileAssistantSummary} Kiểm tra các tab rồi bấm “Áp dụng thay đổi”.`, false);
+  } catch (err) {
+    console.error(err);
+    setProfileStatus(`Không soạn được hồ sơ: ${err.message}`, true);
+  } finally {
+    profileAssistantBusy = false;
+    if (profileDraft) renderProfilePane();
+  }
+}
+
+function applyProfileDraft() {
+  if (!profileDraft) return;
+  const next = normalizeTranslationProfile(profileDraft);
+  const errors = profileValidationErrors(next);
+  if (errors.length) {
+    setProfileStatus(`Chưa thể áp dụng:\n${errors.join("\n")}`, true);
+    profileActiveTab = errors.some((error) => error.includes("Quy tắc")) ? "address" : profileActiveTab;
+    renderProfileModal();
+    return;
+  }
+  const previous = normalizeTranslationProfile(state.translationProfile);
+  if (JSON.stringify(previous) === JSON.stringify(next)) {
+    setProfileStatus("Hồ sơ không có thay đổi.");
+    return;
+  }
+  const plan = profileChangeImpact(previous, next, {
+    chapters: state.chapters || [],
+    oldGlossary: state.glossary,
+    newGlossary: state.glossary,
+  });
+  if (plan.affected.length || plan.manualPreserved) {
+    const message = `Áp dụng thay đổi hồ sơ?\n\n` +
+      `${plan.affected.length} bong bóng sẽ được đánh dấu “cần dịch lại” (không bị ghi đè).\n` +
+      `${plan.manualPreserved} bản dịch đã sửa tay sẽ được giữ nguyên.`;
+    if (!confirm(message)) return;
+  }
+  const history = Array.isArray(state.profileHistory) ? state.profileHistory.slice(-9) : [];
+  history.push({
+    id: uid("rev"),
+    at: new Date().toISOString(),
+    reason: profileDiffSummary(previous, next),
+    profile: structuredClone(previous),
+  });
+  state.profileHistory = history;
+  state.translationProfile = next;
+  markProfileStale(plan);
+  revalidateProject();
+  profileDraft = null;
+  els.profileModal?.classList.add("hidden");
+  schedulePersist();
+  commitHistory();
+  renderAll();
+  refreshIcons();
+  setStatus(
+    `Đã áp dụng hồ sơ dịch${plan.affected.length ? ` · ${plan.affected.length} bong bóng cần dịch lại` : ""}${plan.manualPreserved ? ` · giữ ${plan.manualPreserved} bản sửa tay` : ""}.`,
+    false,
+    true,
+  );
+}
+
+function wireProfileModal() {
+  if (!els.profileModal) return;
+  els.profileTabs?.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-profile-tab]");
+    if (!button) return;
+    profileActiveTab = button.dataset.profileTab;
+    setProfileStatus("Đang chỉnh bản nháp hồ sơ.");
+    renderProfilePane();
+  });
+  els.profileClose?.addEventListener("click", () => closeProfileModal());
+  els.profileCancel?.addEventListener("click", () => closeProfileModal());
+  els.profileApply?.addEventListener("click", applyProfileDraft);
+  els.profileModal.addEventListener("click", (e) => {
+    if (e.target === els.profileModal) closeProfileModal();
+  });
+}
+
 /* ---------------- Bảng thuật ngữ & TM ---------------- */
 function renderGlossary() {
   const rows = els.glossaryRows;
@@ -4755,6 +5576,13 @@ function renderGlossary() {
   if (!state.glossary) state.glossary = [];
   rows.innerHTML = "";
   state.glossary.forEach((g, i) => {
+    const baseline = structuredClone(state.glossary || []);
+    let impactApplied = false;
+    const markImpact = () => {
+      if (impactApplied) return;
+      impactApplied = true;
+      applyGlossaryImpact(baseline);
+    };
     const row = document.createElement("div");
     row.className = "glossary-row";
     const src = document.createElement("input");
@@ -4766,28 +5594,46 @@ function renderGlossary() {
     const note = document.createElement("input");
     note.value = g.note || "";
     note.placeholder = "Ghi chú";
+    const mode = document.createElement("select");
+    mode.title = "Ưu tiên: AI được biến đổi theo ngữ cảnh. Khóa cứng: bản dịch phải chứa đúng cụm đích.";
+    for (const [value, label] of Object.entries(ENFORCEMENT_MODES)) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      option.selected = g.enforcement === "locked" ? value === "locked" : value === "soft";
+      mode.appendChild(option);
+    }
     const del = document.createElement("button");
     del.className = "danger";
     del.textContent = "×";
     del.title = "Xoá dòng";
     src.addEventListener("input", () => {
       g.src = src.value;
+      markImpact();
       persistSoon();
     });
     dst.addEventListener("input", () => {
       g.dst = dst.value;
+      markImpact();
       persistSoon();
     });
     note.addEventListener("input", () => {
       g.note = note.value;
       persistSoon();
     });
+    mode.addEventListener("change", () => {
+      g.enforcement = mode.value;
+      markImpact();
+      persistSoon();
+    });
     del.addEventListener("click", () => {
+      const before = structuredClone(state.glossary || []);
       state.glossary.splice(i, 1);
+      applyGlossaryImpact(before);
       renderGlossary();
       schedulePersist();
     });
-    row.append(src, dst, note, del);
+    row.append(src, dst, note, mode, del);
     rows.appendChild(row);
   });
 }
@@ -4860,6 +5706,7 @@ function closeGlossary() {
 }
 function importGlossaryText(text) {
   if (!state.glossary) state.glossary = [];
+  const before = structuredClone(state.glossary);
   let n = 0;
   for (const line of String(text).split(/\r?\n/)) {
     const parts = line.split(/->|\t/);
@@ -4868,9 +5715,10 @@ function importGlossaryText(text) {
     const dst = parts[1].trim();
     const note = (parts[2] || "").trim();
     if (!src || !dst) continue;
-    state.glossary.push({ src, dst, note });
+    state.glossary.push({ src, dst, note, enforcement: "soft" });
     n++;
   }
+  applyGlossaryImpact(before);
   renderGlossary();
   schedulePersist();
   return n;
@@ -5281,6 +6129,8 @@ function wire() {
   els.urlFetch.addEventListener("click", addFromUrls);
   els.urlExtract.addEventListener("click", extractImageUrls);
 
+  wireProfileModal();
+  els.btnProfile?.addEventListener("click", () => openProfileModal());
   els.btnGlossary.addEventListener("click", openGlossary);
   els.btnAuto.addEventListener("click", runAuto);
   els.btnAutoAll.addEventListener("click", queueAutoAll);
@@ -5290,7 +6140,7 @@ function wire() {
   els.glossaryClose.addEventListener("click", closeGlossary);
   els.glossaryAdd.addEventListener("click", () => {
     if (!state.glossary) state.glossary = [];
-    state.glossary.push({ src: "", dst: "", note: "" });
+    state.glossary.push({ src: "", dst: "", note: "", enforcement: "soft" });
     renderGlossary();
     const last = els.glossaryRows.lastElementChild?.querySelector("input");
     last?.focus();
@@ -5384,6 +6234,7 @@ function wire() {
     if (e.key !== "Escape") return;
     if (!els.urlModal.classList.contains("hidden")) closeUrlModal();
     if (els.keyModal && !els.keyModal.classList.contains("hidden")) closeKeyModal();
+    if (els.profileModal && !els.profileModal.classList.contains("hidden")) closeProfileModal();
     if (els.glossaryModal && !els.glossaryModal.classList.contains("hidden")) closeGlossary();
     if (els.helpModal && !els.helpModal.classList.contains("hidden")) closeHelp();
     els.topMenu.classList.add("hidden");

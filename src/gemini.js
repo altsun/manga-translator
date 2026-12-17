@@ -1,3 +1,9 @@
+import {
+  buildProfileAssistantPrompt,
+  buildProfileMetadataInstructions,
+  normalizeGlossaryEntries,
+} from "./translation-profile.js";
+
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export async function listGeminiModels(apiKey) {
@@ -19,17 +25,28 @@ export function buildGeminiPrompt({
   glossary = [],
   cropped = false,
   keys = [],
+  assignments = [],
+  profileInstructions = "",
+  includeProfileMetadata = false,
 }) {
-  const gloss = (glossary || [])
-    .filter((g) => g && g.src && g.dst)
-    .map((g) => `${g.src} => ${g.dst}`)
-    .join("\n");
+  const terms = normalizeGlossaryEntries(glossary).filter((entry) => entry.src && entry.dst);
+  const lockedGloss = terms.filter((entry) => entry.enforcement === "locked")
+    .map((entry) => `${entry.src} => ${entry.dst}`).join("\n");
+  const preferredGloss = terms.filter((entry) => entry.enforcement !== "locked")
+    .map((entry) => `${entry.src} => ${entry.dst}`).join("\n");
+  const assignmentLines = keys.slice(0, count).map((key, index) => {
+    const assignment = assignments[index] || {};
+    if (!assignment.speakerId && !assignment.listenerId) return "";
+    return `${key}: speaker=${assignment.speakerId || "unknown"}, listener=${assignment.listenerId || "unknown"}, confirmed=${assignment.confirmed ? "yes" : "proposed"}`;
+  }).filter(Boolean).join("\n");
   const keyList = keys.slice(0, count).map((key) => `"${key}"`).join(", ");
   const instructions = cropped
     ? [
       "You are a professional manga/comic translator.",
       `You will receive exactly ${count} separate cropped images, one for each text region. Immediately before every image, a text part gives its REGION KEY and the image itself has a purple header with that same key.`,
-      `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself. Never merge crops, infer from another crop, or translate outside the crop.`,
+      "Before those crops an unnumbered full-page context image may also be provided.",
+      "Use the full-page image and all crops together only to infer speaker, listener, mood and dialogue continuity. Each crop still owns exactly one result: never merge crops, copy a neighbor's text, or translate text outside the crop.",
+      `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself.`,
       `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
       "Preserve every standalone number, especially a trailing page number, exactly; never translate, omit, or invent numbers.",
     ]
@@ -44,11 +61,19 @@ export function buildGeminiPrompt({
     ...instructions,
     srcLang && srcLang !== "auto" ? `The source language is ${srcLang}.` : "",
     context ? `Context/series: ${context}` : "",
-    gloss ? `Glossary — use these EXACT translations when the term appears:\n${gloss}` : "",
+    lockedGloss ? `LOCKED glossary — use these EXACT translations when the term appears:\n${lockedGloss}` : "",
+    preferredGloss ? `PREFERRED glossary — prefer these translations, adapting grammar naturally:\n${preferredGloss}` : "",
+    assignmentLines ? `Known or proposed speaker/listener assignments (confirmed assignments must be followed):\n${assignmentLines}` : "",
+    profileInstructions,
+    includeProfileMetadata ? buildProfileMetadataInstructions() : "",
     "Return ONLY minified JSON, no markdown, of the form:",
     cropped
-      ? `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text"}, ...}`
-      : '{"1":{"src":"original text","vi":"translated text"}, ...}',
+      ? includeProfileMetadata
+        ? `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text","speaker":"","listener":"","self":"","address":""}, ...}`
+        : `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text"}, ...}`
+      : includeProfileMetadata
+        ? '{"1":{"src":"original text","vi":"translated text","speaker":"","listener":"","self":"","address":""}, ...}'
+        : '{"1":{"src":"original text","vi":"translated text"}, ...}',
     "Do not add comments. Keep the original punctuation style.",
   ]
     .filter(Boolean)
@@ -61,9 +86,13 @@ function inlineData(dataUrl) {
   return { inline_data: { mime_type: mime, data: base64 || "" } };
 }
 
-export function buildGeminiParts({ prompt, imageDataUrl, images = null }) {
+export function buildGeminiParts({ prompt, imageDataUrl, images = null, pageContextDataUrl = null }) {
   if (Array.isArray(images) && images.length) {
     const parts = [{ text: prompt }];
+    if (pageContextDataUrl) {
+      parts.push({ text: "FULL PAGE CONTEXT: use only for speaker/listener/dialogue continuity; do not add a result entry for this image." });
+      parts.push(inlineData(pageContextDataUrl));
+    }
     images.forEach((image, index) => {
       const key = String(image?.key || `K${index + 1}`);
       parts.push({ text: `REGION KEY ${key}: translate only the original text in this cropped image.` });
@@ -79,12 +108,16 @@ export async function geminiTranslatePage({
   model,
   imageDataUrl,
   images = null,
+  pageContextDataUrl = null,
   keys = [],
   count,
   srcLang = "auto",
   targetLang = "Vietnamese",
   context = "",
   glossary = [],
+  assignments = [],
+  profileInstructions = "",
+  includeProfileMetadata = false,
 }) {
   const cropped = Array.isArray(images) && images.length > 0;
   const prompt = buildGeminiPrompt({
@@ -95,8 +128,11 @@ export async function geminiTranslatePage({
     glossary,
     cropped,
     keys: cropped ? images.map((image, index) => String(image?.key || keys[index] || `K${index + 1}`)) : [],
+    assignments,
+    profileInstructions,
+    includeProfileMetadata,
   });
-  const parts = buildGeminiParts({ prompt, imageDataUrl, images });
+  const parts = buildGeminiParts({ prompt, imageDataUrl, images, pageContextDataUrl });
 
   const body = {
     contents: [
@@ -136,4 +172,54 @@ export async function geminiTranslatePage({
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) parsed = {};
   return { map: parsed, usage: data?.usageMetadata || null };
+}
+
+export async function geminiProfileAssistant({
+  apiKey,
+  model,
+  profile,
+  instruction = "",
+  chapterId = "",
+  chapterLabel = "",
+  samples = [],
+  mode = "profile",
+}) {
+  const prompt = buildProfileAssistantPrompt({
+    profile,
+    instruction,
+    chapterId,
+    chapterLabel,
+    samples,
+    mode,
+  });
+  const res = await fetch(`${ENDPOINT}/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, response_mime_type: "application/json" },
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    const details = data?.error?.details || [];
+    const retry = details.find((detail) => String(detail["@type"] || "").includes("RetryInfo"));
+    if (retry?.retryDelay) err.retryDelay = retry.retryDelay;
+    throw err;
+  }
+  const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text).join("") || "";
+  const cleaned = text.replace(/^```json\s*|```\s*$/g, "").trim();
+  let proposal;
+  try {
+    proposal = JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    proposal = match ? JSON.parse(match[0]) : null;
+  }
+  if (!proposal || typeof proposal !== "object" || Array.isArray(proposal)) {
+    throw new Error("Gemini không trả về hồ sơ JSON hợp lệ.");
+  }
+  return { proposal, usage: data?.usageMetadata || null };
 }

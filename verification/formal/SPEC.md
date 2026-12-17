@@ -89,6 +89,14 @@ halo and external 8-neighbor paper ring from the labelled glyph set, then specif
 repaired raster or fail-closed null result. An unrelated dark mark outside the glyph footprint
 must remain byte-identical.
 
+The translation-profile checker (`check-translation-profile.mjs`, detailed in
+`translation-profile.md`) exhaustively verifies 2,653 states: idempotent normalization, address
+rule precedence over all 64 subsets of six representative rules, chapter-phase overlap,
+locked/soft glossary and address validation without rewriting, 2^7 profile-change impact
+worlds with manual-edit protection, manual chapter-note precedence, locked/preferred prompt
+partitioning and optional whole-page context/crop association. Three negative controls reject tier-blind selection, manual invalidation and
+warning-driven rewriting.
+
 ## Tool and result
 
 - Tool: plain Node.js executable model checker `verification/formal/check-workspace.mjs`.
@@ -102,8 +110,9 @@ must remain byte-identical.
   (64 states, 576 transitions), `detectionRowsPolicy`
   (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
   `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
-  `paperGhostPolicy` (2,555 states and 3 rejected mutant controls) and
-  `geminiCompletionPolicy` (9,155 states).
+  `paperGhostPolicy` (2,555 states and 3 rejected mutant controls),
+  `geminiCompletionPolicy` (9,155 states), and
+  `translationProfilePolicy` (2,653 states, 3 rejected mutants, plus page-context part association).
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits

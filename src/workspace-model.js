@@ -1,6 +1,7 @@
 import { createState } from "./project.js";
 import { uid } from "./util.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
+import { normalizeTranslationProfile } from "./translation-profile.js";
 
 export const READER_SOURCE = "manga-reader";
 const CHAPTER_KINDS = new Set(["manual", "reader"]);
@@ -173,6 +174,8 @@ export function projectMetadata(project) {
     tm: project.tm || [],
     styles: project.styles || [],
     palette: project.palette || [],
+    translationProfile: normalizeTranslationProfile(project.translationProfile),
+    profileHistory: Array.isArray(project.profileHistory) ? project.profileHistory.slice(-10) : [],
     settings: project.settings,
     display: project.display,
     chapters,
@@ -210,6 +213,13 @@ export function hydrateProject(metadata, assets = []) {
   project.tm = Array.isArray(metadata.tm) ? metadata.tm : [];
   project.styles = Array.isArray(metadata.styles) ? metadata.styles : [];
   project.palette = Array.isArray(metadata.palette) ? metadata.palette : [];
+  project.translationProfile = normalizeTranslationProfile(metadata.translationProfile);
+  project.profileHistory = Array.isArray(metadata.profileHistory) ? metadata.profileHistory.slice(-10).map((entry) => ({
+    id: typeof entry?.id === "string" ? entry.id : uid("rev"),
+    at: typeof entry?.at === "string" ? entry.at : "",
+    reason: typeof entry?.reason === "string" ? entry.reason : "",
+    profile: normalizeTranslationProfile(entry?.profile),
+  })) : [];
   if (metadata.settings) Object.assign(project.settings, metadata.settings);
   project.settings.autoFont = project.settings.autoFont !== false;
   if (metadata.display) Object.assign(project.display, metadata.display);
@@ -261,6 +271,8 @@ export function migrateLegacyProject(legacy, name = "") {
   project.tm = structuredClone(legacy.tm || []);
   project.styles = structuredClone(legacy.styles || []);
   project.palette = structuredClone(legacy.palette || []);
+  project.translationProfile = normalizeTranslationProfile(legacy.translationProfile);
+  project.profileHistory = Array.isArray(legacy.profileHistory) ? structuredClone(legacy.profileHistory.slice(-10)) : [];
   if (legacy.settings) Object.assign(project.settings, structuredClone(legacy.settings));
   project.settings.autoFont = project.settings.autoFont !== false;
   if (legacy.display) Object.assign(project.display, structuredClone(legacy.display));

@@ -14,6 +14,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Dịch**:
   - Offline miễn phí (Transformers.js — opus-mt Anh↔Việt).
   - Hoặc **Gemini API** (đọc chữ + dịch theo ngữ cảnh) — tuỳ chọn, cần API key.
+  - **Hồ sơ dịch & xưng hô**: một hồ sơ cho mỗi bộ truyện, gồm văn phong chung/riêng theo loại chữ, hồ sơ nhân vật, quy tắc xưng hô theo cặp hoặc nhóm người nghe, giai đoạn chương/arc và ngữ cảnh chương. Gemini nhận thêm ảnh toàn trang làm ngữ cảnh nhưng vẫn trả kết quả riêng cho từng crop. AI có thể soạn bản nháp từ mô tả hoặc chữ trong chương; người dùng duyệt và áp dụng, bản dịch bị ảnh hưởng chỉ được đánh dấu “cần dịch lại”, bản sửa tay được giữ nguyên. Glossary có chế độ **Ưu tiên / Khóa cứng**; vi phạm khóa cứng tạo cảnh báo và cần xác nhận trước khi xuất ảnh.
 - **Tự viết hoa theo bản gốc**: mặc định bật khi nguyên văn viết hoa hết và tắt khi nguyên văn có chữ thường; vẫn có thể đặt thủ công cho từng vùng.
 - **Khung đối chiếu** bản gốc | bản dịch, zoom sát từng vùng (double-click vào khung).
 - **Giữ nguyên trang gốc theo từng trang**: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc cho trang bìa/minh hoạ; vẫn giữ lại vùng chữ và nền sạch nếu bật lại.
@@ -84,7 +85,7 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc, chính sách vùng phân tích/xoá dự phòng khi tách chữ, tách vùng nhiều hàng và dịch bù Gemini. Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
+Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc, chính sách vùng phân tích/xoá dự phòng khi tách chữ, tách vùng nhiều hàng, dịch bù Gemini và hồ sơ dịch/xưng hô (ưu tiên quy tắc, phạm vi chương, cảnh báo khóa cứng và bảo vệ bản sửa tay). Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md` và `verification/formal/translation-profile.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
 
 Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
 

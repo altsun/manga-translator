@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { normalizeKeepOriginal } from "../src/page-policy.js";
+import {
+  defaultTranslationProfile,
+  normalizeTranslationProfile,
+} from "../src/translation-profile.js";
 
 const source = readFileSync(new URL("../src/project.js", import.meta.url), "utf8");
 const storage = source.slice(source.indexOf("const DB_NAME"), source.indexOf("export async function createPageFromBlob"))
@@ -76,7 +80,7 @@ function database(initial) {
 function tab(db, script = storage) {
   return runInNewContext(script + "\n({persist, restore})", {
     indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
-    normalizeKeepOriginal,
+    normalizeKeepOriginal, defaultTranslationProfile, normalizeTranslationProfile,
   });
 }
 const fixture = { meta: { name: "initial", order: ["a"] }, pages: { a: { id: "a" } } };

@@ -79,6 +79,28 @@ test("Gemini entries keep a trailing table page number omitted by the translatio
   });
 });
 
+test("Gemini entries preserve structured speaker and pronoun metadata without changing legacy entries", () => {
+  assert.deepEqual(parseGeminiEntry({
+    src: "行く？",
+    vi: "Đi không?",
+    speaker: "hung",
+    listener: "lan",
+    self: "tớ",
+    address: "cậu",
+  }), {
+    source: "行く？",
+    text: "Đi không?",
+    meta: { speaker: "hung", listener: "lan", self: "tớ", address: "cậu" },
+  });
+  const legacy = parseGeminiEntry({ src: "Hello", vi: "Xin chào" });
+  assert.deepEqual(legacy, { source: "Hello", text: "Xin chào" });
+  const targets = [target("a")];
+  const merged = mergeGeminiResults(targets, {
+    "1": { src: "行く？", vi: "Đi không?", speakerId: "hung", listenerId: "lan" },
+  });
+  assert.deepEqual(merged.updates[0].meta, { speaker: "hung", listener: "lan" });
+});
+
 test("missing Gemini entries are retried alone until the page is complete", async () => {
   const regions = [target("a"), target("b"), target("c")];
   const calls = [];

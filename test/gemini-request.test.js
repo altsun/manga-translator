@@ -43,6 +43,37 @@ test("legacy single-image Gemini requests remain compatible", () => {
   ]);
 });
 
+test("profile-aware Gemini prompts distinguish locked and preferred guidance and request metadata", () => {
+  const prompt = buildGeminiPrompt({
+    count: 1,
+    cropped: true,
+    keys: ["K1"],
+    glossary: [
+      { src: "先輩", dst: "tiền bối", enforcement: "locked" },
+      { src: "学校", dst: "trường", enforcement: "soft" },
+    ],
+    assignments: [{ speakerId: "hung", listenerId: "lan", confirmed: true }],
+    profileInstructions: "PROFILE RULES",
+    includeProfileMetadata: true,
+  });
+  assert.match(prompt, /LOCKED glossary/);
+  assert.match(prompt, /PREFERRED glossary/);
+  assert.match(prompt, /K1: speaker=hung, listener=lan, confirmed=yes/);
+  assert.match(prompt, /PROFILE RULES/);
+  assert.match(prompt, /"speaker":"","listener":"","self":"","address":""/);
+  const legacy = buildGeminiPrompt({ count: 1, cropped: true, keys: ["K1"] });
+  assert.doesNotMatch(legacy, /"speaker"/);
+  const parts = buildGeminiParts({
+    prompt,
+    images: [{ key: "K1", dataUrl: "data:image/png;base64,CROP" }],
+    pageContextDataUrl: "data:image/jpeg;base64,PAGE",
+  });
+  assert.equal(parts.length, 5);
+  assert.match(parts[1].text, /^FULL PAGE CONTEXT:/);
+  assert.equal(parts[2].inline_data.data, "PAGE");
+  assert.match(parts[3].text, /^REGION KEY K1:/);
+});
+
 test("Gemini request body carries every crop inline and preserves opaque response keys", async () => {
   const originalFetch = globalThis.fetch;
   let requestBody = null;

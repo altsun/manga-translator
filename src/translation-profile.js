@@ -1,0 +1,666 @@
+export const PROFILE_TEXT_TYPES = ["dialogue", "narration", "sign", "sfx"];
+
+export const PROFILE_TEXT_TYPE_LABELS = {
+  dialogue: "Lời thoại",
+  narration: "Dẫn truyện",
+  sign: "Biển / chữ trong cảnh",
+  sfx: "Từ tượng thanh",
+};
+
+export const STYLE_PRESETS = {
+  natural: "Tự nhiên, đời thường",
+  formal: "Trang trọng, chỉn chu",
+  localized: "Việt hóa mạnh, giàu khẩu ngữ",
+  custom: "Tùy chỉnh",
+};
+
+export const FORMALITY_LEVELS = {
+  casual: "Thân mật / khẩu ngữ",
+  neutral: "Trung tính",
+  formal: "Trang trọng",
+};
+
+export const FIDELITY_LEVELS = {
+  close: "Bám sát nghĩa gốc",
+  balanced: "Cân bằng",
+  natural: "Ưu tiên tiếng Việt tự nhiên",
+};
+
+export const LOCALIZATION_LEVELS = {
+  low: "Ít Việt hóa",
+  medium: "Vừa phải",
+  high: "Việt hóa mạnh",
+};
+
+export const HONORIFIC_MODES = {
+  keep: "Giữ hậu tố Nhật (-san, -kun, -chan…)",
+  vietnamese: "Chuyển thành cách gọi Việt",
+  omit: "Lược bỏ khi không cần thiết",
+};
+
+export const ADDRESS_GROUPS = {
+  peer: "Bạn cùng vai / cùng tuổi",
+  student: "Học sinh",
+  adult: "Người lớn",
+  teacher: "Giáo viên",
+  family: "Gia đình",
+  superior: "Cấp trên / đàn anh",
+  subordinate: "Cấp dưới / đàn em",
+  stranger: "Người lạ",
+  other: "Nhóm khác",
+};
+
+export const ENFORCEMENT_MODES = {
+  soft: "Ưu tiên",
+  locked: "Khóa cứng",
+};
+
+export const POLITENESS_LEVELS = {
+  casual: "Thân mật",
+  neutral: "Trung tính",
+  formal: "Lịch sự",
+};
+
+const STYLE_PRESET_IDS = new Set(Object.keys(STYLE_PRESETS));
+const FORMALITY_IDS = new Set(Object.keys(FORMALITY_LEVELS));
+const FIDELITY_IDS = new Set(Object.keys(FIDELITY_LEVELS));
+const LOCALIZATION_IDS = new Set(Object.keys(LOCALIZATION_LEVELS));
+const HONORIFIC_IDS = new Set(Object.keys(HONORIFIC_MODES));
+const ADDRESS_GROUP_IDS = new Set(Object.keys(ADDRESS_GROUPS));
+const ENFORCEMENT_IDS = new Set(Object.keys(ENFORCEMENT_MODES));
+const POLITENESS_IDS = new Set(Object.keys(POLITENESS_LEVELS));
+
+const asText = (value) => (typeof value === "string" ? value.trim() : "");
+const asObject = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+const pick = (value, allowed, fallback) => (allowed.has(value) ? value : fallback);
+const uniqueId = (base, used, prefix) => {
+  const root = asText(base) || prefix;
+  let id = root;
+  let n = 2;
+  while (used.has(id)) id = `${root}-${n++}`;
+  used.add(id);
+  return id;
+};
+
+function normalizeNullableChapter(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function emptyTextTypeStyle(preset = "inherit") {
+  return { preset, notes: "" };
+}
+
+export function defaultTranslationProfile() {
+  return {
+    version: 1,
+    style: {
+      preset: "natural",
+      formality: "neutral",
+      fidelity: "balanced",
+      localization: "medium",
+      honorifics: "keep",
+      notes: "",
+      textTypes: Object.fromEntries(PROFILE_TEXT_TYPES.map((type) => [type, emptyTextTypeStyle()])),
+    },
+    characters: [],
+    addressRules: [],
+    chapters: {},
+  };
+}
+
+export function normalizeTranslationProfile(value) {
+  const raw = asObject(value);
+  const defaults = defaultTranslationProfile();
+  const rawStyle = asObject(raw.style);
+  const rawTypes = asObject(rawStyle.textTypes);
+  const style = {
+    preset: pick(rawStyle.preset, STYLE_PRESET_IDS, defaults.style.preset),
+    formality: pick(rawStyle.formality, FORMALITY_IDS, defaults.style.formality),
+    fidelity: pick(rawStyle.fidelity, FIDELITY_IDS, defaults.style.fidelity),
+    localization: pick(rawStyle.localization, LOCALIZATION_IDS, defaults.style.localization),
+    honorifics: pick(rawStyle.honorifics, HONORIFIC_IDS, defaults.style.honorifics),
+    notes: asText(rawStyle.notes),
+    textTypes: {},
+  };
+  for (const type of PROFILE_TEXT_TYPES) {
+    const entry = asObject(rawTypes[type]);
+    const preset = entry.preset === "inherit" || STYLE_PRESET_IDS.has(entry.preset) ? entry.preset : "inherit";
+    style.textTypes[type] = emptyTextTypeStyle(preset);
+    style.textTypes[type].notes = asText(entry.notes);
+  }
+
+  const characterIds = new Set();
+  const characters = [];
+  for (const item of Array.isArray(raw.characters) ? raw.characters : []) {
+    const entry = asObject(item);
+    const name = asText(entry.name);
+    if (!name) continue;
+    const id = uniqueId(entry.id, characterIds, `char-${characters.length + 1}`);
+    const aliases = [...new Set((Array.isArray(entry.aliases) ? entry.aliases : [])
+      .map(asText).filter(Boolean))];
+    characters.push({
+      id,
+      name,
+      aliases,
+      ageGroup: asText(entry.ageGroup),
+      gender: asText(entry.gender),
+      role: asText(entry.role),
+      socialGroup: pick(entry.socialGroup, ADDRESS_GROUP_IDS, ""),
+      politeness: pick(entry.politeness, POLITENESS_IDS, "neutral"),
+      dialect: asText(entry.dialect),
+      notes: asText(entry.notes),
+    });
+  }
+
+  const ruleIds = new Set();
+  const addressRules = [];
+  for (const item of Array.isArray(raw.addressRules) ? raw.addressRules : []) {
+    const entry = asObject(item);
+    const listenerId = asText(entry.listenerId);
+    const selfTerm = asText(entry.selfTerm);
+    const addressTerm = asText(entry.addressTerm);
+    const listenerGroup = listenerId ? "" : pick(entry.listenerGroup, ADDRESS_GROUP_IDS, "");
+    if (!asText(entry.speakerId) && !listenerId && !listenerGroup && !selfTerm && !addressTerm) continue;
+    const id = uniqueId(entry.id, ruleIds, `rule-${addressRules.length + 1}`);
+    addressRules.push({
+      id,
+      label: asText(entry.label),
+      speakerId: asText(entry.speakerId),
+      listenerId,
+      listenerGroup,
+      selfTerm,
+      addressTerm,
+      enforcement: pick(entry.enforcement, ENFORCEMENT_IDS, "soft"),
+      startChapter: normalizeNullableChapter(entry.startChapter),
+      endChapter: normalizeNullableChapter(entry.endChapter),
+    });
+  }
+
+  const chapters = {};
+  for (const [id, item] of Object.entries(asObject(raw.chapters))) {
+    const chapterId = asText(id);
+    if (!chapterId) continue;
+    const entry = asObject(item);
+    chapters[chapterId] = {
+      summary: asText(entry.summary),
+      castNotes: asText(entry.castNotes),
+      manualNotes: asText(entry.manualNotes),
+    };
+  }
+
+  return { version: 1, style, characters, addressRules, chapters };
+}
+
+export function normalizeGlossaryEntries(entries) {
+  const result = [];
+  for (const item of Array.isArray(entries) ? entries : []) {
+    const entry = asObject(item);
+    const src = asText(entry.src);
+    const dst = asText(entry.dst);
+    if (!src && !dst) continue;
+    result.push({
+      ...entry,
+      src,
+      dst,
+      note: asText(entry.note),
+      enforcement: entry.enforcement === "locked" ? "locked" : "soft",
+    });
+  }
+  return result;
+}
+
+export function glossarySignature(entries) {
+  return JSON.stringify(normalizeGlossaryEntries(entries)
+    .map((entry) => [entry.src, entry.dst, entry.enforcement]));
+}
+
+export function styleSignature(profile) {
+  return JSON.stringify(normalizeTranslationProfile(profile).style);
+}
+
+function chapterRules(profile, chapterNumber) {
+  const normalized = normalizeTranslationProfile(profile);
+  return normalized.addressRules.filter((rule) => ruleCoversChapter(rule, chapterNumber));
+}
+
+export function ruleCoversChapter(rule, chapterNumber) {
+  const chapter = Number.isInteger(chapterNumber) && chapterNumber > 0 ? chapterNumber : null;
+  if (rule.startChapter == null && rule.endChapter == null) return true;
+  if (chapter == null) return false;
+  if (rule.startChapter != null && chapter < rule.startChapter) return false;
+  if (rule.endChapter != null && chapter > rule.endChapter) return false;
+  return true;
+}
+
+function ruleSpecificity(rule) {
+  if (rule.listenerId) return 4;
+  if (rule.listenerGroup) return 3;
+  if (rule.speakerId) return 2;
+  return 1;
+}
+
+function ruleRangeWidth(rule) {
+  if (rule.startChapter == null && rule.endChapter == null) return Number.MAX_SAFE_INTEGER;
+  const start = rule.startChapter ?? 1;
+  const end = rule.endChapter ?? Number.MAX_SAFE_INTEGER;
+  return end - start + 1;
+}
+
+function ruleMatches(rule, { speakerId, listenerId, listenerGroup }) {
+  if (rule.speakerId && rule.speakerId !== speakerId) return false;
+  if (rule.listenerId && rule.listenerId !== listenerId) return false;
+  if (!rule.listenerId && rule.listenerGroup) {
+    if (!listenerGroup || rule.listenerGroup !== listenerGroup) return false;
+  }
+  return true;
+}
+
+export function characterById(profile, id) {
+  return normalizeTranslationProfile(profile).characters.find((item) => item.id === id) || null;
+}
+
+export function activeAddressRules(profile, chapterNumber) {
+  return chapterRules(profile, chapterNumber).sort((a, b) =>
+    ruleSpecificity(b) - ruleSpecificity(a) ||
+    ruleRangeWidth(a) - ruleRangeWidth(b) ||
+    a.id.localeCompare(b.id));
+}
+
+export function resolveAddressRule(profile, {
+  speakerId = "",
+  listenerId = "",
+  chapterNumber = null,
+} = {}) {
+  const normalized = normalizeTranslationProfile(profile);
+  const listener = normalized.characters.find((item) => item.id === listenerId);
+  const listenerGroup = listener?.socialGroup || "";
+  const matches = activeAddressRules(normalized, chapterNumber)
+    .filter((rule) => ruleMatches(rule, { speakerId, listenerId, listenerGroup }));
+  if (!matches.length) return { rule: null, conflict: false, matches: [] };
+  const bestSpecificity = Math.max(...matches.map(ruleSpecificity));
+  const sameSpecificity = matches.filter((rule) => ruleSpecificity(rule) === bestSpecificity);
+  const bestWidth = Math.min(...sameSpecificity.map(ruleRangeWidth));
+  const winners = sameSpecificity.filter((rule) => ruleRangeWidth(rule) === bestWidth);
+  return {
+    rule: winners.length === 1 ? winners[0] : null,
+    conflict: winners.length > 1,
+    matches,
+  };
+}
+
+function rangesOverlap(a, b) {
+  const aStart = a.startChapter ?? 1;
+  const aEnd = a.endChapter ?? Number.MAX_SAFE_INTEGER;
+  const bStart = b.startChapter ?? 1;
+  const bEnd = b.endChapter ?? Number.MAX_SAFE_INTEGER;
+  return aStart <= bEnd && bStart <= aEnd;
+}
+
+export function profileValidationErrors(profile) {
+  const normalized = normalizeTranslationProfile(profile);
+  const errors = [];
+  const characterIds = new Set(normalized.characters.map((item) => item.id));
+  for (const rule of normalized.addressRules) {
+    if (rule.startChapter != null && rule.endChapter != null && rule.startChapter > rule.endChapter) {
+      errors.push(`Quy tắc “${rule.label || rule.id}”: chương bắt đầu lớn hơn chương kết thúc.`);
+    }
+    if (rule.speakerId && !characterIds.has(rule.speakerId)) {
+      errors.push(`Quy tắc “${rule.label || rule.id}”: không tìm thấy người nói.`);
+    }
+    if (rule.listenerId && !characterIds.has(rule.listenerId)) {
+      errors.push(`Quy tắc “${rule.label || rule.id}”: không tìm thấy người nghe.`);
+    }
+    if (!rule.selfTerm && !rule.addressTerm) {
+      errors.push(`Quy tắc “${rule.label || rule.id}” cần ít nhất một cách tự xưng hoặc gọi người nghe.`);
+    }
+    if (rule.enforcement === "locked" && (!rule.selfTerm || !rule.addressTerm)) {
+      errors.push(`Quy tắc khóa cứng “${rule.label || rule.id}” cần đủ cả tự xưng và cách gọi.`);
+    }
+  }
+  for (let i = 0; i < normalized.addressRules.length; i++) {
+    for (let j = i + 1; j < normalized.addressRules.length; j++) {
+      const a = normalized.addressRules[i];
+      const b = normalized.addressRules[j];
+      if (ruleSpecificity(a) !== ruleSpecificity(b)) continue;
+      if (ruleRangeWidth(a) !== ruleRangeWidth(b)) continue;
+      if (!rangesOverlap(a, b)) continue;
+      const sameTarget = a.speakerId === b.speakerId && a.listenerId === b.listenerId &&
+        a.listenerGroup === b.listenerGroup;
+      if (sameTarget) {
+        errors.push(`Hai quy tắc cùng phạm vi đang chồng lấn: “${a.label || a.id}” và “${b.label || b.id}”.`);
+      }
+    }
+  }
+  return [...new Set(errors)];
+}
+
+function declaredTerms(value) {
+  return asText(value).split(/[\/|,]/).map((item) => item.trim()).filter(Boolean);
+}
+
+function includesTerm(text, term) {
+  return text.toLocaleLowerCase("vi").includes(term.toLocaleLowerCase("vi"));
+}
+
+export function validateRegionTranslation({
+  profile,
+  glossary = [],
+  region,
+  chapterNumber = null,
+}) {
+  const warnings = [];
+  if (!region || region.style?.keep || !asText(region.text)) return warnings;
+  const source = asText(region.source);
+  const text = asText(region.text);
+  for (const entry of normalizeGlossaryEntries(glossary)) {
+    if (entry.enforcement !== "locked" || !entry.src || !entry.dst) continue;
+    if (includesTerm(source, entry.src) && !includesTerm(text, entry.dst)) {
+      warnings.push({
+        code: "locked-glossary",
+        ruleId: entry.src,
+        message: `Thuật ngữ khóa cứng “${entry.src}” phải dùng “${entry.dst}”.`,
+      });
+    }
+  }
+  const resolved = resolveAddressRule(profile, {
+    speakerId: asText(region.speakerId),
+    listenerId: asText(region.listenerId),
+    chapterNumber,
+  });
+  if (resolved.conflict) {
+    warnings.push({
+      code: "address-conflict",
+      ruleId: "",
+      message: "Nhiều quy tắc xưng hô cùng độ cụ thể đang chồng lấn.",
+    });
+  } else if (resolved.rule?.enforcement === "locked") {
+    const allowedSelf = declaredTerms(resolved.rule.selfTerm);
+    const allowedAddress = declaredTerms(resolved.rule.addressTerm);
+    const usedSelf = asText(region.appliedSelfTerm);
+    const usedAddress = asText(region.appliedAddressTerm);
+    if (usedSelf && !allowedSelf.some((term) => includesTerm(usedSelf, term))) {
+      warnings.push({
+        code: "locked-address-self",
+        ruleId: resolved.rule.id,
+        message: `Cách tự xưng “${usedSelf}” trái quy tắc khóa cứng (${allowedSelf.join(" / ")}).`,
+      });
+    }
+    if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
+      warnings.push({
+        code: "locked-address-listener",
+        ruleId: resolved.rule.id,
+        message: `Cách gọi “${usedAddress}” trái quy tắc khóa cứng (${allowedAddress.join(" / ")}).`,
+      });
+    }
+  }
+  return warnings;
+}
+
+function resolveCharacterReference(profile, value) {
+  const ref = asText(value).toLocaleLowerCase("vi");
+  if (!ref) return "";
+  for (const character of profile.characters) {
+    if (character.id.toLocaleLowerCase("vi") === ref) return character.id;
+    if (character.name.toLocaleLowerCase("vi") === ref) return character.id;
+    if (character.aliases.some((alias) => alias.toLocaleLowerCase("vi") === ref)) return character.id;
+  }
+  return "";
+}
+
+export function normalizeProfileMetadata(raw, profile) {
+  const normalized = normalizeTranslationProfile(profile);
+  const entry = asObject(raw);
+  return {
+    speakerId: resolveCharacterReference(normalized, entry.speakerId ?? entry.speaker),
+    listenerId: resolveCharacterReference(normalized, entry.listenerId ?? entry.listener),
+    appliedSelfTerm: asText(entry.selfTerm ?? entry.self),
+    appliedAddressTerm: asText(entry.addressTerm ?? entry.address),
+  };
+}
+
+function ruleSignature(profile, speakerId, listenerId, chapterNumber) {
+  const resolved = resolveAddressRule(profile, { speakerId, listenerId, chapterNumber });
+  if (resolved.conflict) return "conflict";
+  const rule = resolved.rule;
+  return rule ? JSON.stringify([
+    rule.id, rule.selfTerm, rule.addressTerm, rule.enforcement,
+    rule.startChapter, rule.endChapter,
+  ]) : "none";
+}
+
+export function profileChangeImpact(oldProfile, newProfile, {
+  chapters = [],
+  oldGlossary = [],
+  newGlossary = [],
+} = {}) {
+  const before = normalizeTranslationProfile(oldProfile);
+  const after = normalizeTranslationProfile(newProfile);
+  const styleChanged = styleSignature(before) !== styleSignature(after);
+  const glossaryChanged = glossarySignature(oldGlossary) !== glossarySignature(newGlossary);
+  const affected = [];
+  let manualPreserved = 0;
+  for (let chapterIndex = 0; chapterIndex < (Array.isArray(chapters) ? chapters.length : 0); chapterIndex++) {
+    const chapter = chapters[chapterIndex];
+    const chapterNumber = Number.isInteger(chapter?.number) ? chapter.number : chapterIndex + 1;
+    for (const page of Array.isArray(chapter?.pages) ? chapter.pages : []) {
+      for (const region of Array.isArray(page?.regions) ? page.regions : []) {
+        if (region?.style?.keep || !asText(region?.text)) continue;
+        const addressChanged = ruleSignature(before, region.speakerId || "", region.listenerId || "", chapterNumber) !==
+          ruleSignature(after, region.speakerId || "", region.listenerId || "", chapterNumber);
+        if (!styleChanged && !glossaryChanged && !addressChanged) continue;
+        if (region.manual) {
+          manualPreserved++;
+          continue;
+        }
+        affected.push({
+          region,
+          chapterId: chapter.id,
+          pageId: page.id,
+          regionId: region.id,
+          reason: styleChanged ? "style" : glossaryChanged ? "glossary" : "address",
+        });
+      }
+    }
+  }
+  return { affected, manualPreserved };
+}
+
+export function markProfileStale(plan, now = new Date().toISOString()) {
+  for (const item of plan?.affected || []) {
+    const region = item.region;
+    if (!region || region.manual || region.style?.keep || !asText(region.text)) continue;
+    region.profileStale = true;
+    region.profileStaleAt = now;
+    region.profileStaleReason = item.reason;
+    region.reviewAccepted = false;
+  }
+  return plan?.affected?.length || 0;
+}
+
+export function mergeProfileDraft(base, patch, { chapterId = "" } = {}) {
+  const current = normalizeTranslationProfile(base);
+  const incoming = asObject(patch);
+  const incomingStyle = asObject(incoming.style);
+  const incomingTypes = asObject(incomingStyle.textTypes);
+  const textTypes = {};
+  for (const type of PROFILE_TEXT_TYPES) {
+    textTypes[type] = {
+      ...current.style.textTypes[type],
+      ...asObject(incomingTypes[type]),
+    };
+  }
+  const style = incoming.style
+    ? { ...current.style, ...incomingStyle, textTypes }
+    : current.style;
+  const chapters = { ...current.chapters };
+  for (const [id, value] of Object.entries(asObject(incoming.chapters))) {
+    chapters[id] = { ...(chapters[id] || {}), ...asObject(value) };
+  }
+  if (chapterId && incoming.chapter) {
+    chapters[chapterId] = { ...(chapters[chapterId] || {}), ...asObject(incoming.chapter) };
+  }
+  return normalizeTranslationProfile({
+    ...current,
+    ...incoming,
+    style,
+    chapters,
+    characters: Array.isArray(incoming.characters) ? incoming.characters : current.characters,
+    addressRules: Array.isArray(incoming.addressRules) ? incoming.addressRules : current.addressRules,
+  });
+}
+
+export function profileDiffSummary(before, after) {
+  const a = normalizeTranslationProfile(before);
+  const b = normalizeTranslationProfile(after);
+  const parts = [];
+  if (styleSignature(a) !== styleSignature(b)) parts.push("văn phong");
+  if (a.characters.length !== b.characters.length) {
+    parts.push(`nhân vật ${a.characters.length} → ${b.characters.length}`);
+  } else if (JSON.stringify(a.characters) !== JSON.stringify(b.characters)) {
+    parts.push("hồ sơ nhân vật");
+  }
+  if (a.addressRules.length !== b.addressRules.length) {
+    parts.push(`quy tắc xưng hô ${a.addressRules.length} → ${b.addressRules.length}`);
+  } else if (JSON.stringify(a.addressRules) !== JSON.stringify(b.addressRules)) {
+    parts.push("quy tắc xưng hô");
+  }
+  if (JSON.stringify(a.chapters) !== JSON.stringify(b.chapters)) parts.push("ngữ cảnh chương");
+  return parts.length ? `Thay đổi: ${parts.join(", ")}.` : "Không có thay đổi.";
+}
+
+export function preserveManualChapterNotes(previous, proposed) {
+  const base = normalizeTranslationProfile(previous);
+  const next = normalizeTranslationProfile(proposed);
+  for (const [id, entry] of Object.entries(base.chapters)) {
+    if (!entry.manualNotes) continue;
+    next.chapters[id] = { ...(next.chapters[id] || {}), manualNotes: entry.manualNotes };
+  }
+  return next;
+}
+
+export function buildProfilePromptGuidance({
+  profile,
+  glossary = [],
+  chapterContext = null,
+  chapterNumber = null,
+} = {}) {
+  const normalized = normalizeTranslationProfile(profile);
+  const style = normalized.style;
+  const lines = [];
+  lines.push("TRANSLATION PROFILE — follow these project instructions after explicit per-bubble instructions:");
+  lines.push(
+    `Series style: ${STYLE_PRESETS[style.preset]}; formality=${FORMALITY_LEVELS[style.formality]}; ` +
+    `fidelity=${FIDELITY_LEVELS[style.fidelity]}; localization=${LOCALIZATION_LEVELS[style.localization]}; ` +
+    `honorifics=${HONORIFIC_MODES[style.honorifics]}.`,
+  );
+  if (style.notes) lines.push(`Series style notes: ${style.notes}`);
+  for (const type of PROFILE_TEXT_TYPES) {
+    const item = style.textTypes[type];
+    if (item.preset === "inherit" && !item.notes) continue;
+    lines.push(
+      `${PROFILE_TEXT_TYPE_LABELS[type]}: ` +
+      `${item.preset === "inherit" ? "inherit series style" : STYLE_PRESETS[item.preset]}` +
+      `${item.notes ? `; notes: ${item.notes}` : ""}.`,
+    );
+  }
+  if (normalized.characters.length) {
+    lines.push("Characters (use the exact id in speaker/listener JSON fields):");
+    for (const character of normalized.characters) {
+      const attrs = [
+        character.aliases.length ? `aliases=${character.aliases.join("|")}` : "",
+        character.ageGroup ? `age=${character.ageGroup}` : "",
+        character.gender ? `gender=${character.gender}` : "",
+        character.role ? `role=${character.role}` : "",
+        character.socialGroup ? `group=${character.socialGroup}` : "",
+        `politeness=${character.politeness}`,
+        character.dialect ? `dialect=${character.dialect}` : "",
+        character.notes ? `notes=${character.notes}` : "",
+      ].filter(Boolean);
+      lines.push(`- ${character.id} = ${character.name} (${attrs.join("; ")}).`);
+    }
+  }
+  const rules = activeAddressRules(normalized, chapterNumber);
+  if (rules.length) {
+    lines.push(
+      "Active address rules, highest priority first. Precedence is exact listener pair > listener group > " +
+      "character default > series default; within the same level a narrower chapter range wins:",
+    );
+    for (const rule of rules) {
+      const target = rule.listenerId
+        ? `listener=${rule.listenerId}`
+        : rule.listenerGroup
+          ? `listenerGroup=${rule.listenerGroup}`
+          : "listener=any";
+      const range = rule.startChapter != null || rule.endChapter != null
+        ? ` chapters=${rule.startChapter ?? 1}-${rule.endChapter ?? "end"}`
+        : "";
+      lines.push(
+        `- ${rule.enforcement.toUpperCase()} ${rule.label ? `[${rule.label}] ` : ""}` +
+        `speaker=${rule.speakerId || "any"} ${target}${range}: self=${rule.selfTerm || "unspecified"}, ` +
+        `address=${rule.addressTerm || "unspecified"}.`,
+      );
+    }
+    lines.push("Locked address rules constrain the pronoun system whenever pronouns are explicit. Natural pro-drop is allowed; never force pronouns into every sentence.");
+  }
+  const context = asObject(chapterContext);
+  if (context.manualNotes || context.summary || context.castNotes) {
+    lines.push("Chapter context:");
+    if (context.summary) lines.push(`- AI/context summary: ${context.summary}`);
+    if (context.castNotes) lines.push(`- Cast/context notes: ${context.castNotes}`);
+    if (context.manualNotes) lines.push(`- CONFIRMED MANUAL NOTES (override the draft fields above): ${context.manualNotes}`);
+  }
+  const terms = normalizeGlossaryEntries(glossary).filter((entry) => entry.src && entry.dst);
+  const locked = terms.filter((entry) => entry.enforcement === "locked");
+  const soft = terms.filter((entry) => entry.enforcement !== "locked");
+  if (locked.length) {
+    lines.push("LOCKED glossary — the destination text MUST appear whenever the source term appears:");
+    for (const entry of locked) lines.push(`- ${entry.src} => ${entry.dst}`);
+  }
+  if (soft.length) {
+    lines.push("PREFERRED glossary — prefer the suggested wording, adapting grammar naturally:");
+    for (const entry of soft) lines.push(`- ${entry.src} => ${entry.dst}`);
+  }
+  return lines.join("\n");
+}
+
+export function buildProfileMetadataInstructions() {
+  return [
+    "Additionally return these per-entry fields: speaker, listener, self, address.",
+    "speaker and listener must be exact character ids from the profile when identifiable, otherwise empty strings.",
+    "self is the Vietnamese self-reference actually used; address is the Vietnamese term used for the listener; either may be empty for pro-drop.",
+  ].join(" ");
+}
+
+export function buildProfileAssistantPrompt({
+  profile,
+  instruction = "",
+  chapterId = "",
+  chapterLabel = "",
+  samples = [],
+  mode = "profile",
+} = {}) {
+  const normalized = normalizeTranslationProfile(profile);
+  const baseRules = [
+    "You edit a structured Vietnamese manga translation profile.",
+    "Return ONLY one minified JSON object, no markdown, using this complete schema:",
+    '{"version":1,"style":{"preset":"natural|formal|localized|custom","formality":"casual|neutral|formal","fidelity":"close|balanced|natural","localization":"low|medium|high","honorifics":"keep|vietnamese|omit","notes":"","textTypes":{"dialogue":{"preset":"inherit|natural|formal|localized","notes":""},"narration":{"preset":"inherit|natural|formal|localized","notes":""},"sign":{"preset":"inherit|natural|formal|localized","notes":""},"sfx":{"preset":"inherit|natural|formal|localized","notes":""}}},"characters":[{"id":"","name":"","aliases":[],"ageGroup":"","gender":"","role":"","socialGroup":"peer|student|adult|teacher|family|superior|subordinate|stranger|other|","politeness":"casual|neutral|formal","dialect":"","notes":""}],"addressRules":[{"id":"","label":"","speakerId":"","listenerId":"","listenerGroup":"","selfTerm":"","addressTerm":"","enforcement":"soft|locked","startChapter":null,"endChapter":null}],"chapters":{}}',
+    "Keep existing fields unless the user instruction or evidence requires a change.",
+    "Only propose the profile draft; never claim that it has been applied.",
+    "Use stable character ids and reference those ids in rules. A locked rule needs both selfTerm and addressTerm.",
+  ];
+  if (mode === "chapter") {
+    baseRules.push(
+      "Focus on the chapters object for the target chapter. Put observations into summary/castNotes and preserve manualNotes exactly.",
+      "manualNotes are user-confirmed and must not be rewritten.",
+    );
+  }
+  return [
+    ...baseRules,
+    chapterId ? `Target chapter id: ${chapterId}${chapterLabel ? ` (${chapterLabel})` : ""}.` : "",
+    `Current profile:\n${JSON.stringify(normalized)}`,
+    instruction ? `User instruction:\n${instruction}` : "",
+    samples.length ? `Observed project text (use only as evidence):\n${samples.join("\n---\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}

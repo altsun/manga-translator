@@ -94,6 +94,7 @@
     </label>
     <div class="menu-sep"></div>
     <div class="menu-group-label"><i data-lucide="languages"></i>Dịch</div>
+    <button id="btnProfile"><i data-lucide="book-user"></i>Hồ sơ dịch &amp; xưng hô…</button>
     <button id="btnGlossary"><i data-lucide="book-a"></i>Bảng thuật ngữ &amp; Bộ nhớ dịch…</button>
     <label class="menu-inline">
       <span>Nguồn dịch cho nút “Dịch”</span>
@@ -367,7 +368,7 @@
       </div>
 
       <div id="tabGlossary" class="tab-pane">
-        <p class="muted">Giữ nhất quán tên riêng/thuật ngữ — được gửi kèm khi dịch bằng Gemini.</p>
+        <p class="muted">Giữ nhất quán tên riêng/thuật ngữ — được gửi kèm khi dịch bằng Gemini. <b>Khóa cứng</b> kiểm tra đúng cụm đích và cảnh báo nếu thiếu; <b>Ưu tiên</b> cho phép AI chia câu, đổi trật tự hoặc biến thể tự nhiên.</p>
         <div id="glossaryRows" class="glossary-rows"></div>
         <div class="modal-actions"><button id="glossaryAdd">+ Dòng</button></div>
         <details class="gloss-paste">
@@ -390,6 +391,32 @@
 
       <div id="glossaryStatus" class="modal-status"></div>
       <div class="modal-actions"><button id="glossaryClose" class="primary" style="margin-left:auto">Đóng</button></div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="profileModal">
+    <div class="modal-box profile-box">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">Hồ sơ dịch &amp; xưng hô</div>
+          <p class="muted">Một hồ sơ cho mỗi bộ truyện. Thay đổi chỉ có hiệu lực sau khi bấm “Áp dụng”.</p>
+        </div>
+        <button id="profileClose" title="Đóng">×</button>
+      </div>
+      <div class="tabs profile-tabs" id="profileTabs">
+        <button class="tab active" data-profile-tab="style">Văn phong</button>
+        <button class="tab" data-profile-tab="characters">Nhân vật</button>
+        <button class="tab" data-profile-tab="address">Xưng hô</button>
+        <button class="tab" data-profile-tab="chapter">Ngữ cảnh chương</button>
+        <button class="tab" data-profile-tab="assistant">Trợ lý AI</button>
+        <button class="tab" data-profile-tab="history">Lịch sử</button>
+      </div>
+      <div id="profilePane" class="tab-pane profile-pane"></div>
+      <div id="profileStatus" class="modal-status"></div>
+      <div class="modal-actions">
+        <button id="profileCancel">Huỷ</button>
+        <button id="profileApply" class="primary">Áp dụng thay đổi</button>
+      </div>
     </div>
   </div>
 

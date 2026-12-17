@@ -54,6 +54,29 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
       id: "m1", name: "manual.png", imageBlob: new Blob(["manual"], { type: "image/png" }),
       cleanBlob: null, width: 5, height: 7, regions: [], thumb: "manual-thumb", keepOriginal: true,
     });
+    project.translationProfile = {
+      version: 1,
+      style: { preset: "natural", formality: "neutral", fidelity: "balanced", localization: "medium",
+        honorifics: "keep", notes: "Giọng học đường", textTypes: {} },
+      characters: [
+        { id: "hung", name: "Hùng", aliases: ["H"], ageGroup: "học sinh", gender: "",
+          role: "học sinh", socialGroup: "peer", politeness: "casual", dialect: "", notes: "" },
+        { id: "lan", name: "Lan", aliases: [], ageGroup: "học sinh", gender: "",
+          role: "học sinh", socialGroup: "peer", politeness: "casual", dialect: "", notes: "" },
+      ],
+      addressRules: [
+        { id: "hung-lan", label: "Bạn cùng lớp", speakerId: "hung", listenerId: "lan",
+          listenerGroup: "", selfTerm: "tớ", addressTerm: "cậu", enforcement: "locked",
+          startChapter: 1, endChapter: 20 },
+      ],
+      chapters: {
+        [reader.id]: { summary: "Hai người gặp nhau", castNotes: "Hùng, Lan", manualNotes: "Lan giận Hùng" },
+      },
+    };
+    project.profileHistory = [{
+      id: "rev-1", at: "2026-01-01T00:00:00.000Z", reason: "Khởi tạo",
+      profile: { style: { preset: "formal" }, characters: [], addressRules: [], chapters: {} },
+    }];
     const archive = await exportWorkspaceProject(project);
     assert.equal(archive.__fakeZip["project.json"] !== undefined, true);
     const restored = await importWorkspaceProject(archive, async (blob) => ({
@@ -71,6 +94,14 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
     assert.equal(manualChapter.kind, "manual");
     assert.equal(await manualChapter.pages[0].imageBlob.text(), "manual");
     assert.equal(manualChapter.pages[0].keepOriginal, true);
+    assert.equal(restored.translationProfile.characters.length, 2);
+    assert.equal(restored.translationProfile.characters[0].aliases[0], "H");
+    assert.equal(restored.translationProfile.addressRules[0].selfTerm, "tớ");
+    assert.equal(restored.translationProfile.addressRules[0].enforcement, "locked");
+    assert.equal(restored.translationProfile.chapters[reader.id].manualNotes, "Lan giận Hùng");
+    assert.equal(restored.translationProfile.style.notes, "Giọng học đường");
+    assert.equal(restored.profileHistory.length, 1);
+    assert.equal(restored.profileHistory[0].reason, "Khởi tạo");
   } finally {
     globalThis.JSZip = prior;
   }

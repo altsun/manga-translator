@@ -16,7 +16,19 @@ export function parseGeminiEntry(entry) {
   const text = typeof entry.vi === "string" ? entry.vi.trim() : "";
   if (!text) return null;
   const source = typeof entry.src === "string" ? entry.src.trim() : "";
-  return { source, text: preserveTrailingNumber(source, text) };
+  const meta = {};
+  for (const [key, aliases] of [
+    ["speaker", ["speaker", "speakerId"]],
+    ["listener", ["listener", "listenerId"]],
+    ["self", ["self", "selfTerm"]],
+    ["address", ["address", "addressTerm"]],
+  ]) {
+    const value = aliases.map((alias) => entry[alias]).find((item) => typeof item === "string");
+    if (value != null && value.trim()) meta[key] = value.trim();
+  }
+  const parsed = { source, text: preserveTrailingNumber(source, text) };
+  if (Object.keys(meta).length) parsed.meta = meta;
+  return parsed;
 }
 
 export function geminiTargets(regions) {
@@ -71,7 +83,13 @@ export function mergeGeminiResults(targets, map) {
     const raw = map?.[String(i + 1)] ?? map?.[i + 1];
     const parsed = parseGeminiEntry(raw);
     if (parsed) {
-      updates.push({ target, index: i, source: parsed.source, text: parsed.text });
+      updates.push({
+        target,
+        index: i,
+        source: parsed.source,
+        text: parsed.text,
+        ...(parsed.meta ? { meta: parsed.meta } : {}),
+      });
     } else {
       missing.push(target);
     }

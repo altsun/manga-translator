@@ -10,6 +10,13 @@ import {
 } from "../src/gemini-batch.js";
 import { preserveTrailingNumber } from "../src/translation-text.js";
 import { keepOriginalEnabled } from "../src/page-policy.js";
+import {
+  buildProfilePromptGuidance,
+  normalizeProfileMetadata,
+  normalizeTranslationProfile,
+  resolveAddressRule,
+  validateRegionTranslation,
+} from "../src/translation-profile.js";
 
 // Exercise the real click/queue handlers, OCR and both translators offline.
 // Replace the model, image, storage and DOM boundaries, not the orchestration.
@@ -37,6 +44,11 @@ function fixture(pages, overrides = {}) {
   const env = {
     ...automation, state, els, projectOpen, geminiTargets, geminiVisualKeys,
     normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber,
+    buildProfilePromptGuidance, normalizeProfileMetadata, normalizeTranslationProfile,
+    resolveAddressRule, validateRegionTranslation,
+    buildGeminiPageContextImage: async () => "data:image/jpeg;base64,PAGE",
+    activeChapter: (project) => project.chapters?.find((item) => item.id === project.activeChapterId) || null,
+    chapterNumberForPage: () => 1,
     buildGeminiCropImages: async (_page, targets) => targets.map(() => "data:image/png;base64,AA"),
     splitImageTextDetectionRows: (_img, dets) => dets, keepOriginalEnabled, activePage: () => pages[0],
     busy: false, bgMode: false, console: { error: noop }, debounce: () => noop,
