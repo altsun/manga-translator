@@ -192,6 +192,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         runs = inkMaskRuns(pixels, cropBox.w, cropBox.h, {
           inpaintFringe: true,
           focus: cropBox.focus,
+          adaptivePolarity: true,
         });
         if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
       } catch {

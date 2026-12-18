@@ -81,6 +81,7 @@ import {
 import { VIETNAMESE_TEXT_CODEPOINTS, fontDataSupportsVietnamese } from "./font-coverage.js";
 import { findFontMatchesInImage, fontMatchText } from "./font-match-browser.js";
 import { applyFontMatchToRegion, autoFontEnabled } from "./font-match.js";
+import { clearManualStyleLocks, markManualStyleKey } from "./source-style.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
@@ -624,6 +625,7 @@ const globalTextStyle = () => state.settings.style;
 function applyGlobalToRegion(r) {
   r.custom = false;
   for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
+  clearManualStyleLocks(r.style);
   r.style.fontMatchSource = fontMatchText(r);
 }
 
@@ -646,6 +648,10 @@ function matchingPreset(r) {
 function applyPresetToRegion(r, preset) {
   enableCustomTextStyle(r, globalTextStyle().size);
   for (const k of PRESET_KEYS) if (preset.style[k] !== undefined) r.style[k] = preset.style[k];
+  for (const k of ["color", "outline", "outlineColor", "outlineWidth", "italic"]) {
+    if (preset.style[k] !== undefined) markManualStyleKey(r.style, k);
+  }
+  delete r.style.styleMatchSource;
   r.style.family = fontFamilyForDirection(r.style.family, translationDirection());
   r.style.fontMatchSource = fontMatchText(r);
   renderFields();
@@ -687,10 +693,10 @@ function setAutoFontSetting(enabled, { persist = true } = {}) {
   if (persist) persistSoon();
 }
 
-function applyFontMatches(matches) {
+function applyFontMatches(matches, { forceStyle = false } = {}) {
   let changed = 0;
   for (const match of matches) changed += applyFontMatchToRegion(
-    match.region, match, globalTextStyle().size,
+    match.region, match, globalTextStyle().size, { forceStyle },
   );
   return changed;
 }
@@ -702,7 +708,7 @@ async function applyAutoFontMatches(page, image, regions, { canPublish, onlyStal
   return { ...found, changed: applyFontMatches(found.matches) };
 }
 
-async function matchFontsInteractive(regions = null) {
+async function matchFontsInteractive(regions = null, { forceStyle = true } = {}) {
   const page = activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
@@ -728,23 +734,26 @@ async function matchFontsInteractive(regions = null) {
       setStatus("Không đủ nét chữ Latin rõ để so khớp font; giữ nguyên font hiện tại.");
       return;
     }
-    const changed = applyFontMatches(found.matches);
+    const changed = applyFontMatches(found.matches, { forceStyle });
     opUI();
     schedulePersist();
-    const pick = found.matches[0].pick;
+    const pick = found.matches.find((match) => match.pick?.accepted)?.pick
+      || found.matches[0].pick;
     const summary = targets.length === 1
-      ? `${fontFamilyName(pick.family)} ${pick.weight}`
+      ? pick ? `${fontFamilyName(pick.family)} ${pick.weight}` : "kiểu chữ gốc"
       : `cho ${found.matches.length}/${found.eligible} vùng`;
     setStatus(
       targets.length === 1
-        ? `Đã tự chọn ${summary} theo nét chữ gốc (độ khớp ${pick.confidence}%).`
-        : `Đã tự chọn font theo nét chữ gốc ${summary}${changed ? ` (đổi ${changed} vùng)` : ""}.`,
+        ? pick?.accepted
+          ? `Đã tự chọn ${summary} theo nét chữ gốc (độ khớp ${pick.confidence}%).`
+          : "Đã lấy màu, viền và độ nghiêng từ bản gốc; font hiện tại được giữ vì không đủ nét giống font có sẵn."
+        : `Đã tự khớp kiểu chữ theo bản gốc ${summary}${changed ? ` (đổi ${changed} vùng)` : ""}.`,
       false,
       true,
     );
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi tự chọn font: ${err.message}`);
+    setStatus(`Lỗi tự khớp kiểu chữ: ${err.message}`);
   } finally {
     setBusy(false);
   }
@@ -865,7 +874,7 @@ function renderGlobalFields() {
     <div class="region-actions">
       <button type="button" id="gFontAutoPage" style="flex:1" title="So khớp nét chữ gốc cho mọi vùng có nguyên văn trên trang đang xem">Tự chọn font giống bản gốc (trang này)</button>
     </div>
-    <label class="inline" style="text-transform:none;color:var(--text)" title="Sau OCR hoặc Gemini đọc chữ, tự chọn font tiếng Việt và độ đậm khớp nét gốc nhất; bỏ qua ảnh nhiễu hoặc chữ không phải Latin">
+    <label class="inline" style="text-transform:none;color:var(--text)" title="Sau OCR hoặc Gemini đọc chữ, tự chọn font tiếng Việt, độ đậm, màu chữ, viền và độ nghiêng khớp bản gốc nhất; bỏ qua ảnh nhiễu hoặc chữ không phải Latin">
       <input type="checkbox" id="gAutoFont" ${autoFont ? "checked" : ""}/> Tự chọn font giống bản gốc sau OCR
     </label>
     <div class="grid3">
@@ -3526,7 +3535,7 @@ function renderFields() {
   });
   on("#fldSource", "change", () => {
     if (autoFontEnabled(state.settings) && fontMatchText(r) && !busy) {
-      matchFontsInteractive([r]);
+      matchFontsInteractive([r], { forceStyle: false });
     }
   });
   on("#btnUseSource", "click", () => {
@@ -3554,6 +3563,7 @@ function renderFields() {
       enableCustomTextStyle(r, globalTextStyle().size);
     } else {
       for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
+      clearManualStyleLocks(r.style);
       r.custom = false;
     }
     renderFields();
@@ -3561,6 +3571,7 @@ function renderFields() {
   });
   on("#btnUseGlobal", "click", () => {
     for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
+    clearManualStyleLocks(r.style);
     r.custom = false;
     renderFields();
     refresh();
@@ -3629,11 +3640,13 @@ function renderFields() {
   });
   on("#fldItalic", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "italic");
     r.style.italic = e.target.checked;
     refresh();
   });
   on("#fldColor", "input", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "color");
     r.style.color = e.target.value;
     renderOverlay();
     persistSoon();
@@ -3703,14 +3716,17 @@ function renderFields() {
     refresh();
   });
   on("#fldOutline", "change", (e) => {
+    markManualStyleKey(r.style, "outline");
     r.style.outline = e.target.checked;
     refresh();
   });
   on("#fldOutlineColor", "input", (e) => {
+    markManualStyleKey(r.style, "outlineColor");
     r.style.outlineColor = e.target.value;
     refresh();
   });
   on("#fldOutlineWidth", "input", (e) => {
+    markManualStyleKey(r.style, "outlineWidth");
     r.style.outlineWidth = Math.max(0, Number(e.target.value) || 0);
     refresh();
   });
@@ -3980,7 +3996,7 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
     opUI();
     schedulePersist();
     const garbled = page.regions.filter((r) => looksGarbled(r.source)).length;
-    const fontNote = fontMatchCount ? ` · tự chọn font ${fontMatchCount} vùng` : "";
+    const fontNote = fontMatchCount ? ` · tự khớp kiểu chữ ${fontMatchCount} vùng` : "";
     if (garbled >= Math.max(2, Math.ceil(page.regions.length * 0.4))) {
       setStatus(
         `OCR xong nhưng ${garbled} vùng có vẻ sai — kiểm tra "Ngôn ngữ" phải đúng ngôn ngữ GỐC của truyện.${fontNote}`,
@@ -4594,7 +4610,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
           onlyStale: true,
         });
         if (fontResult.matches.length) {
-          fontNote = ` Đã tự chọn font cho ${fontResult.matches.length} vùng.`;
+          fontNote = ` Đã tự khớp kiểu chữ cho ${fontResult.matches.length} vùng.`;
           opUI();
         }
       }
@@ -4602,7 +4618,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     if (canPublish && (staged.length || matches.size)) publish(staged.splice(0), true);
     if (stagedFontMatches.length) {
       applyFontMatches(stagedFontMatches);
-      fontNote = ` Đã tự chọn font cho ${stagedFontMatches.length} vùng.`;
+      fontNote = ` Đã tự khớp kiểu chữ cho ${stagedFontMatches.length} vùng.`;
       opUI();
     }
     const missing = outcome.remaining.length;

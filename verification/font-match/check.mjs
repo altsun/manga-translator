@@ -202,6 +202,7 @@ function verifyApplyPolicy() {
                       color: "#213547",
                       align: "left",
                       fontMatchSource: stale ? "old-source" : "Seal",
+                      styleMatchSource: stale ? "old-source" : "Seal",
                     },
                   };
                   const before = structuredClone(region);

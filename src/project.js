@@ -2,6 +2,7 @@ import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./uti
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
+import { normalizeManualStyleKeys } from "./source-style.js";
 import { defaultTranslationProfile, normalizeTranslationProfile } from "./translation-profile.js";
 
 const DB_NAME = "manga-translator";
@@ -28,13 +29,18 @@ export function createState() {
 function normalizeStoredStyle(style, size) {
   const defaults = defaultStyle(size);
   if (!style || typeof style !== "object" || Array.isArray(style)) return defaults;
-  return {
+  const normalized = {
     ...defaults,
     ...style,
     autoUppercase: typeof style.autoUppercase === "boolean"
       ? style.autoUppercase
       : style.textTransform == null || style.textTransform === "none",
   };
+  const manual = normalizeManualStyleKeys(style.manualStyleKeys);
+  if (manual.length) normalized.manualStyleKeys = manual;
+  else delete normalized.manualStyleKeys;
+  if (typeof style.styleMatchSource !== "string") delete normalized.styleMatchSource;
+  return normalized;
 }
 
 let dbPromise = null;
@@ -311,6 +317,10 @@ function archiveStyle(value, size, fail) {
     if (!Number.isFinite(style[key])) fail();
   }
   if (typeof style.autoUppercase !== "boolean") fail();
+  const manual = normalizeManualStyleKeys(style.manualStyleKeys);
+  if (manual.length) style.manualStyleKeys = manual;
+  else delete style.manualStyleKeys;
+  if (typeof style.styleMatchSource !== "string") delete style.styleMatchSource;
   return style;
 }
 

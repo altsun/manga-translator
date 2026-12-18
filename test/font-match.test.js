@@ -156,3 +156,73 @@ test("automatic font preference defaults on for new and legacy settings", () => 
   assert.equal(autoFontEnabled({ autoFont: true }), true);
   assert.equal(autoFontEnabled({ autoFont: false }), false);
 });
+
+test("accepted font matches also apply unlocked source color, outline and italic", () => {
+  const region = {
+    custom: false,
+    source: "Chapter 1",
+    text: "Chương 1",
+    style: {
+      ...defaultStyle(36),
+      color: "#224466",
+      italic: false,
+      manualStyleKeys: ["color"],
+    },
+  };
+  const match = {
+    region,
+    text: "Chapter 1",
+    pick: { accepted: true, family: "'Pangolin', sans-serif", weight: "400" },
+    style: {
+      color: "#ffffff",
+      outline: true,
+      outlineColor: "#000000",
+      outlineWidth: 6,
+      italic: true,
+    },
+  };
+  assert.equal(applyFontMatchToRegion(region, match, 36), 1);
+  assert.equal(region.style.family, "'Pangolin', sans-serif");
+  assert.equal(region.style.weight, "400");
+  assert.equal(region.style.color, "#224466");
+  assert.equal(region.style.italic, true);
+  assert.equal(region.style.outline, true);
+  assert.equal(region.style.outlineColor, "#000000");
+  assert.equal(region.style.outlineWidth, 6);
+  assert.equal(region.style.fontMatchSource, "Chapter 1");
+  assert.equal(region.style.styleMatchSource, "Chapter 1");
+
+  assert.equal(applyFontMatchToRegion(region, match, 36, { forceStyle: true }), 1);
+  assert.equal(region.style.color, "#ffffff");
+  assert.deepEqual(region.style.manualStyleKeys, ["color"]);
+});
+
+test("a readable crop can match its style even when no built-in font is accepted", () => {
+  const region = {
+    custom: false,
+    source: "Chapter 1",
+    text: "Chương 1",
+    style: defaultStyle(36),
+  };
+  const before = structuredClone(region);
+  const match = {
+    region,
+    text: "Chapter 1",
+    pick: { accepted: false, family: "'Pangolin', sans-serif", weight: "700" },
+    style: {
+      color: "#ffffff",
+      outline: true,
+      outlineColor: "#000000",
+      outlineWidth: 6,
+      italic: true,
+    },
+  };
+  assert.equal(applyFontMatchToRegion(region, match, 36), 1);
+  assert.equal(region.style.color, "#ffffff");
+  assert.equal(region.style.outline, true);
+  assert.equal(region.style.italic, true);
+  assert.equal(region.style.family, before.style.family);
+  assert.equal(region.style.weight, before.style.weight);
+  assert.equal(region.style.fontMatchSource, undefined);
+  assert.equal(region.style.styleMatchSource, "Chapter 1");
+});

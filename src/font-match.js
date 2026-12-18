@@ -1,6 +1,7 @@
 // Deterministic source-lettering matcher. It compares normalized ink masks
 // without relying on a remote model, so OCR text and pixels never leave the page.
 import { enableCustomTextStyle } from "./regions.js";
+import { applySourceStyleToRegion, inferSourceStyle } from "./source-style.js";
 
 export const MATCH_GRID_WIDTH = 96;
 export const MATCH_GRID_HEIGHT = 32;
@@ -19,17 +20,23 @@ export function autoFontEnabled(settings) {
   return settings?.autoFont !== false;
 }
 
-export function applyFontMatchToRegion(region, match, preferredSize) {
+export function applyFontMatchToRegion(region, match, preferredSize, { forceStyle = false } = {}) {
   const pick = match?.pick;
-  if (!region?.style || !pick?.accepted || !pick.family || !pick.weight) return 0;
+  if (!region?.style) return 0;
   let changed = 0;
-  if (region.style.family !== pick.family || region.style.weight !== pick.weight) {
-    enableCustomTextStyle(region, preferredSize);
-    region.style.family = pick.family;
-    region.style.weight = pick.weight;
+  if (pick?.accepted && pick.family && pick.weight) {
+    if (region.style.family !== pick.family || region.style.weight !== pick.weight) {
+      enableCustomTextStyle(region, preferredSize);
+      region.style.family = pick.family;
+      region.style.weight = pick.weight;
+      changed = 1;
+    }
+    region.style.fontMatchSource = match.text || "";
+  }
+  if (applySourceStyleToRegion(region, match?.style, { force: forceStyle, preferredSize })) {
     changed = 1;
   }
-  region.style.fontMatchSource = match.text || "";
+  if (match?.style && typeof match.style === "object") region.style.styleMatchSource = match.text || "";
   return changed;
 }
 
@@ -250,7 +257,8 @@ export function sourceMaskFromRgba(rgba, width, height) {
   if (aspect > 25 || aspect < 0.04 || density < MIN_DENSITY || density > MAX_DENSITY) {
     return { ok: false, reason: "glyph-geometry" };
   }
-  return normalizeBinaryMask(kept, width, height, bounds);
+  const normalized = normalizeBinaryMask(kept, width, height, bounds);
+  return { ...normalized, style: inferSourceStyle(rgba, width, height, kept) };
 }
 
 export function normalizeAlphaMask(alpha, width, height, threshold = 72) {

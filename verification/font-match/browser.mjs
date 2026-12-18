@@ -85,11 +85,30 @@ try {
   blank.getContext("2d").fillRect(0, 0, 300, 100);
   const blankMask = sourceMaskForImage(blank, { x: 20, y: 10, w: 260, h: 80, rot: 0, shape: "rect", style: {} });
   const rotatedMask = sourceMaskForImage(blank, { x: 20, y: 10, w: 260, h: 80, rot: 15, shape: "rect", style: {} });
+  const styled = document.createElement("canvas");
+  styled.width = 640;
+  styled.height = 140;
+  const styledCtx = styled.getContext("2d", { willReadFrequently: true });
+  styledCtx.fillStyle = "#404040";
+  styledCtx.fillRect(0, 0, styled.width, styled.height);
+  styledCtx.font = 'italic 700 64px "Playpen Sans"';
+  styledCtx.textAlign = "center";
+  styledCtx.textBaseline = "middle";
+  styledCtx.lineJoin = "round";
+  styledCtx.lineWidth = 6;
+  styledCtx.strokeStyle = "#000000";
+  styledCtx.strokeText("Chapter 1", 320, 70);
+  styledCtx.fillStyle = "#ffffff";
+  styledCtx.fillText("Chapter 1", 320, 70);
+  const styledMask = sourceMaskForImage(styled, {
+    x: 40, y: 20, w: 560, h: 100, rot: 0, shape: "rect", style: {}, source: "Chapter 1",
+  });
   window.__result = {
     results,
     faces: prototypes.length,
     blankReason: blankMask.reason,
     rotatedReason: rotatedMask.reason,
+    styled: styledMask.style || null,
   };
   document.querySelector("#result").textContent = JSON.stringify(window.__result);
 } catch (error) {
@@ -220,6 +239,14 @@ try {
   if (result.error) throw new Error(result.error);
   assert.equal(result.blankReason, "low-contrast");
   assert.equal(result.rotatedReason, "rotated");
+  assert.deepEqual(result.styled, {
+    color: "#ffffff",
+    outline: true,
+    outlineColor: "#000000",
+    outlineWidth: result.styled.outlineWidth,
+    italic: true,
+  });
+  assert.ok(result.styled.outlineWidth >= 2 && result.styled.outlineWidth <= 8);
   for (const row of result.results) {
     assert.equal(row.accepted, true, `${row.target} ${row.weight} was not accepted`);
     assert.equal(row.picked, row.target, `${row.target} ${row.weight} picked ${row.picked} ${row.pickedWeight}`);

@@ -9,25 +9,30 @@ checker rejects a full-box mask on an admitted sparse case and routing the final
 blend through an unrelated rectangle. It also checks address translation into
 the canvas path and runs for the actual model-mask and output-clip wiring.
 
-The sparse path applies only to unrotated detected text in text mode. It needs a
-predominantly light, neutral background and rejects connected edge artwork, large
-components, empty and oversized crops. Analysis now expands a few pixels beyond
-the detector box and restricts selected components to the original focus, so
-glyphs clipped at a tight detection edge remain complete isolated components
-while artwork crossing the outer crop stays rejected. If no sparse mask can be
-produced, the bounded detected text box is erased by flat-background sampling or
-a LaMa full-box mask instead of silently leaving the original lettering. Disabled,
+The sparse path applies only to unrotated detected text in text mode. It rejects
+connected edge artwork, large components, empty and oversized crops. Analysis
+expands a few pixels beyond the detector box and restricts selected components
+to the original focus, so glyphs clipped at a tight detection edge remain
+complete isolated components while artwork crossing the outer crop stays
+rejected. AI cleanup first uses the conservative dark-on-light mask and, when
+that cannot isolate the lettering, enables an adaptive light-lettering route:
+isolated bright glyph interiors are selected and dilated by a bounded 2–3 pixel
+reach to cover outlined white/colored text on dark textured artwork without
+masking the full detection box. If neither sparse route is reliable, the
+bounded detected text box is erased by flat-background sampling or a LaMa
+full-box mask instead of silently leaving the original lettering. Disabled,
 kept and untranslated preview regions never paint. Manual/rotated regions and
 explicit non-text erase modes keep their existing paths.
 
 This verifies geometric bounds and routing, not glyph recognition or exact
 contours for arbitrary manga. Interior artwork resembling a glyph can still be
-selected in the sparse route; ambiguous or light-on-dark regions take the bounded
-fallback. No private manga image, Gemini key or live deployment was used. On a
-project copy with an existing clean raster, rerun AI text erase so the new
-fallback policy is applied to the original; opening an old saved archive alone
-does not rebuild its raster. Rerunning replaces the previous clean layer on
-success, so preserve the original project if it has manual cleanup.
+selected in the sparse route; outlines wider than the configured reach or
+ambiguous low-contrast regions still take the bounded fallback. No private manga
+image, Gemini key or live deployment was used. On a project copy with an existing
+clean raster, rerun AI text erase so the new policy is applied to the original;
+opening an old saved archive alone does not rebuild its raster. Rerunning
+replaces the previous clean layer on success, so preserve the original project
+if it has manual cleanup.
 
 A separate 32-case matrix transposes horizontal lines and vertical columns.
 It accepts a near-square glyph spanning only the crop’s short axis, keeps

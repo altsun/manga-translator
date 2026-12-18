@@ -27,7 +27,8 @@ export function fontMatchEligibility(region, { onlyStale = false } = {}) {
   if (!region || region.style?.keep) return null;
   const text = fontMatchText(region);
   if (!text || !/\p{Script=Latin}/u.test(text)) return null;
-  if (onlyStale && region.style?.fontMatchSource === text) return null;
+  if (onlyStale && region.style?.fontMatchSource === text &&
+      region.style?.styleMatchSource === text) return null;
   return text;
 }
 
@@ -125,7 +126,8 @@ export async function findFontMatchesInImage(image, regions, {
       }
     }
     const pick = chooseBestFontMatch(sourceMask, candidates);
-    if (pick?.accepted) matches.push({ region, pick, text });
+    const style = sourceMask.style || null;
+    if (pick?.accepted || style) matches.push({ region, pick, style, text });
     if (yieldBetween) await yieldBetween();
   }
   return { matches, eligible };

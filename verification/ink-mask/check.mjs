@@ -370,7 +370,7 @@ try {
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
   mainSource.indexOf("/* ---------------- UI wiring"));
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importWorkspaceProject\(archive, undefined, \{[\s\S]*?\}, persistProject, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persistProject\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);[\s\S]*?setStatus\(/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importWorkspaceProject\(archive, undefined, \{[\s\S]*?\}, persistProject, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persistProject\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*(?:enforceTranslationFontPolicy\(\);\s*)?els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);[\s\S]*?setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }

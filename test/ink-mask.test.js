@@ -207,3 +207,83 @@ test("LaMa retains the narrow mask if a light gray field would exceed the area b
   assert.equal(core.reduce((sum, run) => sum + run[2], 0), 125);
   assert.deepEqual(inkMaskRuns(data, 20, 20, { inpaintFringe: true }), core);
 });
+
+function lightOutlinedFixture(width = 84, height = 38, outlineWidth = 2) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  const fill = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const tone = 48 + ((x * 5 + y * 9) % 25);
+      rgba.set([tone, tone, tone, 255], (y * width + x) * 4);
+    }
+  }
+  for (const left of [18, 37, 56]) {
+    for (let y = 9; y < 29; y++) {
+      for (let x = left; x < left + 4; x++) fill[y * width + x] = 1;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!fill[y * width + x]) continue;
+      rgba.set([255, 255, 255, 255], (y * width + x) * 4);
+      for (let dy = -outlineWidth; dy <= outlineWidth; dy++) {
+        for (let dx = -outlineWidth; dx <= outlineWidth; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || xx >= width || yy < 0 || yy >= height || fill[yy * width + xx]) continue;
+          rgba.set([0, 0, 0, 255], (yy * width + xx) * 4);
+        }
+      }
+    }
+  }
+  return { rgba, fill };
+}
+
+test("adaptive polarity masks outlined white lettering on dark textured artwork sparsely", () => {
+  const width = 84;
+  const height = 38;
+  const { rgba, fill } = lightOutlinedFixture(width, height, 2);
+  assert.equal(inkMaskRuns(rgba, width, height, { inpaintFringe: true }), null,
+    "the dark-on-light mask alone must miss this crop");
+  const runs = inkMaskRuns(rgba, width, height, {
+    adaptivePolarity: true,
+    inpaintFringe: true,
+    focus: { x: 12, y: 4, w: 58, h: 30 },
+  });
+  assert.ok(runs);
+  let pixels = 0;
+  let fillHits = 0;
+  for (let y = 9; y < 29; y++) for (let x = 18; x < 25; x++) {
+    if (fill[y * width + x] && selected(runs, x, y)) fillHits++;
+  }
+  for (const [, , length] of runs) pixels += length;
+  assert.ok(fillHits > 70, "the white glyph interiors must be selected");
+  assert.equal(selected(runs, 10, 10), false, "unrelated textured background stays untouched");
+  assert.equal(selected(runs, 82, 36), false, "the crop border stays untouched");
+  assert.ok(pixels * 100 < width * height * 35, "the mask must stay sparse instead of covering the box");
+});
+
+test("adaptive polarity covers a thick dark outline without selecting border artwork", () => {
+  const width = 84;
+  const height = 38;
+  const { rgba } = lightOutlinedFixture(width, height, 3);
+  for (let y = 0; y < height; y++) rgba.set([240, 240, 240, 255], (y * width + 1) * 4);
+  const runs = inkMaskRuns(rgba, width, height, {
+    adaptivePolarity: true,
+    inpaintFringe: true,
+    focus: { x: 12, y: 4, w: 58, h: 30 },
+  });
+  assert.ok(runs);
+  assert.equal(selected(runs, 15, 15), true, "three-pixel outline reaches the LaMa mask");
+  assert.equal(selected(runs, 1, 12), false, "bright artwork touching the crop border is rejected");
+});
+
+test("adaptive polarity preserves the ordinary dark-on-light mask priority", () => {
+  const { data, pixel } = fixture(24, 16);
+  pixel(9, 5, 0);
+  pixel(10, 5, 0);
+  const ordinary = inkMaskRuns(data, 24, 16, { inpaintFringe: true });
+  const adaptive = inkMaskRuns(data, 24, 16, { inpaintFringe: true, adaptivePolarity: true });
+  assert.ok(ordinary);
+  assert.deepEqual(adaptive, ordinary);
+});

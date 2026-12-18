@@ -3,7 +3,8 @@
 This directory contains executable finite-state models for the stateful behavior changed by the
 multi-chapter project, `manga-reader` transfer work, automatic uppercase policy, detected-text
 cleanup fallback, multi-row detection splitting, Gemini completion retries and the per-page
-keep-original policy, together with automatic flat-paper repair of stale page-number residue
+keep-original policy, adaptive light-on-dark cleanup, source lettering color/outline/italic
+matching, together with automatic flat-paper repair of stale page-number residue
 in saved clean layers. The models are deliberately smaller than
 production state spaces, but preserve every safety-relevant transition. They are checked by an
 exhaustive transition explorer written in plain Node.js (no external solver).
@@ -32,6 +33,7 @@ throws with the shortest action trace that reaches it.
 | `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 | `fringeCoveragePolicy` | `src/ink-mask.js` neutral fringe, `src/flat-paper.js`, and `src/paper-ghost.js` | For every opaque neutral tone from 0–255 at the second cardinal step from admitted ink, tones ≤175 remain admitted ink, tones 176–244 enter only the inpaint fringe, and tones ≥245 (paper) never enter from fringe expansion. The boundary is exhaustive over gray, translucent and colored variants; translucent or chroma-spread pixels cannot enter as fringe. On a verified flat-paper crop, connected antialias pixels throughout 226–244 belong to the paint runs and the observed paper tone is selected. Saved clean-layer residue at the same outer fringe is repaired while unrelated marks remain byte-identical. |
+| `adaptiveInkPolicy` | `src/ink-mask.js` light-lettering route and `src/inpaint.js` production call | On dark cropped artwork, bright glyph interiors inside the focus are selected, their square dilation covers the specified 2-pixel preview reach or 3-pixel LaMa reach, and the full light mask stays below 35% of the crop; border-connected bright artwork and oversized bright cores are rejected; the legacy dark-on-light path keeps priority and byte-identical runs. The production inpaint call must pass `adaptivePolarity: true`; removing it is rejected by the wiring mutant. |
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 | `brushSurfacePolicy` | `src/brush-surface.js`; `toImageCoords`, brush preview/pointer/commit helpers in `src/main.js`; result stage markup in `index.html`; translated guide pointer rule in `src/style.css` | Brush strokes may start on either the original or translated pane. Each pointer is mapped from the pressed pane's own stage rectangle into page coordinates; moves stay in that pane, and both previews share the page-coordinate stroke list. The translated brush preview appears only while brush mode and compare are active; the original preview remains available in single-pane mode. Applying the brush selects the saved clean layer or original page raster, never the translated preview. |
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. When at least three complete rows establish a recurring three-or-more-column matrix, a row whose single box spans adjacent inferred column gutters is split only at real whitespace of at least `max(11px, 0.5 × ink-band height)` nearest each inferred boundary. Missing cells are never invented, ink is never cut, and every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
@@ -74,7 +76,10 @@ bounded page/region/context geometries plus 144 eligibility states and 10 mask/f
 rectangles = 12,600 states. The fringe model exhausts all 256 tones × 3 opacity/chroma variants =
 768 states at the outer cardinal step, 19 flat-paper continuity states over tones 226–244 and
 19 saved-ghost continuity states over the same band = 806 states, with two negative controls
-rejecting the old 225 cutoff and an unbounded expansion into paper at 245. The page keep-original
+rejecting the old 225 cutoff and an unbounded expansion into paper at 245. The adaptive-ink model
+exhausts 3 background tones × 3 fill x positions × 3 y positions × 3 widths × 3 heights ×
+4 outline widths × 2 reaches = 1,944 light-on-dark states, plus border-artwork, oversized-core,
+dark-on-light priority and production-wiring negative controls. The page keep-original
 model enumerates every two-page combination of
 keep flag × clean layer present/absent × saved translation work present/absent = 64 states and
 9 actions per state (576 transitions), with negative controls for non-boolean legacy values and a
@@ -130,12 +135,16 @@ rejected.
 - Fork metadata checker: `verification/formal/check-fork-metadata.mjs` runs first in
   `npm run verify:formal`; it reports PASS for 120 URL-policy states, the tracked product-surface
   audit, the exact `#appVersion` link, and synchronized version sources.
-- Checked properties: the sixteen rows in the table above; the current run reports PASS for
+- Source-style checker: `verification/source-style/check.mjs` is also part of
+  `npm run verify:formal`; it reports PASS for 2,278 states covering fill/outline color,
+  outline width, italic shear, manual-lock protection, archive normalization and wiring.
+- Checked properties: the rows in the table above; the current run reports PASS for
   `brushSurfacePolicy` (6 surface-admission states, 3,840 pane-to-page coordinate states, 24 visibility
   states, 4 commit-target states, 7 production wiring bindings and 9 rejected mutants),
   `uppercasePolicy` (8,888 states), `lineWrappingPolicy` (232,600 states and 3 rejected mutants),
   `cleanupPolicy` (4,204 states), `focusInkPolicy`
-  (12,600 states), `fringeCoveragePolicy` (806 states, 2 rejected mutants), `pageKeepPolicy`
+  (12,600 states), `fringeCoveragePolicy` (806 states, 2 rejected mutants),
+  `adaptiveInkPolicy` (1,944 states, 1,458 outline witnesses, 4 negative controls), `pageKeepPolicy`
   (64 states, 576 transitions), `detectionRowsPolicy`
   (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
   `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
@@ -183,8 +192,10 @@ rejected.
 - Fringe coverage remains bounded to opaque neutral pixels within two cardinal steps of admitted
   ink and below the paper threshold 245. The model proves that the 226–244 band is no longer
   omitted and that verified flat-paper and saved-ghost routes consume it; it does not prove
-  arbitrary JPEG ringing, multi-step blur, colored antialias, light text on dark artwork or neural
-  reconstruction quality.
+  arbitrary JPEG ringing, multi-step blur, colored antialias or neural reconstruction quality.
+  The adaptive ink model separately proves bright-component selection and bounded dilation for
+  light lettering on dark crops; it does not recognize glyphs, detect outlines wider than the
+  configured reach, or prove LaMa texture reconstruction quality.
 - The page keep-original model verifies the shared policy, automation eligibility and production
   call-site wiring. IndexedDB/archive field round-trips and chapter-bar control geometry are outside
   this finite-state model and are exercised by unit tests and `verify:controls`.

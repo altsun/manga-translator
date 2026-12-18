@@ -10,7 +10,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **OCR** (Tesseract.js) per region, with image preprocessing (grayscale + Otsu) for cleaner comic text.
 - **AI text removal** via LaMa manga (inpainting), preserving line art / bubble borders.
 - **Translation-pane eraser brush**: paint directly on either the original or translated pane; the stroke is mirrored on both panes and always applies to the page's original/clean raster.
-- **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; ambiguous regions use a bounded full text-box fallback instead of being skipped.
+- **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; AI uses glyph-following masks for both dark-on-light text and light text with a dark outline on dark/textured artwork, falling back to a bounded full text box only when segmentation is unreliable.
 - **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows with column alignment and consistent title typography, while trailing page numbers are preserved; Gemini receives isolated, opaque-keyed crop images in bounded batches and retries missing cells separately instead of leaving the page partially translated.
 - **Translation**:
   - Offline & free (Transformers.js — opus-mt English↔Vietnamese).
@@ -27,7 +27,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **Import from manga-reader**: admin-only controls open the static translator through a short-lived one-time link; there is no public catalog API. Import a chapter, range, or whole manga, retry missing pages, and keep the old snapshot when a source chapter changes.
 - **Manual images**: files, direct image URLs, or chapter-page extraction through Jina Reader (optional, off by default, key persistence unchanged). Manual pages go to a manual chapter and never mutate a reader chapter.
 - **Auto-save project** (IndexedDB), import/export `.mtproj`, export PNG / ZIP.
-- **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-font matching**: after OCR, the app compares ink masks on-device to choose the closest family and weight for each region, with an enable/disable switch and manual per-region/page controls. Also includes light/dark theme and shared + per-region text styling.
+- **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-style matching**: after OCR, the app compares ink masks and samples colors on-device to choose the closest family, weight, text color, outline and italic style for each region; manually edited fields are preserved unless the user explicitly re-matches. Also includes light/dark theme and shared + per-region text styling.
 
 ## Tech stack
 
@@ -91,7 +91,7 @@ Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 npm run verify:formal
 ```
 
-The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, eraser mapping between the two panes and original-raster targeting, analysis/fallback cleanup routing, multi-row detection splitting, Gemini batching/retry completion, and translation-profile rule priority, chapter scope, locked-rule warnings, and manual-edit protection. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md` and `verification/formal/translation-profile.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, eraser mapping between the two panes and original-raster targeting, analysis/fallback cleanup routing, adaptive light-on-dark masks, color/outline/italic inference with manual-edit protection, multi-row detection splitting, Gemini batching/retry completion, and translation-profile rule priority, chapter scope, locked-rule warnings, and manual-edit protection. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`, `verification/source-style/SPEC.md` and `verification/formal/translation-profile.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
 Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
 

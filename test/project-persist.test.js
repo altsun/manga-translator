@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { normalizeKeepOriginal } from "../src/page-policy.js";
+import { normalizeManualStyleKeys } from "../src/source-style.js";
 import {
   defaultTranslationProfile,
   normalizeTranslationProfile,
@@ -81,6 +82,7 @@ function tab(db, script = storage) {
   return runInNewContext(script + "\n({persist, restore})", {
     indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
     normalizeKeepOriginal, defaultTranslationProfile, normalizeTranslationProfile,
+    normalizeManualStyleKeys,
   });
 }
 const fixture = { meta: { name: "initial", order: ["a"] }, pages: { a: { id: "a" } } };

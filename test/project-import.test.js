@@ -215,3 +215,36 @@ test("archive import preserves the per-page keep-original flag and defaults lega
     globalThis.JSZip = prior;
   }
 });
+
+test("archives retain only known manual style locks and valid style provenance", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const decode = async () => ({ width: 30, height: 50 });
+  try {
+    globalThis.JSZip = {
+      loadAsync: async () => archive(entries, {
+        id: "r", x: 0, y: 0, w: 20, h: 20,
+        style: {
+          manualStyleKeys: ["italic", "bogus", "color", "italic"],
+          styleMatchSource: "Chapter 1",
+        },
+      }),
+    };
+    const restored = await importProject({}, decode);
+    const style = restored.pages[0].regions[0].style;
+    assert.deepEqual(style.manualStyleKeys, ["color", "italic"]);
+    assert.equal(style.styleMatchSource, "Chapter 1");
+
+    globalThis.JSZip = {
+      loadAsync: async () => archive(entries, {
+        id: "r", x: 0, y: 0, w: 20, h: 20,
+        style: { manualStyleKeys: "color", styleMatchSource: 42 },
+      }),
+    };
+    const rejected = (await importProject({}, decode)).pages[0].regions[0].style;
+    assert.equal(Object.hasOwn(rejected, "manualStyleKeys"), false);
+    assert.equal(Object.hasOwn(rejected, "styleMatchSource"), false);
+  } finally {
+    globalThis.JSZip = prior;
+  }
+});
