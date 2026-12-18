@@ -179,6 +179,53 @@ function verifyGrain() {
   return { states, boundedWitnesses };
 }
 
+// Independent per-page coordinate oracle: a later tile has no effect unless
+// its core or one-pixel feather reaches that page coordinate inside its tile.
+function verifySequentialTiles() {
+  const original = solid(8, 1, [30, 45, 60]);
+  const modeled = solid(4, 1, [249, 210, 170]);
+  function run(tiles, resetToSource = false) {
+    const output = original.slice();
+    for (const { start, bits } of tiles) {
+      const mask = Uint8Array.from({ length: 4 }, (_, i) => (bits >> i) & 1);
+      const background = (resetToSource ? original : output).slice(start * 4, (start + 4) * 4);
+      output.set(compositeFeathered(background, modeled, mask, 4, 1), start * 4);
+    }
+    return output;
+  }
+  function expect(tiles) {
+    return Uint8ClampedArray.from(original, (initial, byte) => {
+      const x = Math.floor(byte / 4);
+      const target = modeled[byte % 4];
+      let value = initial;
+      for (const { start, bits } of tiles) {
+        const i = x - start;
+        if (i < 0 || i > 3) continue;
+        if (bits & (1 << i)) value = target;
+        else if ((i > 0 && (bits & (1 << (i - 1)))) || (i < 3 && (bits & (1 << (i + 1))))) {
+          value = Math.round((128 * target + 127 * value) / 255);
+        }
+      }
+      return value;
+    });
+  }
+  let states = 0;
+  let resetWitnesses = 0;
+  for (let a = 0; a < 3; a++) for (let b = 2; b < 5; b++) {
+    for (let m = 1; m < 16; m++) for (let n = 1; n < 16; n++) {
+      const first = { start: a, bits: m }, second = { start: b, bits: n };
+      for (const order of [[first, second], [second, first]]) {
+        const target = expect(order);
+        assert.deepEqual(run(order), target);
+        if (!run(order, true).every((v, i) => v === target[i])) resetWitnesses++;
+        states++;
+      }
+    }
+  }
+  assert.ok(resetWitnesses > 0, "the stale-original mutation must restore erased pixels");
+  return { states, resetWitnesses };
+}
+
 function auditWiring(source) {
   const failures = [];
   if (!/import \{ compositeFeathered, restoreInpaintGrain, runsWindowMask \} from "\.\/inpaint-texture\.js"/u.test(source)) {
@@ -193,7 +240,10 @@ function auditWiring(source) {
   if (!/restoreInpaintGrain\(modeled\.data, original, nativeMask, win\.w, win\.h\)/u.test(source)) {
     failures.push("native grain restoration must run before compositing");
   }
-  if (!/compositeFeathered\(\s*original, grained, nativeMask, win\.w, win\.h, \{ feather: 1 \},?\s*\);/u.test(source)) {
+  if (!/const current = octx\.getImageData\(win\.x, win\.y, win\.w, win\.h\)\.data;/u.test(source)) {
+    failures.push("sparse-run compositing must read the accumulated page");
+  }
+  if (!/compositeFeathered\(\s*current, grained, nativeMask, win\.w, win\.h, \{ feather: 1 \},?\s*\);/u.test(source)) {
     failures.push("native tiles must be composited with a one-pixel feather");
   }
   if (!/modeled\.data\.set\(composite\);\s*tileCtx\.putImageData\(modeled, 0, 0\);/u.test(source)) {
@@ -209,7 +259,8 @@ function verifyWiring() {
   assert.ok(auditWiring(source.replace(/const grained = nativeMask && restoreInpaintGrain\([^;]+;/u, "const grained = modeled.data;")).length > 0);
   assert.ok(auditWiring(source.replace("{ feather: 1 }", "{ feather: 0 }")).length > 0);
   assert.ok(auditWiring(source.replace('if (!preserveBorder || shape.kind === "runs")', "if (!preserveBorder)")).length > 0);
-  return { bindings: 6, negativeControls: 3 };
+  assert.ok(auditWiring(source.replace("current, grained, nativeMask", "original, grained, nativeMask")).length > 0);
+  return { bindings: 7, negativeControls: 4 };
 }
 
 export function verifyInpaintTexturePolicy() {
@@ -217,9 +268,10 @@ export function verifyInpaintTexturePolicy() {
   const featherStates = verifyFeather();
   const composite = verifyComposite();
   const grain = verifyGrain();
+  const sequential = verifySequentialTiles();
   const wiring = verifyWiring();
   return {
-    states: projectionStates + featherStates + composite.states + grain.states,
+    states: projectionStates + featherStates + composite.states + grain.states + sequential.states,
     projectionStates,
     featherStates,
     compositeStates: composite.states,
@@ -227,6 +279,8 @@ export function verifyInpaintTexturePolicy() {
     grainStates: grain.states,
     grainBoundedWitnesses: grain.boundedWitnesses,
     wiringBindings: wiring.bindings,
-    negativeControls: wiring.negativeControls + 2,
+    sequentialTileStates: sequential.states,
+    resetToSourceWitnesses: sequential.resetWitnesses,
+    negativeControls: wiring.negativeControls + 3,
   };
 }
