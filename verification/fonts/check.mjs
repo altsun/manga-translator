@@ -10,7 +10,20 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { FONT_FAMILIES, fontFamilyName } from "../../src/regions.js";
+import { deflateSync } from "node:zlib";
+import {
+  DEFAULT_FONT,
+  FONT_FAMILIES,
+  fontFamilyForDirection,
+  fontFamilyName,
+  isForeignToVietnamese,
+  selectableFontFamilies,
+} from "../../src/regions.js";
+import {
+  cmapCoversCodepoints,
+  fontBytesSupportVietnamese,
+  fontDataSupportsVietnamese,
+} from "../../src/font-coverage.js";
 
 const ROOT = new URL("../../", import.meta.url);
 const MANIFEST_URL = new URL("./coverage.json", import.meta.url);
@@ -160,6 +173,320 @@ export function auditRegistry(registry) {
     }
   }
   return failures;
+}
+
+const DIRECTION_SOURCES = ["", "vi", "en", "ja", "zh", "ko", "und", "auto", "EN"];
+const DIRECTION_TARGETS = ["", "vi", "en", "ja", "und", "VI"];
+export const DIRECTION_CASES = Object.freeze([
+  ...DIRECTION_SOURCES.flatMap((source) => DIRECTION_TARGETS.map((target) => ({
+    direction: `${source}-${target}`,
+    expected: source !== "" && source.toLowerCase() !== "vi" && target.toLowerCase() === "vi",
+  }))),
+  { direction: "", expected: false },
+  { direction: "vi", expected: false },
+  { direction: "en", expected: false },
+  { direction: "-vi", expected: false },
+  { direction: "vi-", expected: false },
+  { direction: "en-vi-extra", expected: false },
+  { direction: null, expected: false },
+  { direction: undefined, expected: false },
+  { direction: "EN-VI", expected: true },
+]);
+
+export function auditDirectionalFontPolicy({
+  registry = FONT_FAMILIES,
+  directionPredicate = isForeignToVietnamese,
+  familiesForDirection = selectableFontFamilies,
+  familyForDirection = fontFamilyForDirection,
+  defaultFont = DEFAULT_FONT,
+} = {}) {
+  const failures = [];
+  const allowed = registry.filter((font) => font.vietnamese === true);
+  for (const { direction, expected } of DIRECTION_CASES) {
+    if (directionPredicate(direction) !== expected) {
+      failures.push(`direction ${String(direction)} has the wrong Vietnamese-target predicate`);
+    }
+    const expectedValues = (expected ? allowed : registry).map((font) => font.value);
+    const actualValues = familiesForDirection(direction).map((font) => font.value);
+    if (JSON.stringify(actualValues) !== JSON.stringify(expectedValues)) {
+      failures.push(`direction ${String(direction)} exposes the wrong font list`);
+    }
+    if (expected && !expectedValues.includes(defaultFont)) {
+      failures.push(`direction ${String(direction)} has no Vietnamese default for fallback`);
+    }
+    for (const font of registry) {
+      const wanted = expected && font.vietnamese !== true ? defaultFont : font.value;
+      if (familyForDirection(font.value, direction) !== wanted) {
+        failures.push(`direction ${String(direction)} resolves ${font.label} to the wrong family`);
+      }
+    }
+    const custom = "'Custom Local', 'Be Vietnam Pro', sans-serif";
+    if (familyForDirection(custom, direction) !== custom) {
+      failures.push(`direction ${String(direction)} mutates a custom font`);
+    }
+  }
+  return failures;
+}
+
+function syntheticCmap(subtables) {
+  const headerLength = 4 + subtables.length * 8;
+  const total = headerLength + subtables.reduce((sum, subtable) => sum + subtable.length, 0);
+  const out = Buffer.alloc(total);
+  out.writeUInt16BE(0, 0);
+  out.writeUInt16BE(subtables.length, 2);
+  let offset = headerLength;
+  for (const [index, subtable] of subtables.entries()) {
+    const record = 4 + index * 8;
+    out.writeUInt16BE(3, record);
+    out.writeUInt16BE(1, record + 2);
+    out.writeUInt32BE(offset, record + 4);
+    Buffer.from(subtable).copy(out, offset);
+    offset += subtable.length;
+  }
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+function format4Delta(start, end, delta) {
+  const out = Buffer.alloc(32);
+  out.writeUInt16BE(4, 0);
+  out.writeUInt16BE(32, 2);
+  out.writeUInt16BE(0, 4);
+  out.writeUInt16BE(4, 6);
+  out.writeUInt16BE(4, 8);
+  out.writeUInt16BE(1, 10);
+  out.writeUInt16BE(0, 12);
+  out.writeUInt16BE(end, 14);
+  out.writeUInt16BE(0xffff, 16);
+  out.writeUInt16BE(0, 18);
+  out.writeUInt16BE(start, 20);
+  out.writeUInt16BE(0xffff, 22);
+  out.writeInt16BE(delta, 24);
+  out.writeUInt16BE(1, 26);
+  out.writeUInt16BE(0, 28);
+  out.writeUInt16BE(0, 30);
+  return out;
+}
+
+function format4GlyphArray(start, end, glyphs, delta) {
+  const length = 32 + glyphs.length * 2;
+  const out = Buffer.alloc(length);
+  out.writeUInt16BE(4, 0);
+  out.writeUInt16BE(length, 2);
+  out.writeUInt16BE(0, 4);
+  out.writeUInt16BE(4, 6);
+  out.writeUInt16BE(4, 8);
+  out.writeUInt16BE(1, 10);
+  out.writeUInt16BE(0, 12);
+  out.writeUInt16BE(end, 14);
+  out.writeUInt16BE(0xffff, 16);
+  out.writeUInt16BE(0, 18);
+  out.writeUInt16BE(start, 20);
+  out.writeUInt16BE(0xffff, 22);
+  out.writeInt16BE(delta, 24);
+  out.writeUInt16BE(1, 26);
+  out.writeUInt16BE(4, 28);
+  out.writeUInt16BE(0, 30);
+  glyphs.forEach((glyph, index) => out.writeUInt16BE(glyph, 32 + index * 2));
+  return out;
+}
+
+function format6Glyphs(firstCode, glyphs) {
+  const out = Buffer.alloc(10 + glyphs.length * 2);
+  out.writeUInt16BE(6, 0);
+  out.writeUInt16BE(out.length, 2);
+  out.writeUInt16BE(0, 4);
+  out.writeUInt16BE(firstCode, 6);
+  out.writeUInt16BE(glyphs.length, 8);
+  glyphs.forEach((glyph, index) => out.writeUInt16BE(glyph, 10 + index * 2));
+  return out;
+}
+
+function format12Groups(groups) {
+  const out = Buffer.alloc(16 + groups.length * 12);
+  out.writeUInt16BE(12, 0);
+  out.writeUInt16BE(0, 2);
+  out.writeUInt32BE(out.length, 4);
+  out.writeUInt32BE(0, 8);
+  out.writeUInt32BE(groups.length, 12);
+  groups.forEach(({ start, end, startGlyph }, index) => {
+    const offset = 16 + index * 12;
+    out.writeUInt32BE(start, offset);
+    out.writeUInt32BE(end, offset + 4);
+    out.writeUInt32BE(startGlyph, offset + 8);
+  });
+  return out;
+}
+
+export function auditCmapCoverage(lookup = cmapCoversCodepoints) {
+  const failures = [];
+  let checks = 0;
+  const fail = (message) => {
+    if (failures.length < 32) failures.push(message);
+  };
+  const verify = (table, codepoint, expected, label) => {
+    checks++;
+    if (lookup(table, [codepoint]) !== expected) {
+      fail(`${label} returned the wrong result for U+${codepoint.toString(16).toUpperCase().padStart(4, "0")}`);
+    }
+  };
+
+  for (let start = 0; start <= 7; start++) {
+    for (let end = start; end <= 7; end++) {
+      for (let delta = -2; delta <= 2; delta++) {
+        const table = syntheticCmap([format4Delta(start, end, delta)]);
+        for (let cp = 0; cp <= 7; cp++) {
+          const expected = cp >= start && cp <= end && ((cp + delta) & 0xffff) !== 0;
+          verify(table, cp, expected, `format4 delta segment ${start}..${end} (${delta})`);
+        }
+      }
+    }
+  }
+
+  for (let start = 0; start <= 3; start++) {
+    for (let end = start; end <= 3; end++) {
+      const length = end - start + 1;
+      const combinations = 3 ** length;
+      for (let mask = 0; mask < combinations; mask++) {
+        const glyphs = [];
+        let value = mask;
+        for (let index = 0; index < length; index++) {
+          glyphs.push(value % 3);
+          value = Math.floor(value / 3);
+        }
+        for (let delta = -1; delta <= 1; delta++) {
+          const table = syntheticCmap([format4GlyphArray(start, end, glyphs, delta)]);
+          for (let cp = 0; cp <= 3; cp++) {
+            const raw = cp >= start && cp <= end ? glyphs[cp - start] : 0;
+            const glyph = raw === 0 ? 0 : (raw + delta) & 0xffff;
+            verify(table, cp, glyph !== 0, `format4 glyph segment ${start}..${end} (${delta})`);
+          }
+        }
+      }
+    }
+  }
+
+  for (let firstCode = 0; firstCode <= 4; firstCode++) {
+    for (let length = 1; length <= 4; length++) {
+      for (let mask = 0; mask < 2 ** length; mask++) {
+        const glyphs = Array.from({ length }, (_, index) => (mask >> index) & 1);
+        const table = syntheticCmap([format6Glyphs(firstCode, glyphs)]);
+        for (let cp = 0; cp <= 8; cp++) {
+          const expected = cp >= firstCode && cp < firstCode + length &&
+            glyphs[cp - firstCode] !== 0;
+          verify(table, cp, expected, `format6 glyph array ${firstCode}+${length}`);
+        }
+      }
+    }
+  }
+
+  for (let start = 0; start <= 7; start++) {
+    for (let end = start; end <= 7; end++) {
+      for (let startGlyph = 0; startGlyph <= 2; startGlyph++) {
+        const table = syntheticCmap([format12Groups([{ start, end, startGlyph }])]);
+        for (let cp = 0; cp <= 8; cp++) {
+          const glyph = startGlyph + cp - start;
+          verify(table, cp, cp >= start && cp <= end && glyph > 0 && glyph <= 0xffff,
+            `format12 group ${start}..${end} (${startGlyph})`);
+        }
+      }
+    }
+  }
+
+  for (let firstEnd = 0; firstEnd <= 5; firstEnd++) {
+    for (let secondStart = firstEnd + 1; secondStart <= 6; secondStart++) {
+      for (let secondEnd = secondStart; secondEnd <= 7; secondEnd++) {
+        const table = syntheticCmap([format12Groups([
+          { start: 0, end: firstEnd, startGlyph: 1 },
+          { start: secondStart, end: secondEnd, startGlyph: 1 },
+        ])]);
+        for (let cp = 0; cp <= 8; cp++) {
+          const expected = (cp <= firstEnd) || (cp >= secondStart && cp <= secondEnd);
+          verify(table, cp, expected, `format12 union 0..${firstEnd},${secondStart}..${secondEnd}`);
+        }
+      }
+    }
+  }
+  return { failures, checks };
+}
+
+function modelSfnt(cmap, directoryOffset = 0) {
+  const tableOffset = directoryOffset + 28;
+  const out = Buffer.alloc(28 + cmap.length);
+  out.writeUInt32BE(0x00010000, 0);
+  out.writeUInt16BE(1, 4);
+  out.write("cmap", 12, "latin1");
+  out.writeUInt32BE(tableOffset, 20);
+  out.writeUInt32BE(cmap.length, 24);
+  Buffer.from(cmap).copy(out, 28);
+  return out;
+}
+
+function modelWoff(cmap, compress) {
+  const stored = compress ? deflateSync(cmap) : Buffer.from(cmap);
+  const tableOffset = 64;
+  const out = Buffer.alloc(tableOffset + stored.length);
+  out.write("wOFF", 0, "latin1");
+  out.writeUInt32BE(0x00010000, 4);
+  out.writeUInt32BE(out.length, 8);
+  out.writeUInt16BE(1, 12);
+  out.writeUInt32BE(out.length, 16);
+  out.writeUInt16BE(1, 20);
+  out.write("cmap", 44, "latin1");
+  out.writeUInt32BE(tableOffset, 48);
+  out.writeUInt32BE(stored.length, 52);
+  out.writeUInt32BE(cmap.length, 56);
+  stored.copy(out, tableOffset);
+  return out;
+}
+
+export async function auditFontContainers({
+  supports = fontBytesSupportVietnamese,
+  supportsData = fontDataSupportsVietnamese,
+} = {}) {
+  const failures = [];
+  let checks = 0;
+  const codepoints = [0x0041, 0x1ea0];
+  const completeCmap = syntheticCmap([format12Groups([{ start: 0x0041, end: 0x0041, startGlyph: 1 },
+    { start: 0x1ea0, end: 0x1ea0, startGlyph: 2 }])]);
+  const incompleteCmap = syntheticCmap([format12Groups([{ start: 0x0041, end: 0x0041, startGlyph: 1 }])]);
+  const face = modelSfnt(completeCmap);
+  const firstFace = modelSfnt(incompleteCmap, 20);
+  const secondOffset = 20 + firstFace.length;
+  const collectionHeader = Buffer.alloc(20);
+  collectionHeader.write("ttcf", 0, "latin1");
+  collectionHeader.writeUInt32BE(0x00010000, 4);
+  collectionHeader.writeUInt32BE(2, 8);
+  collectionHeader.writeUInt32BE(20, 12);
+  collectionHeader.writeUInt32BE(secondOffset, 16);
+  const collection = Buffer.concat([
+    collectionHeader, firstFace, modelSfnt(completeCmap, secondOffset),
+  ]);
+  const cases = [
+    ["sfnt complete", face, true],
+    ["sfnt incomplete", modelSfnt(incompleteCmap), false],
+    ["ttc second face", collection, true],
+    ["woff stored", modelWoff(completeCmap, false), true],
+    ["woff deflated", modelWoff(completeCmap, true), true],
+    ["woff incomplete", modelWoff(incompleteCmap, true), false],
+    ["woff2 fail-closed", Buffer.from("wOF2", "latin1"), false],
+    ["truncated fail-closed", Buffer.from([0, 1, 0]), false],
+  ];
+  for (const [label, bytes, expected] of cases) {
+    checks++;
+    const actual = await supports(bytes, codepoints);
+    if (actual !== expected) failures.push(`${label} returned ${actual}`);
+  }
+  const dataCases = [
+    ["font data blob", { blob: async () => ({ arrayBuffer: async () => face }) }, true],
+    ["font data rejection", { blob: async () => { throw new Error("denied"); } }, false],
+    ["font data missing blob", {}, false],
+  ];
+  for (const [label, data, expected] of dataCases) {
+    checks++;
+    const actual = await supportsData(data, codepoints);
+    if (actual !== expected) failures.push(`${label} returned ${actual}`);
+  }
+  return { failures, checks };
 }
 
 export function auditStylesheet(html, registry) {
@@ -457,23 +784,76 @@ async function verifyLive(manifest, html) {
   return checked;
 }
 
-function auditSourceWiring() {
+async function verifyRegistryLive(html) {
+  const href = googleFontsHref(html);
+  const css = await fetchText(href, GENERIC_UA);
+  const faces = parseCssFontFaces(css);
+  const declared = declaredFamilies(html);
+  const checked = [];
+  for (const font of FONT_FAMILIES) {
+    const family = fontFamilyName(font.value);
+    if (family === "system-ui") continue;
+    const weights = [...(declared.get(family) ?? [])];
+    assert.ok(weights.length, `${family} is missing from index.html`);
+    for (const weight of weights) {
+      const blocks = faces.get(`${family}\u0000${weight}`) ?? [];
+      const urls = blocks
+        .map((body) => /src:\s*url\(([^)]+)\)\s*format\('truetype'\)/u.exec(body)?.[1])
+        .filter(Boolean);
+      assert.equal(urls.length, 1,
+        `Google Fonts CSS must expose one TTF URL for ${family} ${weight}`);
+      const bytes = await fetchBytes(urls[0]);
+      assert.equal(await fontBytesSupportVietnamese(bytes), font.vietnamese === true,
+        `${family} ${weight} Vietnamese coverage contradicts its registry flag`);
+      checked.push(`${family} ${weight}`);
+    }
+  }
+  return checked;
+}
+
+function auditSourceWiring(main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8")) {
   const failures = [];
-  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
   if (!/FONT_FAMILIES\.map\(\(f\) => fontFamilyName\(f\.value\)\)/u.test(main)) {
     failures.push("loadAppFonts must derive families from FONT_FAMILIES");
   }
-  if (!/document\.fonts\.load\(`400 24px "\$\{name\}"`\)/u.test(main) ||
-      !/document\.fonts\.load\(`700 24px "\$\{name\}"`\)/u.test(main)) {
-    failures.push("loadAppFonts must request the 400 and 700 app weights");
+  if (!/const VIETNAMESE_FONT_PROBE = String\.fromCodePoint\(\.\.\.VIETNAMESE_TEXT_CODEPOINTS\);/u.test(main)) {
+    failures.push("loadAppFonts must derive the Vietnamese subset probe from the audited codepoint oracle");
   }
-  if ((main.match(/const fontOptions = FONT_FAMILIES\.map\(/gu) ?? []).length !== 2) {
-    failures.push("both global and per-region font selectors must be generated from FONT_FAMILIES");
+  if (!/document\.fonts\.load\(`400 24px "\$\{name\}"`, VIETNAMESE_FONT_PROBE\)/u.test(main) ||
+      !/document\.fonts\.load\(`700 24px "\$\{name\}"`, VIETNAMESE_FONT_PROBE\)/u.test(main)) {
+    failures.push("loadAppFonts must preload the Vietnamese subset for both 400 and 700 app weights");
+  }
+  if (!/const translationDirection = \(\) => state\.settings\.transDir \|\| "en-vi";/u.test(main)) {
+    failures.push("translation direction must default consistently to en-vi");
+  }
+  if ((main.match(/const fontOptions = selectableFontFamilies\(translationDirection\(\)\)\.map\(/gu) ?? []).length !== 2) {
+    failures.push("both global and per-region font selectors must use the direction-filtered font list");
+  }
+  if (!/const next = fontFamilyForDirection\(style\.family, direction\);/u.test(main)) {
+    failures.push("stored styles must normalize through the directional font policy");
+  }
+  if ((main.match(/^\s+enforceTranslationFontPolicy\(\);/gmu) ?? []).length < 4) {
+    failures.push("font policy must run when projects, snapshots and translation direction load");
+  }
+  if (!/els\.transDir\.addEventListener\("change",[\s\S]*?enforceTranslationFontPolicy\(\);[\s\S]*?renderGlobalFields\(\);[\s\S]*?opUI\(\);/u.test(main)) {
+    failures.push("changing translation direction must enforce the policy and re-render both font selectors");
+  }
+  if (!/async function localFontNamesForDirection\(fonts, direction\)[\s\S]*?if \(!isForeignToVietnamese\(direction\)\) return localFontFamilyNames\(fonts\);[\s\S]*?fontDataSupportsVietnamese\(font\);/u.test(main)) {
+    failures.push("local font suggestions must test Vietnamese glyph coverage only for foreign-to-Vietnamese translation");
+  }
+  if (!/function setLocalFontOptions\(names\)[\s\S]*?getElementById\("localFontsList"\)[\s\S]*?names\.map\(/u.test(main)) {
+    failures.push("local font suggestions must be rebuilt from the filtered family list");
+  }
+  if (!/async function loadLocalFonts\(\)[\s\S]*?queryLocalFonts\(\)[\s\S]*?return await refreshLocalFontOptions\(\);/u.test(main)) {
+    failures.push("loaded local fonts must pass through the directional coverage refresh");
+  }
+  if (!/els\.transDir\.addEventListener\("change",[\s\S]*?void refreshLocalFontOptions\(\);/u.test(main)) {
+    failures.push("changing translation direction must refresh the local-font suggestion list");
   }
   return failures;
 }
 
-function verifyMutants() {
+async function verifyMutants() {
   const registry = structuredClone(FONT_FAMILIES);
   const missing = registry.filter((font) => fontFamilyName(font.value) !== "Pangolin");
   assert.ok(auditRegistry(missing).length > 0, "mutant without Pangolin must fail");
@@ -497,8 +877,41 @@ function verifyMutants() {
   assert.ok(auditManifest(incomplete).failures.length > 0,
     "coverage mutant without ỹ must fail");
 
+  assert.ok(auditDirectionalFontPolicy({
+    familiesForDirection: () => FONT_FAMILIES,
+  }).length > 0, "mutant that exposes non-Vietnamese fonts must fail");
+  assert.ok(auditDirectionalFontPolicy({
+    familiesForDirection: () => FONT_FAMILIES.filter((font) =>
+      font.vietnamese === true && fontFamilyName(font.value) !== "Pangolin"),
+  }).length > 0, "mutant that drops a Vietnamese font must fail");
+  assert.ok(auditDirectionalFontPolicy({
+    familyForDirection: (family) => family,
+  }).length > 0, "mutant that keeps an incompatible selected family must fail");
+  const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
+  assert.ok(auditSourceWiring(
+    main.replaceAll("selectableFontFamilies(translationDirection()).map(", "FONT_FAMILIES.map("),
+  ).length > 0, "mutant selector that bypasses font filtering must fail");
+  assert.ok(auditCmapCoverage(() => true).failures.length > 0,
+    "cmap oracle mutant that accepts every glyph must fail");
+  assert.ok(auditCmapCoverage(() => false).failures.length > 0,
+    "cmap oracle mutant that rejects every glyph must fail");
+  assert.ok(auditSourceWiring(
+    main.replace("supported = await fontDataSupportsVietnamese(font);", "supported = true;"),
+  ).length > 0, "mutant local-font selector that skips glyph inspection must fail");
+  assert.ok(auditSourceWiring(
+    main.replaceAll(", VIETNAMESE_FONT_PROBE)", ")"),
+  ).length > 0, "mutant font preload that requests only the Latin subset must fail");
+  assert.ok((await auditFontContainers({
+    supports: async () => true,
+    supportsData: async () => true,
+  })).failures.length > 0, "container mutant that accepts every font must fail");
+  assert.ok((await auditFontContainers({
+    supports: async () => false,
+    supportsData: async () => false,
+  })).failures.length > 0, "container mutant that rejects every font must fail");
+
   assert.ok(auditSourceWiring().length === 0, "production font-loading wiring is incomplete");
-  return 4;
+  return 14;
 }
 
 const args = new Set(process.argv.slice(2));
@@ -508,31 +921,48 @@ if (args.has("--generate")) {
   process.stdout.write(`${JSON.stringify(await buildManifest(html), null, 2)}\n`);
 } else {
   const registryFailures = auditRegistry(FONT_FAMILIES);
+  const directionalFailures = auditDirectionalFontPolicy();
+  const cmapAudit = auditCmapCoverage();
+  const containerAudit = await auditFontContainers();
   const stylesheetFailures = auditStylesheet(html, FONT_FAMILIES);
   const manifest = JSON.parse(readFileSync(MANIFEST_URL, "utf8"));
   const { failures: manifestFailures, checked } = auditManifest(manifest);
   const wiringFailures = auditSourceWiring();
-  const failures = [...registryFailures, ...stylesheetFailures, ...manifestFailures, ...wiringFailures];
+  const failures = [
+    ...registryFailures,
+    ...directionalFailures,
+    ...cmapAudit.failures,
+    ...containerAudit.failures,
+    ...stylesheetFailures,
+    ...manifestFailures,
+    ...wiringFailures,
+  ];
   if (failures.length) {
     console.error(failures.join("\n"));
     process.exitCode = 1;
   } else {
-    const mutantsRejected = verifyMutants();
+    const mutantsRejected = await verifyMutants();
     const live = args.has("--live") ? await verifyLive(manifest, html) : [];
+    const liveRegistry = args.has("--live") ? await verifyRegistryLive(html) : [];
     const faceCount = REQUIRED_FACES.length;
     const cmapEntries = REQUIRED_FACES.reduce((sum, { family, weight }) =>
       sum + manifest.fonts[family].weights[weight].cmapEntries, 0);
     console.log(JSON.stringify({
       model: "vietnamese-font-coverage",
-      method: "exhaustive codepoint coverage audit with independent TTF cmap parser and browser CSS oracle",
+      method: "exhaustive directional font-policy and cmap-lookup audit with independent TTF cmap parser and browser CSS oracle",
       tool: `Node.js ${process.version}`,
       families: Object.keys(REQUIRED_FONTS),
+      directionalFontStates: DIRECTION_CASES.length,
+      directionalFallbackChecks: DIRECTION_CASES.length * FONT_FAMILIES.length,
+      cmapLookupChecks: cmapAudit.checks,
+      containerChecks: containerAudit.checks,
       faces: faceCount,
       requiredCodepoints: REQUIRED_CODEPOINTS.length,
       coverageChecks: checked,
       upstreamCmapEntries: cmapEntries,
       negativeControlsRejected: mutantsRejected,
       liveVerifiedFaces: live,
+      liveRegistryFaces: liveRegistry,
       verdict: "PASS",
     }, null, 2));
   }

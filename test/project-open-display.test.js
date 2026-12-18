@@ -35,6 +35,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     currentStroke: null, drawStart: null, resultRaf: 19,
     cancelAnimationFrame: (id) => assert.equal(id, 19),
     document: { body: { inert: false } }, setBusy: noop, setStatus: (status) => statuses.push(status),
+    enforceTranslationFontPolicy: noop,
     console: { error: noop }, importWorkspaceProject: async () => {
       if (failure === "prepare") throw Error("prepare");
       return candidate;

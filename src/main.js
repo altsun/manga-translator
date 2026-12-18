@@ -61,6 +61,9 @@ import {
   buildRegions,
   makeRegion,
   FONT_FAMILIES,
+  selectableFontFamilies,
+  fontFamilyForDirection,
+  isForeignToVietnamese,
   fontFamilyName,
   defaultStyle,
   effectiveTextSize,
@@ -75,6 +78,7 @@ import {
   rectCorners,
   rectangleDimensions,
 } from "./regions.js";
+import { VIETNAMESE_TEXT_CODEPOINTS, fontDataSupportsVietnamese } from "./font-coverage.js";
 import { findFontMatchesInImage, fontMatchText } from "./font-match-browser.js";
 import { applyFontMatchToRegion, autoFontEnabled } from "./font-match.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
@@ -368,6 +372,7 @@ async function workingImage(page) {
 const activePage = () => state.pages.find((p) => p.id === state.activeId && !p.pending)
   || state.pages.find((p) => !p.pending) || null;
 const activeRegion = () => activePage()?.regions.find((r) => r.id === selectedId) || null;
+const translationDirection = () => state.settings.transDir || "en-vi";
 
 // Các thuộc tính "kiểu chữ" áp dụng chung; vùng có custom=true thì giữ riêng.
 function updateTransProviderUI() {
@@ -641,6 +646,7 @@ function matchingPreset(r) {
 function applyPresetToRegion(r, preset) {
   enableCustomTextStyle(r, globalTextStyle().size);
   for (const k of PRESET_KEYS) if (preset.style[k] !== undefined) r.style[k] = preset.style[k];
+  r.style.family = fontFamilyForDirection(r.style.family, translationDirection());
   r.style.fontMatchSource = fontMatchText(r);
   renderFields();
   refresh();
@@ -744,18 +750,60 @@ async function matchFontsInteractive(regions = null) {
   }
 }
 
+let localFontData = null;
+const localFontVietnamSupport = new Map();
+
+function localFontFamilyNames(fonts) {
+  return [...new Set(fonts.map((font) => String(font.family || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+}
+
+async function localFontNamesForDirection(fonts, direction) {
+  if (!isForeignToVietnamese(direction)) return localFontFamilyNames(fonts);
+  const families = new Map();
+  for (const font of fonts) {
+    const family = String(font.family || "").trim();
+    if (!family || families.get(family) === true) continue;
+    const key = font.postscriptName || `${family}\u0000${font.style || ""}`;
+    let supported = localFontVietnamSupport.get(key);
+    if (supported === undefined) {
+      supported = await fontDataSupportsVietnamese(font);
+      localFontVietnamSupport.set(key, supported);
+    }
+    families.set(family, supported);
+  }
+  return [...families].filter(([, supported]) => supported).map(([family]) => family)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function setLocalFontOptions(names) {
+  const dl = document.getElementById("localFontsList");
+  if (dl) dl.innerHTML = names.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+}
+
+async function refreshLocalFontOptions() {
+  if (!localFontData) return [];
+  for (;;) {
+    const fonts = localFontData;
+    const direction = translationDirection();
+    const names = await localFontNamesForDirection(fonts, direction);
+    if (fonts !== localFontData || direction !== translationDirection()) continue;
+    setLocalFontOptions(names);
+    return names;
+  }
+}
+
 async function loadLocalFonts() {
   if (!("queryLocalFonts" in window)) {
     throw new Error("Trình duyệt không hỗ trợ đọc font trong máy (chỉ Chrome/Edge).");
   }
   const fonts = await window.queryLocalFonts();
-  const names = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
-  const dl = document.getElementById("localFontsList");
-  if (dl) dl.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("");
-  return names;
+  localFontData = fonts;
+  return await refreshLocalFontOptions();
 }
 
 function updateGlobalStyle(key, value) {
+  if (key === "family") value = fontFamilyForDirection(value, translationDirection());
   if (key === "textTransform") state.settings.style.autoUppercase = false;
   state.settings.style[key] = value;
   for (const page of state.pages) {
@@ -781,11 +829,28 @@ function updateGlobalStyle(key, value) {
   persistSoon();
 }
 
+function enforceTranslationFontPolicy() {
+  const direction = translationDirection();
+  let changed = 0;
+  const apply = (style) => {
+    if (!style) return;
+    const next = fontFamilyForDirection(style.family, direction);
+    if (next === style.family) return;
+    style.family = next;
+    changed++;
+  };
+  apply(state.settings.style);
+  for (const page of state.pages || []) {
+    for (const region of page.regions || []) apply(region.style);
+  }
+  return changed;
+}
+
 function renderGlobalFields() {
   const g = globalTextStyle();
   const autoUppercase = autoUppercaseEnabled(g);
   const autoFont = autoFontEnabled(state.settings);
-  const fontOptions = FONT_FAMILIES.map(
+  const fontOptions = selectableFontFamilies(translationDirection()).map(
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === g.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
   els.globalFields.innerHTML = `
@@ -847,9 +912,13 @@ function renderGlobalFields() {
   });
   on("#gFontPick", "click", async () => {
     try {
-      await loadLocalFonts();
+      const names = await loadLocalFonts();
       els.globalFields.querySelector("#gFontCustom")?.focus();
-      setStatus("Gõ hoặc chọn font từ gợi ý.");
+      setStatus(names.length
+        ? "Gõ hoặc chọn font từ gợi ý."
+        : isForeignToVietnamese(translationDirection())
+          ? "Không có font máy nào hỗ trợ đủ chữ tiếng Việt."
+          : "Không tìm thấy font trên máy.");
     } catch (err) {
       setStatus(err.message);
     }
@@ -1014,6 +1083,7 @@ function applySnapshot(snap) {
     regions: structuredClone(p.regions),
     brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
   }));
+  enforceTranslationFontPolicy();
   els.projectName.value = state.name || "";
   if (!activeRegion()) selectedId = null;
   initTransUI();
@@ -1129,6 +1199,7 @@ async function activateProject(next, message = "") {
   state.translationProfile = normalizeTranslationProfile(state.translationProfile);
   if (!Array.isArray(state.profileHistory)) state.profileHistory = [];
   state.glossary = normalizeGlossaryEntries(state.glossary);
+  enforceTranslationFontPolicy();
   revalidateProject();
   els.projectName.value = state.name || "";
   els.threshold.value = state.settings.threshold ?? 0.4;
@@ -3091,7 +3162,7 @@ function renderFields() {
   const selStart = restoreId ? focused.selectionStart ?? null : null;
   const selEnd = restoreId ? focused.selectionEnd ?? null : null;
   const advOpen = !!els.fields.querySelector(".adv-fields")?.open;
-  const fontOptions = FONT_FAMILIES.map(
+  const fontOptions = selectableFontFamilies(translationDirection()).map(
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === r.style.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
   const effectiveTransform = effectiveTextTransform(r.style, r.source);
@@ -3496,7 +3567,7 @@ function renderFields() {
   });
   on("#fldFamily", "change", (e) => {
     ensureCustom(r);
-    r.style.family = e.target.value;
+    r.style.family = fontFamilyForDirection(e.target.value, translationDirection());
     r.style.fontMatchSource = fontMatchText(r);
     refresh();
   });
@@ -3511,9 +3582,13 @@ function renderFields() {
   });
   on("#fldFontPick", "click", async () => {
     try {
-      await loadLocalFonts();
+      const names = await loadLocalFonts();
       els.fields.querySelector("#fldFontCustom")?.focus();
-      setStatus("Gõ hoặc chọn font từ gợi ý.");
+      setStatus(names.length
+        ? "Gõ hoặc chọn font từ gợi ý."
+        : isForeignToVietnamese(translationDirection())
+          ? "Không có font máy nào hỗ trợ đủ chữ tiếng Việt."
+          : "Không tìm thấy font trên máy.");
     } catch (err) {
       setStatus(err.message);
     }
@@ -6052,6 +6127,7 @@ async function loadProjectFile(file) {
     const previous = state;
     projectOpen.publish();
     state = next;
+    enforceTranslationFontPolicy();
     els.pagesList.replaceChildren();
     els.regionList.replaceChildren();
     els.fields.replaceChildren();
@@ -6442,6 +6518,10 @@ function wire() {
       els.ocrLang.value = map[src];
       state.settings.ocrLang = map[src];
     }
+    enforceTranslationFontPolicy();
+    void refreshLocalFontOptions();
+    renderGlobalFields();
+    opUI();
     persistSoon();
   });
   els.ocrModeRegion.addEventListener("change", () => {
@@ -6641,13 +6721,15 @@ function setupScrollSync() {
   b.addEventListener("scroll", link(b, a));
 }
 
+const VIETNAMESE_FONT_PROBE = String.fromCodePoint(...VIETNAMESE_TEXT_CODEPOINTS);
+
 async function loadAppFonts() {
   if (!document.fonts?.load) return;
   const names = [...new Set(FONT_FAMILIES.map((f) => fontFamilyName(f.value)))];
   const jobs = [];
   for (const name of names) {
-    jobs.push(document.fonts.load(`400 24px "${name}"`).catch(() => {}));
-    jobs.push(document.fonts.load(`700 24px "${name}"`).catch(() => {}));
+    jobs.push(document.fonts.load(`400 24px "${name}"`, VIETNAMESE_FONT_PROBE).catch(() => {}));
+    jobs.push(document.fonts.load(`700 24px "${name}"`, VIETNAMESE_FONT_PROBE).catch(() => {}));
   }
   await Promise.all(jobs);
   if (document.fonts.ready) await document.fonts.ready;

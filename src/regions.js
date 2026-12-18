@@ -21,6 +21,26 @@ export const FONT_FAMILIES = [
 
 export const DEFAULT_FONT = FONT_FAMILIES[0].value;
 
+export function isForeignToVietnamese(direction) {
+  const value = String(direction ?? "").trim().toLowerCase();
+  const separator = value.lastIndexOf("-");
+  if (separator <= 0 || separator === value.length - 1) return false;
+  const source = value.slice(0, separator);
+  const target = value.slice(separator + 1);
+  return target === "vi" && source !== "vi";
+}
+
+export function selectableFontFamilies(direction) {
+  if (!isForeignToVietnamese(direction)) return FONT_FAMILIES;
+  return FONT_FAMILIES.filter((font) => font.vietnamese === true);
+}
+
+export function fontFamilyForDirection(family, direction) {
+  if (!isForeignToVietnamese(direction)) return family;
+  const builtIn = FONT_FAMILIES.find((font) => font.value === family);
+  return builtIn && builtIn.vietnamese !== true ? DEFAULT_FONT : family;
+}
+
 export function fontFamilyName(value) {
   const first = String(value).split(",")[0].trim();
   return first.replace(/^['"]|['"]$/g, "");

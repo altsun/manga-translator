@@ -49,6 +49,7 @@ function editor(options = {}) {
     $: id => els[id], queueThumb: noop, CSS: { escape: id => id },
     setStatus: msg => statuses.push(msg),
     confirm: msg => { requests.push(msg); return true; },
+    enforceTranslationFontPolicy: noop,
     persistProject: async project => saves.push(hydrateProject(projectMetadata(project), projectAssets(project))),
     reportAutosaveError: err => assert.fail(err), ...options,
   };

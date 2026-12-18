@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FONT_FAMILIES, fontFamilyName } from "../src/regions.js";
+import {
+  DEFAULT_FONT,
+  FONT_FAMILIES,
+  fontFamilyForDirection,
+  fontFamilyName,
+  isForeignToVietnamese,
+  selectableFontFamilies,
+} from "../src/regions.js";
 
 const NEW_VIETNAMESE_HANDWRITING_FONTS = [
   "Pangolin",
@@ -27,4 +34,36 @@ test("built-in font options have unique labels and generic fallbacks", () => {
     assert.ok(font.label.trim());
     assert.match(font.value, /sans-serif$/);
   }
+});
+
+test("foreign-to-Vietnamese translation hides fonts without Vietnamese support", () => {
+  const expected = FONT_FAMILIES.filter((font) => font.vietnamese === true);
+  for (const direction of ["en-vi", "ja-vi", "ko-vi", "zh-vi", "EN-VI"]) {
+    assert.equal(isForeignToVietnamese(direction), true);
+    assert.deepEqual(selectableFontFamilies(direction), expected);
+    assert.ok(selectableFontFamilies(direction).every((font) => font.vietnamese === true));
+    const families = selectableFontFamilies(direction).map((font) => fontFamilyName(font.value));
+    assert.ok(!families.includes("Comic Neue"));
+    assert.ok(!families.includes("system-ui"));
+  }
+});
+
+test("non-Vietnamese targets and malformed directions keep every built-in font", () => {
+  for (const direction of ["vi-en", "vi-vi", "en-en", "auto", "", null, undefined, "en-vi-extra"]) {
+    assert.equal(isForeignToVietnamese(direction), false);
+    assert.equal(selectableFontFamilies(direction), FONT_FAMILIES);
+  }
+});
+
+test("unsupported built-ins fall back while compatible and custom fonts stay", () => {
+  const unsupported = FONT_FAMILIES.filter((font) => font.vietnamese !== true);
+  assert.equal(unsupported.length, 2);
+  for (const font of unsupported) {
+    assert.equal(fontFamilyForDirection(font.value, "en-vi"), DEFAULT_FONT);
+    assert.equal(fontFamilyForDirection(font.value, "vi-en"), font.value);
+  }
+  const supported = FONT_FAMILIES.find((font) => fontFamilyName(font.value) === "Pangolin");
+  assert.equal(fontFamilyForDirection(supported.value, "en-vi"), supported.value);
+  const custom = "'Custom Local', 'Be Vietnam Pro', sans-serif";
+  assert.equal(fontFamilyForDirection(custom, "en-vi"), custom);
 });
