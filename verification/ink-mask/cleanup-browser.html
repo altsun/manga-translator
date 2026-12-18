@@ -158,6 +158,44 @@ try {
       throw Error("unexpected outlined-light text cleanup result");
     }
   }
+  // Separate glyph boxes, overlapping LaMa context windows. Both model
+  // calls return white; neither may copy back the other glyph from the source.
+  {
+    const W = 80, H = 36, glyphXs = [20, 51];
+    const input = document.createElement("canvas");
+    input.width = W;
+    input.height = H;
+    const ctx = input.getContext("2d");
+    const original = ctx.createImageData(W, H);
+    const glyphs = glyphXs.map(() => []);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const which = glyphXs.findIndex(gx => x >= gx && x < gx + 3 && y >= 12 && y < 22);
+      if (which >= 0) glyphs[which].push(i);
+      const tone = which >= 0 ? 24 : 246 + ((x + 2*y) % 9);
+      original.data.set([tone, tone, tone, 255], i * 4);
+    }
+    ctx.putImageData(original, 0, 0);
+    const regions = glyphXs.map(x => ({
+      cls: "text_bubble", shape: "rect", x: x - 4, y: 9, w: 12, h: 16, rot: 0,
+      text: "ABC", style: { eraseMode: "text", fill: true },
+    }));
+    for (const [label, order] of [["forward", regions], ["reverse", [...regions].reverse()]]) {
+      const before = calls;
+      const run = await inpaintImage(input, order);
+      const actual = run.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const residue = glyphs.map(pixels => pixels.filter(i => actual[i * 4] < 220).length);
+      let spill = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (y >= 9 && y <= 24 && glyphXs.some(gx => x >= gx - 3 && x <= gx + 5)) continue;
+        const k = (y * W + x) * 4;
+        if (actual.slice(k, k + 4).some((v, ch) => v !== original.data[k + ch])) spill++;
+      }
+      measurements.push(`overlapping-windows-${label}: residual ${residue.join("/")}, spill ${spill}, model stub ${calls - before}`);
+      if (residue.some(Boolean) || spill || run.processed !== 2 || run.skipped || run.flat ||
+          run.fallback || calls - before !== 2) throw Error("nearby cleanup restored earlier ink or changed protected pixels");
+    }
+  }
   result.textContent = "PASS " + measurements.join("; ");
 } catch (err) { result.textContent = "FAIL " + err.message + ": " + measurements.join("; "); }
 </script>

@@ -331,8 +331,12 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       const tileCtx = winRes.getContext("2d", { willReadFrequently: true });
       const modeled = tileCtx.getImageData(0, 0, win.w, win.h);
       const grained = nativeMask && restoreInpaintGrain(modeled.data, original, nativeMask, win.w, win.h);
+      // A later context window can cover an earlier repaired glyph. Keep the
+      // accumulated output where this tile has no weight; use the untouched
+      // source above only for sampling grain.
+      const current = octx.getImageData(win.x, win.y, win.w, win.h).data;
       const composite = grained && compositeFeathered(
-        original, grained, nativeMask, win.w, win.h, { feather: 1 },
+        current, grained, nativeMask, win.w, win.h, { feather: 1 },
       );
       if (!composite) {
         skipped++;

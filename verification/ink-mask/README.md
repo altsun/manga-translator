@@ -30,7 +30,9 @@ For sparse runs, the fixed 512×512 LaMa result is upscaled back to the native
 window and then finished by `src/inpaint-texture.js`: the crop-relative runs
 become a native mask, high-frequency grain is sampled from clean surrounding
 background and added inside that mask, and a one-pixel outer feather blends the
-modeled pixels into the original texture. `blendInpaintRegion` therefore draws
+modeled pixels into the already accumulated page, so overlapping context
+windows cannot restore earlier erased glyphs. Grain is still sampled from the
+original texture. `blendInpaintRegion` therefore draws
 the run tile through its native alpha instead of applying a second exact clip.
 `verification/formal/check-inpaint-texture.mjs` exhausts the projection, feather,
 composite, grain-guard and wiring invariants.
