@@ -248,3 +248,29 @@ test("archives retain only known manual style locks and valid style provenance",
     globalThis.JSZip = prior;
   }
 });
+
+test("archives preserve explicit manual and detected ownership for project typography", async () => {
+  const prior = globalThis.JSZip;
+  const entries = { "first.png": "ok", "first.clean.png": "ok", "second.png": "ok" };
+  const decode = async () => ({ width: 30, height: 50 });
+  try {
+    globalThis.JSZip = {
+      loadAsync: async () => archive(entries, {
+        id: "r", x: 0, y: 0, w: 20, h: 20, custom: true,
+        style: {
+          manualStyleKeys: ["family", "color", "bogus", "color"],
+          detectedStyleKeys: ["weight", "color", "italic", "bogus"],
+          typographyPolicyVersion: 2,
+        },
+      }, { style: { color: "#123456" } }),
+    };
+    const restored = await importProject({}, decode);
+    const style = restored.pages[0].regions[0].style;
+    assert.deepEqual(style.manualStyleKeys, ["color", "family"]);
+    assert.deepEqual(style.detectedStyleKeys, ["italic", "weight"]);
+    assert.equal(style.typographyPolicyVersion, 2);
+    assert.equal(restored.pages[0].regions[0].custom, true);
+  } finally {
+    globalThis.JSZip = prior;
+  }
+});

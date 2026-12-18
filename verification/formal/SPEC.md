@@ -9,6 +9,10 @@ in saved clean layers. The models are deliberately smaller than
 production state spaces, but preserve every safety-relevant transition. They are checked by an
 exhaustive transition explorer written in plain Node.js (no external solver).
 
+Project-wide typography precedence (manual > source-detected > project default
+> app default) is specified in `project-style.md` and checked independently by
+`check-project-style.mjs`.
+
 ## Reproduce
 
 ```powershell
@@ -143,6 +147,10 @@ rejected.
 - Source-style checker: `verification/source-style/check.mjs` is also part of
   `npm run verify:formal`; it reports PASS for 2,278 states covering fill/outline color,
   outline width, italic shear, manual-lock protection, archive normalization and wiring.
+- Project-style checker: `verification/formal/check-project-style.mjs` is part of
+  `npm run verify:formal`; it reports PASS for 9,440 states covering exhaustive four-layer
+  precedence, project-default reconciliation, source/font detection ownership, legacy migration
+  and editor wiring, with 6 rejected negative-control mutants.
 - Checked properties: the rows in the table above; the current run reports PASS for
   `brushSurfacePolicy` (6 surface-admission states, 3,840 pane-to-page coordinate states, 24 visibility
   states, 4 commit-target states, 7 production wiring bindings and 9 rejected mutants),

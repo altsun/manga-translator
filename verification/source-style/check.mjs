@@ -372,7 +372,7 @@ function auditWiring(main, browser, project) {
   if (!/const style = sourceMask\.style \|\| null;\s*if \(pick\?\.accepted \|\| style\) matches\.push\(/u.test(browser)) {
     failures.push("readable crops must return inferred style even without a font pick");
   }
-  if (!/normalizeManualStyleKeys/u.test(project)) {
+  if (!/normalizeTypographyMetadata/u.test(project)) {
     failures.push("archive normalization must sanitize manual style locks");
   }
   return failures;

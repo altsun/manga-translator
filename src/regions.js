@@ -1,5 +1,10 @@
 import { uid, rect, unionRects, centerInside, containment, area, pad, clamp } from "./util.js";
 import { effectiveTextTransform } from "./text-case.js";
+import {
+  TYPOGRAPHY_POLICY_VERSION,
+  isDetectedTypographyKey,
+  isManualTypographyKey,
+} from "./typography-policy.js";
 
 export const FONT_FAMILIES = [
   { label: "Be Vietnam Pro (khuyến nghị)", value: "'Be Vietnam Pro', 'Noto Sans', sans-serif", vietnamese: true },
@@ -542,6 +547,14 @@ function wrapPreservingBreaks(ctx, text, maxWidth, allowHyphenation = false) {
 
 // Keep shared sizing behavior consistent when rendering, editing and saving presets.
 export function effectiveTextSize(region, preferredSize) {
+  if (region.style?.typographyPolicyVersion === TYPOGRAPHY_POLICY_VERSION) {
+    const sizeOwned = isManualTypographyKey(region.style, "size") ||
+      isDetectedTypographyKey(region.style, "size");
+    if (!sizeOwned && region.style?.autoFit && Number.isFinite(preferredSize) && preferredSize > 0) {
+      return preferredSize;
+    }
+    return region.style?.size;
+  }
   if (!region.custom && region.style?.autoFit && Number.isFinite(preferredSize) && preferredSize > 0) {
     return preferredSize;
   }

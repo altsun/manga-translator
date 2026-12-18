@@ -2,8 +2,11 @@ import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./uti
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
-import { normalizeManualStyleKeys } from "./source-style.js";
 import { defaultTranslationProfile, normalizeTranslationProfile } from "./translation-profile.js";
+import {
+  migrateRegionTypographyPolicy,
+  normalizeTypographyMetadata,
+} from "./typography-policy.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -26,19 +29,17 @@ export function createState() {
   };
 }
 
-function normalizeStoredStyle(style, size) {
+export function normalizeStoredStyle(style, size) {
   const defaults = defaultStyle(size);
   if (!style || typeof style !== "object" || Array.isArray(style)) return defaults;
   const normalized = {
     ...defaults,
-    ...style,
+    ...Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)),
     autoUppercase: typeof style.autoUppercase === "boolean"
       ? style.autoUppercase
       : style.textTransform == null || style.textTransform === "none",
   };
-  const manual = normalizeManualStyleKeys(style.manualStyleKeys);
-  if (manual.length) normalized.manualStyleKeys = manual;
-  else delete normalized.manualStyleKeys;
+  normalizeTypographyMetadata(normalized);
   if (typeof style.styleMatchSource !== "string") delete normalized.styleMatchSource;
   return normalized;
 }
@@ -172,6 +173,14 @@ export async function restore() {
   if (meta?.settings) Object.assign(state.settings, meta.settings);
   state.settings.autoFont = state.settings.autoFont !== false;
   state.settings.style = normalizeStoredStyle(state.settings.style, 24);
+  for (const page of state.pages) {
+    for (const region of page.regions) {
+      migrateRegionTypographyPolicy(region, {
+        appDefault: defaultStyle(region.h || 24),
+        projectDefault: state.settings.style,
+      });
+    }
+  }
   return state;
 }
 
@@ -317,9 +326,7 @@ function archiveStyle(value, size, fail) {
     if (!Number.isFinite(style[key])) fail();
   }
   if (typeof style.autoUppercase !== "boolean") fail();
-  const manual = normalizeManualStyleKeys(style.manualStyleKeys);
-  if (manual.length) style.manualStyleKeys = manual;
-  else delete style.manualStyleKeys;
+  normalizeTypographyMetadata(style);
   if (typeof style.styleMatchSource !== "string") delete style.styleMatchSource;
   return style;
 }
@@ -381,6 +388,12 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
     if (ids.has(id)) throw new Error(`Mã trang ${pageLabel} bị trùng.`);
     ids.add(id);
     const regions = archiveList(p.regions).map((region) => decodeArchiveRegion(region, pageLabel));
+    for (const region of regions) {
+      migrateRegionTypographyPolicy(region, {
+        appDefault: defaultStyle(region.h || 24),
+        projectDefault: state.settings.style,
+      });
+    }
     if (new Set(regions.map((r) => r.id)).size !== regions.length) {
       throw new Error(`Mã vùng chữ của trang ${pageLabel} bị trùng.`);
     }

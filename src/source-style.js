@@ -1,14 +1,16 @@
 // Deterministic extraction and application of source lettering style.
 // Pixels are inspected locally; no source image leaves the browser.
 import { enableCustomTextStyle } from "./regions.js";
+import {
+  SOURCE_TYPOGRAPHY_KEYS as SOURCE_STYLE_KEYS,
+  isManualTypographyKey,
+  manualTypographyKeys,
+  markDetectedTypographyKey,
+  markManualTypographyKey,
+  normalizeManualStyleKeys as normalizeManualStyleKeysFromPolicy,
+} from "./typography-policy.js";
 
-export const SOURCE_STYLE_KEYS = Object.freeze([
-  "color",
-  "outline",
-  "outlineColor",
-  "outlineWidth",
-  "italic",
-]);
+export { SOURCE_STYLE_KEYS };
 
 const MAX_PIXELS = 262144;
 const MAX_RING = 6;
@@ -250,19 +252,15 @@ export function inferSourceStyle(rgba, width, height, foreground) {
 }
 
 export function normalizeManualStyleKeys(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((key) => SOURCE_STYLE_KEYS.includes(key)))].sort();
+  return normalizeManualStyleKeysFromPolicy(value);
 }
 
 export function manualStyleKeys(style) {
-  return normalizeManualStyleKeys(style?.manualStyleKeys);
+  return manualTypographyKeys(style);
 }
 
 export function markManualStyleKey(style, key) {
-  if (!style || !SOURCE_STYLE_KEYS.includes(key)) return;
-  const keys = new Set(manualStyleKeys(style));
-  keys.add(key);
-  style.manualStyleKeys = [...keys].sort();
+  markManualTypographyKey(style, key);
 }
 
 export function clearManualStyleLocks(style) {
@@ -274,17 +272,25 @@ export function clearManualStyleLocks(style) {
 export function applySourceStyleToRegion(region, style, {
   force = false,
   preferredSize,
+  claimUnchanged = false,
 } = {}) {
   if (!region?.style || !style || typeof style !== "object") return 0;
-  const locked = new Set(force ? [] : manualStyleKeys(region.style));
   let changed = 0;
+  let claimed = 0;
   for (const key of SOURCE_STYLE_KEYS) {
-    if (style[key] === undefined || locked.has(key)) continue;
-    if (region.style[key] === style[key]) continue;
-    region.style[key] = style[key];
-    changed++;
+    if (style[key] === undefined) continue;
+    const manual = isManualTypographyKey(region.style, key);
+    if (manual && !force) continue;
+    const valueChanged = region.style[key] !== style[key];
+    if (valueChanged) {
+      region.style[key] = style[key];
+      changed++;
+    }
+    if (!manual && (valueChanged || claimUnchanged)) {
+      if (markDetectedTypographyKey(region.style, key)) claimed++;
+    }
   }
-  if (changed) {
+  if (changed || claimed) {
     enableCustomTextStyle(region, preferredSize);
     region.custom = true;
   }

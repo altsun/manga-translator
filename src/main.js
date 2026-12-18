@@ -82,6 +82,13 @@ import { VIETNAMESE_TEXT_CODEPOINTS, fontDataSupportsVietnamese } from "./font-c
 import { findFontMatchesInImage, fontMatchText } from "./font-match-browser.js";
 import { applyFontMatchToRegion, autoFontEnabled } from "./font-match.js";
 import { clearManualStyleLocks, markManualStyleKey } from "./source-style.js";
+import {
+  TYPOGRAPHY_POLICY_VERSION,
+  clearDetectedStyleLocks,
+  migrateRegionTypographyPolicy,
+  reconcileTypography,
+  typographyHasOverrides,
+} from "./typography-policy.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
@@ -105,6 +112,7 @@ import {
 } from "./page-policy.js";
 import {
   createPageFromBlob,
+  normalizeStoredStyle,
 } from "./project.js";
 import {
   activeChapter,
@@ -619,14 +627,40 @@ async function refreshGeminiModels() {
   }
 }
 
-const GLOBAL_KEYS = ["family", "weight", "italic", "textTransform", "autoUppercase", "color", "align", "valign", "autoFit", "lineHeight", "prefix", "suffix"];
+const APP_DEFAULT_STYLE_SIZE = 24;
 const globalTextStyle = () => state.settings.style;
+const appTextStyle = () => defaultStyle(APP_DEFAULT_STYLE_SIZE);
+
+function syncRegionCustom(r) {
+  r.custom = typographyHasOverrides(r.style);
+}
+
+function reconcileRegionTypography(r) {
+  if (!r?.style) return 0;
+  const changed = reconcileTypography(r.style, {
+    appDefault: appTextStyle(),
+    projectDefault: globalTextStyle(),
+  });
+  syncRegionCustom(r);
+  return changed;
+}
+
+function reconcileProjectTypography() {
+  let changed = 0;
+  for (const page of state.pages || []) {
+    for (const region of page.regions || []) changed += reconcileRegionTypography(region);
+  }
+  return changed;
+}
 
 function applyGlobalToRegion(r) {
-  r.custom = false;
-  for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
+  if (!r.style) r.style = defaultStyle(r.h || APP_DEFAULT_STYLE_SIZE);
   clearManualStyleLocks(r.style);
-  r.style.fontMatchSource = fontMatchText(r);
+  clearDetectedStyleLocks(r.style);
+  delete r.style.fontMatchSource;
+  r.style.typographyPolicyVersion = TYPOGRAPHY_POLICY_VERSION;
+  reconcileRegionTypography(r);
+  r.custom = false;
 }
 
 // Kiểu chữ nhanh (preset): CHỈ các thuộc tính kiểu chữ, không gồm cài đặt xoá nền.
@@ -647,13 +681,16 @@ function matchingPreset(r) {
 }
 function applyPresetToRegion(r, preset) {
   enableCustomTextStyle(r, globalTextStyle().size);
-  for (const k of PRESET_KEYS) if (preset.style[k] !== undefined) r.style[k] = preset.style[k];
-  for (const k of ["color", "outline", "outlineColor", "outlineWidth", "italic"]) {
-    if (preset.style[k] !== undefined) markManualStyleKey(r.style, k);
+  r.style.typographyPolicyVersion = TYPOGRAPHY_POLICY_VERSION;
+  for (const k of PRESET_KEYS) {
+    if (preset.style[k] === undefined) continue;
+    r.style[k] = preset.style[k];
+    markManualStyleKey(r.style, k);
   }
   delete r.style.styleMatchSource;
   r.style.family = fontFamilyForDirection(r.style.family, translationDirection());
   r.style.fontMatchSource = fontMatchText(r);
+  r.custom = typographyHasOverrides(r.style);
   renderFields();
   refresh();
   schedulePersist();
@@ -815,15 +852,7 @@ function updateGlobalStyle(key, value) {
   if (key === "family") value = fontFamilyForDirection(value, translationDirection());
   if (key === "textTransform") state.settings.style.autoUppercase = false;
   state.settings.style[key] = value;
-  for (const page of state.pages) {
-    for (const r of page.regions) {
-      if (!r.custom) {
-        r.style[key] = value;
-        if (key === "family") r.style.fontMatchSource = fontMatchText(r);
-        if (key === "textTransform") r.style.autoUppercase = false;
-      }
-    }
-  }
+  reconcileProjectTypography();
   if (key === "textTransform") {
     const auto = els.globalFields.querySelector("#gAutoUppercase");
     if (auto) auto.checked = false;
@@ -836,6 +865,19 @@ function updateGlobalStyle(key, value) {
   renderRegionsList();
   renderFields();
   persistSoon();
+}
+
+function resetProjectStyle() {
+  state.settings.style = defaultStyle(APP_DEFAULT_STYLE_SIZE);
+  enforceTranslationFontPolicy();
+  reconcileProjectTypography();
+  renderGlobalFields();
+  renderOverlay();
+  renderRegionsList();
+  renderFields();
+  if (state.display.compare) renderResult();
+  persistSoon();
+  setStatus("Đã khôi phục kiểu chữ mặc định của ứng dụng cho toàn dự án.", false, true);
 }
 
 function enforceTranslationFontPolicy() {
@@ -863,8 +905,12 @@ function renderGlobalFields() {
     (f) => `<option value="${escapeHtml(f.value)}" ${f.value === g.family ? "selected" : ""}>${f.label}</option>`,
   ).join("");
   els.globalFields.innerHTML = `
+    <p class="muted" style="margin:0;font-size:11px;line-height:1.45">
+      Ưu tiên khi hiển thị: <b>chỉnh tay</b> &gt; <b>khớp bản gốc</b> &gt;
+      <b>mặc định dự án</b> &gt; <b>mặc định ứng dụng</b>.
+    </p>
     <div>
-      <label>Kiểu chữ</label>
+      <label>Mặc định kiểu chữ của dự án</label>
       <select id="gFamily">${fontOptions}</select>
     </div>
     <div class="row">
@@ -873,6 +919,7 @@ function renderGlobalFields() {
     </div>
     <div class="region-actions">
       <button type="button" id="gFontAutoPage" style="flex:1" title="So khớp nét chữ gốc cho mọi vùng có nguyên văn trên trang đang xem">Tự chọn font giống bản gốc (trang này)</button>
+      <button type="button" id="gResetStyle" title="Đưa mặc định dự án về kiểu chữ mặc định của ứng dụng; phần chỉnh tay và phần khớp bản gốc được giữ nguyên">Mặc định app</button>
     </div>
     <label class="inline" style="text-transform:none;color:var(--text)" title="Sau OCR hoặc Gemini đọc chữ, tự chọn font tiếng Việt, độ đậm, màu chữ, viền và độ nghiêng khớp bản gốc nhất; bỏ qua ảnh nhiễu hoặc chữ không phải Latin">
       <input type="checkbox" id="gAutoFont" ${autoFont ? "checked" : ""}/> Tự chọn font giống bản gốc sau OCR
@@ -906,13 +953,22 @@ function renderGlobalFields() {
         <option value="bottom" ${g.valign === "bottom" ? "selected" : ""}>Dưới</option>
       </select></div>
     </div>
-    <label class="inline" style="text-transform:none;color:var(--text)"><input type="checkbox" id="gAutoFit" ${g.autoFit ? "checked" : ""}/> Tự co chữ cho vừa</label>
+    <div class="row">
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gAutoFit" ${g.autoFit ? "checked" : ""}/> Tự co chữ cho vừa</label>
+      <div><label>Giãn dòng</label><input type="number" id="gLineHeight" min="0.8" max="2.5" step="0.05" value="${escapeHtml(g.lineHeight)}"/></div>
+    </div>
+    <div class="row">
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gOutline" ${g.outline ? "checked" : ""}/> Viền chữ</label>
+      <div><label>Màu viền</label><input type="color" id="gOutlineColor"/></div>
+      <div><label>Độ dày</label><input type="number" id="gOutlineWidth" min="0" max="10" value="${escapeHtml(g.outlineWidth || 2)}"/></div>
+    </div>
     <div class="row">
       <div><label title="Thêm ký tự TRƯỚC bản dịch">Ký tự trước</label><input type="text" id="gPrefix" maxlength="12" value="${escapeHtml(g.prefix || "")}" placeholder="—"/></div>
       <div><label title="Thêm ký tự SAU bản dịch">Ký tự sau</label><input type="text" id="gSuffix" maxlength="12" value="${escapeHtml(g.suffix || "")}" placeholder="—"/></div>
     </div>`;
 
   els.globalFields.querySelector("#gColor").value = normalizeHexColor(g.color);
+  els.globalFields.querySelector("#gOutlineColor").value = normalizeHexColor(g.outlineColor, "#ffffff");
   const on = (id, ev, fn) => els.globalFields.querySelector(id)?.addEventListener(ev, fn);
   on("#gFamily", "change", (e) => updateGlobalStyle("family", e.target.value));
   on("#gFontCustom", "change", (e) => {
@@ -933,6 +989,7 @@ function renderGlobalFields() {
     }
   });
   on("#gFontAutoPage", "click", () => matchFontsInteractive());
+  on("#gResetStyle", "click", resetProjectStyle);
   on("#gAutoFont", "change", (e) => setAutoFontSetting(e.target.checked));
   on("#gWeight", "change", (e) => updateGlobalStyle("weight", e.target.value));
   on("#gColor", "input", (e) => updateGlobalStyle("color", e.target.value));
@@ -942,6 +999,10 @@ function renderGlobalFields() {
   on("#gAlign", "change", (e) => updateGlobalStyle("align", e.target.value));
   on("#gValign", "change", (e) => updateGlobalStyle("valign", e.target.value));
   on("#gAutoFit", "change", (e) => updateGlobalStyle("autoFit", e.target.checked));
+  on("#gLineHeight", "input", (e) => updateGlobalStyle("lineHeight", Math.max(0.8, Number(e.target.value) || g.lineHeight)));
+  on("#gOutline", "change", (e) => updateGlobalStyle("outline", e.target.checked));
+  on("#gOutlineColor", "input", (e) => updateGlobalStyle("outlineColor", e.target.value));
+  on("#gOutlineWidth", "input", (e) => updateGlobalStyle("outlineWidth", Math.max(0, Number(e.target.value) || 0)));
   on("#gPrefix", "input", (e) => updateGlobalStyle("prefix", e.target.value));
   on("#gSuffix", "input", (e) => updateGlobalStyle("suffix", e.target.value));
   on("#gSize", "input", (e) => {
@@ -1202,12 +1263,21 @@ async function activateProject(next, message = "") {
   els.resultRegions.replaceChildren();
   els.pageImg.removeAttribute("src");
   els.pageInfo.textContent = "";
-  if (!state.settings.style) state.settings.style = defaultStyle(24);
+  state.settings.style = normalizeStoredStyle(state.settings.style, APP_DEFAULT_STYLE_SIZE);
   if (!state.styles) state.styles = [];
   if (!state.palette) state.palette = [];
   state.translationProfile = normalizeTranslationProfile(state.translationProfile);
   if (!Array.isArray(state.profileHistory)) state.profileHistory = [];
   state.glossary = normalizeGlossaryEntries(state.glossary);
+  for (const page of state.pages || []) {
+    for (const region of page.regions || []) {
+      region.style = normalizeStoredStyle(region.style, region.h || APP_DEFAULT_STYLE_SIZE);
+      migrateRegionTypographyPolicy(region, {
+        appDefault: defaultStyle(region.h || APP_DEFAULT_STYLE_SIZE),
+        projectDefault: state.settings.style,
+      });
+    }
+  }
   enforceTranslationFontPolicy();
   revalidateProject();
   els.projectName.value = state.name || "";
@@ -3179,8 +3249,8 @@ function renderFields() {
   const dis = "";
 
   function ensureCustom(reg) {
-    if (reg.custom) return;
-    enableCustomTextStyle(reg, globalTextStyle().size);
+    if (!reg.custom) enableCustomTextStyle(reg, globalTextStyle().size);
+    reg.custom = true;
     const cb = els.fields.querySelector("#fldCustom");
     if (cb) cb.checked = true;
   }
@@ -3220,7 +3290,7 @@ function renderFields() {
     </div>
     <div class="custom-row">
       <label><input type="checkbox" id="fldCustom" ${r.custom ? "checked" : ""}/> Tùy chỉnh riêng khung này</label>
-      ${r.custom ? '<button id="btnUseGlobal">Dùng kiểu chung</button>' : '<span class="cls">đang dùng kiểu chung</span>'}
+      ${r.custom ? '<button id="btnUseGlobal">Dùng kiểu dự án</button>' : '<span class="cls">đang dùng kiểu mặc định dự án</span>'}
     </div>
     <div class="preset-row">
       <label style="margin:0">Kiểu chữ nhanh</label>
@@ -3561,23 +3631,22 @@ function renderFields() {
   on("#fldCustom", "change", (e) => {
     if (e.target.checked) {
       enableCustomTextStyle(r, globalTextStyle().size);
+      markManualStyleKey(r.style, "size");
+      r.custom = true;
     } else {
-      for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
-      clearManualStyleLocks(r.style);
-      r.custom = false;
+      applyGlobalToRegion(r);
     }
     renderFields();
     refresh();
   });
   on("#btnUseGlobal", "click", () => {
-    for (const k of GLOBAL_KEYS) r.style[k] = state.settings.style[k];
-    clearManualStyleLocks(r.style);
-    r.custom = false;
+    applyGlobalToRegion(r);
     renderFields();
     refresh();
   });
   on("#fldFamily", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "family");
     r.style.family = fontFamilyForDirection(e.target.value, translationDirection());
     r.style.fontMatchSource = fontMatchText(r);
     refresh();
@@ -3586,6 +3655,7 @@ function renderFields() {
     const n = e.target.value.trim();
     if (!n) return;
     ensureCustom(r);
+    markManualStyleKey(r.style, "family");
     r.style.family = fontStack(n);
     r.style.fontMatchSource = fontMatchText(r);
     renderFields();
@@ -3606,6 +3676,8 @@ function renderFields() {
   });
   on("#btnFamilyAll", "click", () => {
     for (const page of state.pages) for (const reg of page.regions) {
+      markManualStyleKey(reg.style, "family");
+      reg.custom = true;
       reg.style.family = r.style.family;
       reg.style.fontMatchSource = fontMatchText(reg);
     }
@@ -3616,16 +3688,20 @@ function renderFields() {
   on("#btnFontFromSource", "click", () => matchFontsInteractive([r]));
   on("#fldSize", "input", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "size");
     r.style.size = Number(e.target.value) || r.style.size;
     refresh();
   });
   on("#fldWeight", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "weight");
     r.style.weight = e.target.value;
     refresh();
   });
   on("#fldTransform", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "autoUppercase");
+    markManualStyleKey(r.style, "textTransform");
     r.style.autoUppercase = false;
     r.style.textTransform = e.target.value;
     renderFields();
@@ -3633,6 +3709,8 @@ function renderFields() {
   });
   on("#fldUppercase", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "autoUppercase");
+    markManualStyleKey(r.style, "textTransform");
     r.style.autoUppercase = false;
     r.style.textTransform = e.target.checked ? "uppercase" : "none";
     renderFields();
@@ -3653,16 +3731,19 @@ function renderFields() {
   });
   on("#fldAlign", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "align");
     r.style.align = e.target.value;
     refresh();
   });
   on("#fldValign", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "valign");
     r.style.valign = e.target.value;
     refresh();
   });
   on("#fldAutoFit", "change", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "autoFit");
     r.style.autoFit = e.target.checked;
     renderFields();
     refresh();
@@ -3716,27 +3797,32 @@ function renderFields() {
     refresh();
   });
   on("#fldOutline", "change", (e) => {
+    ensureCustom(r);
     markManualStyleKey(r.style, "outline");
     r.style.outline = e.target.checked;
     refresh();
   });
   on("#fldOutlineColor", "input", (e) => {
+    ensureCustom(r);
     markManualStyleKey(r.style, "outlineColor");
     r.style.outlineColor = e.target.value;
     refresh();
   });
   on("#fldOutlineWidth", "input", (e) => {
+    ensureCustom(r);
     markManualStyleKey(r.style, "outlineWidth");
     r.style.outlineWidth = Math.max(0, Number(e.target.value) || 0);
     refresh();
   });
   on("#fldPrefix", "input", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "prefix");
     r.style.prefix = e.target.value;
     refresh();
   });
   on("#fldSuffix", "input", (e) => {
     ensureCustom(r);
+    markManualStyleKey(r.style, "suffix");
     r.style.suffix = e.target.value;
     refresh();
   });

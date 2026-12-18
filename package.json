@@ -1,6 +1,6 @@
 {
   "name": "manga-translator",
-  "version": "0.14.8",
+  "version": "0.14.9",
   "private": true,
   "type": "module",
   "description": "Trình dịch manga chạy hoàn toàn trong trình duyệt: phát hiện bong bóng/ô chữ, OCR, gõ lại bản dịch và xuất ảnh.",
@@ -9,7 +9,7 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "build": "node scripts/prepare-pages.mjs",
-    "verify:formal": "node verification/formal/check-fork-metadata.mjs && node verification/formal/check-brush-surface.mjs && node verification/formal/check-workspace.mjs && node verification/formal/check-translation-profile.mjs && node verification/formal/check-export-review.mjs && node verification/automation/check.mjs && node verification/fonts/check.mjs && node verification/font-match/check.mjs && node verification/source-style/check.mjs",
+    "verify:formal": "node verification/formal/check-fork-metadata.mjs && node verification/formal/check-brush-surface.mjs && node verification/formal/check-workspace.mjs && node verification/formal/check-translation-profile.mjs && node verification/formal/check-project-style.mjs && node verification/formal/check-export-review.mjs && node verification/automation/check.mjs && node verification/fonts/check.mjs && node verification/font-match/check.mjs && node verification/source-style/check.mjs",
     "verify:pages": "node verification/pages-hosting/check.mjs",
     "verify:font-match": "node verification/font-match/browser.mjs",
     "verify:controls": "node verification/control-heights/check.mjs && node verification/control-heights/layout.mjs",

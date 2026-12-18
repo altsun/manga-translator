@@ -2,6 +2,10 @@
 // without relying on a remote model, so OCR text and pixels never leave the page.
 import { enableCustomTextStyle } from "./regions.js";
 import { applySourceStyleToRegion, inferSourceStyle } from "./source-style.js";
+import {
+  isManualTypographyKey,
+  markDetectedTypographyKey,
+} from "./typography-policy.js";
 
 export const MATCH_GRID_WIDTH = 96;
 export const MATCH_GRID_HEIGHT = 32;
@@ -25,15 +29,27 @@ export function applyFontMatchToRegion(region, match, preferredSize, { forceStyl
   if (!region?.style) return 0;
   let changed = 0;
   if (pick?.accepted && pick.family && pick.weight) {
-    if (region.style.family !== pick.family || region.style.weight !== pick.weight) {
+    let claimed = false;
+    for (const [key, value] of [["family", pick.family], ["weight", pick.weight]]) {
+      const manual = isManualTypographyKey(region.style, key);
+      if (manual && !forceStyle) continue;
+      if (region.style[key] !== value) {
+        region.style[key] = value;
+        changed = 1;
+      }
+      if (!manual && markDetectedTypographyKey(region.style, key)) claimed = true;
+    }
+    if (changed || claimed) {
       enableCustomTextStyle(region, preferredSize);
-      region.style.family = pick.family;
-      region.style.weight = pick.weight;
-      changed = 1;
+      region.custom = true;
     }
     region.style.fontMatchSource = match.text || "";
   }
-  if (applySourceStyleToRegion(region, match?.style, { force: forceStyle, preferredSize })) {
+  if (applySourceStyleToRegion(region, match?.style, {
+    force: forceStyle,
+    preferredSize,
+    claimUnchanged: true,
+  })) {
     changed = 1;
   }
   if (match?.style && typeof match.style === "object") region.style.styleMatchSource = match.text || "";
