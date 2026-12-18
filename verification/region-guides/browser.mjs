@@ -129,6 +129,44 @@ try {
   const pointer = (target, type, x, y) => target.dispatchEvent(
     new win.PointerEvent(type, {bubbles: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1}),
   );
+  {
+    get("#btnBrush").click();
+    const regions = get("#resultRegions");
+    check(regions.classList.contains("brushing"), "translated pane enters brush mode");
+    const stageRect = get("#resultStage").getBoundingClientRect();
+    const scale = parseFloat(get("#resultStage").style.width) / 320;
+    const startX = Math.round(stageRect.left + 30);
+    const startY = Math.round(stageRect.top + 65);
+    const endX = startX + Math.round(24 * scale);
+    const endY = startY + Math.round(14 * scale);
+    pointer(regions, "pointerdown", startX, startY);
+    pointer(win, "pointermove", endX, endY);
+    pointer(win, "pointerup", endX, endY);
+    const hasPaint = id => {
+      const c = get(id);
+      const pixels = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return true;
+      return false;
+    };
+    check(hasPaint("#brushLayer"), "original pane mirrors a stroke painted on the translation");
+    check(hasPaint("#resultBrushLayer"), "translated pane displays its brush stroke");
+    get("#btnSave").click();
+    let brushed;
+    await until(async () => {
+      brushed = (await restore())?.pages.find(page => page.id === "synthetic")?.brushMask?.strokes?.[0];
+      return !!brushed;
+    });
+    check(brushed.pts.length === 2 &&
+      brushed.pts[0][0] === Math.round((startX - stageRect.left) / scale) &&
+      brushed.pts[0][1] === Math.round((startY - stageRect.top) / scale) &&
+      brushed.pts[1][0] === Math.round((endX - stageRect.left) / scale) &&
+      brushed.pts[1][1] === Math.round((endY - stageRect.top) / scale),
+    "translated-pane pointer uses original page coordinates");
+    get("#brushClear").click();
+    get("#btnSave").click();
+    await until(async () => !(await restore())?.pages.find(page => page.id === "synthetic")?.brushMask);
+    get("#brushDone").click();
+  }
   const right = () => get("#resultRegions .box");
   const left = () => get("#overlay .box");
   const rightStart = right().style.left;
@@ -940,6 +978,17 @@ try {
       event(brushWin, "pointermove", toX);
       event(brushWin, "pointerup", toX);
     };
+    const drawTranslated = (x, y, toX, size) => {
+      get("#brushSize").value = size;
+      const base = get("#resultStage").getBoundingClientRect();
+      const event = (target, type, px) => target.dispatchEvent(new brushWin.PointerEvent(type, {
+        clientX: base.left + px, clientY: base.top + y, bubbles: true,
+        pointerId: 8, button: 0, buttons: type === "pointerup" ? 0 : 1,
+      }));
+      event(get("#resultRegions"), "pointerdown", x);
+      event(brushWin, "pointermove", toX);
+      event(brushWin, "pointerup", toX);
+    };
     const page = async () => (await restore()).pages[0];
     const decode = async blob => {
       const img = await createImageBitmap(blob);
@@ -969,7 +1018,7 @@ try {
         same(await decode(rejected.cleanBlob), ghostBytes), label + " is rejected without editing pixels or clearing the brush");
       get("#brushClear").click();
     }
-    draw(163, 51, 189, 32);
+    drawTranslated(163, 51, 189, 32);
     await save();
     apply().click();
     await until(() => pixel(164, 47) === 255 && pixel(163, 47) === 255);

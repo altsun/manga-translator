@@ -78,6 +78,12 @@ import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
 import { flatBrushBounds, repairFlatBrush } from "./flat-brush.js";
+import {
+  brushCommitSource,
+  brushPointFromClient,
+  brushPreviewVisible,
+  isBrushSurface,
+} from "./brush-surface.js";
 import { autoUppercaseEnabled, effectiveTextTransform } from "./text-case.js";
 import {
   canResetPage,
@@ -165,6 +171,7 @@ const els = {
   stageScroll: $("stageScroll"),
   overlay: $("overlay"),
   brushLayer: $("brushLayer"),
+  resultBrushLayer: $("resultBrushLayer"),
   brushBar: $("brushBar"),
   brushSize: $("brushSize"),
   brushApply: $("brushApply"),
@@ -2331,7 +2338,7 @@ function syncOverflowWarning(r = activeRegion(), titles) {
 function toImageCoords(e, stage = els.stage) {
   const rect = stage.getBoundingClientRect();
   const s = state.display.scale;
-  return { x: (e.clientX - rect.left) / s, y: (e.clientY - rect.top) / s };
+  return brushPointFromClient(e.clientX, e.clientY, rect, s);
 }
 
 let drag = null;
@@ -2342,6 +2349,7 @@ let lastClick = { id: null, t: 0 };
 /* ---------------- Cọ tẩy tự do ---------------- */
 let brushMode = false;
 let currentStroke = null;
+let brushStage = null;
 
 function brushStrokes(page) {
   if (!page.brushMask) page.brushMask = { strokes: [] };
@@ -2363,12 +2371,10 @@ function drawStrokePath(ctx, st, s) {
     ctx.stroke();
   }
 }
-function renderBrush() {
-  const canvas = els.brushLayer;
+function drawBrushLayer(canvas, page, visible) {
   if (!canvas) return;
-  const page = activePage();
   const s = state.display.scale;
-  if (!page || !brushMode) {
+  if (!page || !visible) {
     canvas.width = canvas.height = 1;
     canvas.style.display = "none";
     return;
@@ -2383,6 +2389,22 @@ function renderBrush() {
   ctx.fillStyle = "rgba(225,29,72,0.45)";
   ctx.strokeStyle = "rgba(225,29,72,0.45)";
   for (const st of (page.brushMask && page.brushMask.strokes) || []) drawStrokePath(ctx, st, s);
+}
+function renderBrush() {
+  const page = activePage();
+  const active = brushMode;
+  const compare = !!state.display.compare;
+  const pageReady = !!page;
+  drawBrushLayer(
+    els.brushLayer,
+    page,
+    brushPreviewVisible({ surface: "original", active, compare, pageReady }),
+  );
+  drawBrushLayer(
+    els.resultBrushLayer,
+    page,
+    brushPreviewVisible({ surface: "translation", active, compare, pageReady }),
+  );
 }
 function strokesToCanvas(page, crop) {
   const c = document.createElement("canvas");
@@ -2404,6 +2426,7 @@ function setBrushMode(on) {
   }
   brushMode = on;
   els.overlay.classList.toggle("brushing", on);
+  els.resultRegions.classList.toggle("brushing", on);
   els.brushBar.classList.toggle("hidden", !on);
   $("btnBrush").classList.toggle("primary", on);
   // The brush row now takes real space; refit both panes and hit regions together.
@@ -2414,23 +2437,26 @@ function setBrushMode(on) {
     renderBrush();
   }
 }
-function startStroke(e) {
+function startStroke(e, surface) {
   const page = activePage();
-  if (!page || keepOriginalEnabled(page)) return;
-  const p = toImageCoords(e);
+  if (!page || keepOriginalEnabled(page) || !brushMode || !isBrushSurface(surface)) return;
+  const stage = surface === "translation" ? els.resultStage : els.stage;
+  brushStage = stage;
+  const p = toImageCoords(e, stage);
   currentStroke = { size: Number(els.brushSize.value) || 48, pts: [[Math.round(p.x), Math.round(p.y)]] };
   brushStrokes(page).push(currentStroke);
   renderBrush();
 }
 function extendStroke(e) {
   if (!currentStroke) return;
-  const p = toImageCoords(e);
+  const p = toImageCoords(e, brushStage || els.stage);
   currentStroke.pts.push([Math.round(p.x), Math.round(p.y)]);
   renderBrush();
 }
 function endStroke() {
   if (!currentStroke) return;
   currentStroke = null;
+  brushStage = null;
   syncPageKeepUI();
   schedulePersist();
 }
@@ -2456,7 +2482,9 @@ async function applyBrush() {
   setBusy(true);
   try {
     setStatus("Đang chuẩn bị xoá vùng đã tô…", true);
-    const base = page.cleanBlob ? (await getCleanImage(page)).img : (await getPageImage(page)).img;
+    const base = brushCommitSource(!!page.cleanBlob) === "clean"
+      ? (await getCleanImage(page)).img
+      : (await getPageImage(page)).img;
     if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
     const mask = strokesToCanvas(page);
     const out = await inpaintRaster(base, mask, {
@@ -2578,6 +2606,11 @@ function resultRegionForEvent(e) {
 
 els.resultRegions.addEventListener("pointerdown", (e) => {
   if (projectOpen.active || busy || drag || currentStroke || drawStart || e.button !== 0) return;
+  if (brushMode) {
+    startStroke(e, "translation");
+    e.preventDefault();
+    return;
+  }
   const r = resultRegionForEvent(e);
   if (!r) return;
   if (r.id !== selectedId) select(r.id);
@@ -2624,7 +2657,7 @@ els.resultRegions.addEventListener("keydown", (e) => {
 els.overlay.addEventListener("pointerdown", (e) => {
   if (drag?.mode === "translationMove" || (busy && !queueRunning)) return;
   if (brushMode) {
-    startStroke(e);
+    startStroke(e, "original");
     e.preventDefault();
     return;
   }

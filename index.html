@@ -196,7 +196,7 @@
             <button id="btnDetect" title="Nhận diện bong bóng &amp; ô chữ"><i data-lucide="scan-search"></i>Nhận diện</button>
             <button id="btnTranslate" title="Dịch (Gemini đọc chữ từ ảnh / Offline)"><i data-lucide="languages"></i>Dịch</button>
             <button id="btnAddRegion" title="Vẽ thêm một vùng dịch thủ công"><i data-lucide="square-dashed"></i>Vùng</button>
-            <button id="btnBrush" title="Cọ tẩy: tô lên vùng cần xoá/tái tạo"><i data-lucide="brush"></i>Cọ tẩy</button>
+            <button id="btnBrush" title="Cọ tẩy: tô lên bản gốc hoặc bản dịch; tác dụng lên ảnh gốc"><i data-lucide="brush"></i>Cọ tẩy</button>
             <span class="cb-sep"></span>
             <div class="cb-group" title="Xoá chữ AI &amp; hoàn tác">
               <button id="btnInpaint" title="Xoá chữ AI (LaMa)"><i data-lucide="wand-sparkles"></i>Xoá chữ AI</button>
@@ -211,6 +211,7 @@
             <div class="stage" id="resultStage">
               <canvas id="resultCanvas"></canvas>
               <div class="overlay result-regions" id="resultRegions" role="group" aria-label="Vùng trên bản dịch"></div>
+              <canvas id="resultBrushLayer" class="brush-layer"></canvas>
             </div>
           </div>
           <span class="pane-label">Bản dịch</span>
@@ -432,7 +433,7 @@
           <li>Thiếu key? Bấm <span class="hb"><i data-lucide="key-round"></i><b>Nhập Gemini key</b></span> trên thanh trên.</li>
           <li>Sửa bản dịch ở bảng phải; áp nhanh bằng <span class="hb"><i data-lucide="palette"></i><b>Kiểu chữ nhanh</b></span>; chỉnh font/màu/viền, ký tự trước–sau.</li>
           <li><b>Tự chọn font giống bản gốc</b> — bật trong menu <b>⋯</b> để tự chạy sau OCR/Gemini, hoặc bấm nút trong bảng kiểu chữ để so khớp thủ công theo vùng/trang. Ứng dụng chỉ chọn trong các font có hỗ trợ tiếng Việt.</li>
-          <li><span class="hb"><i data-lucide="wand-sparkles"></i><b>Xoá chữ AI</b></span> hoặc <span class="hb"><i data-lucide="brush"></i><b>Cọ tẩy</b></span> — dọn chữ gốc, tái tạo nền. <span class="hb"><i data-lucide="rotate-ccw"></i></span> để hoàn tác xoá.</li>
+          <li><span class="hb"><i data-lucide="wand-sparkles"></i><b>Xoá chữ AI</b></span> hoặc <span class="hb"><i data-lucide="brush"></i><b>Cọ tẩy</b></span> — dọn chữ gốc, tái tạo nền. Có thể tô trực tiếp trên bản gốc hoặc bản dịch; nét cọ luôn tác dụng lên ảnh gốc. <span class="hb"><i data-lucide="rotate-ccw"></i></span> để hoàn tác xoá.</li>
           <li><span class="hb"><i data-lucide="file-archive"></i><b>Xuất ZIP (cả bộ)</b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> — xuất ảnh đã dịch.</li>
         </ol>
         <p class="muted">

@@ -854,6 +854,7 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 
 /* Region guides belong to the editor, never to the exported canvas. */
 .result-regions { pointer-events: none; }
+.result-regions.brushing { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .result-regions [data-id] { pointer-events: auto; touch-action: none; }
 .result-regions [data-id].keep { cursor: pointer; }
 .result-regions svg:has([data-id]) { touch-action: none; }

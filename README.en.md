@@ -9,6 +9,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **Bubble & text detection** with the RT-DETR v2 model (ONNX, client-side).
 - **OCR** (Tesseract.js) per region, with image preprocessing (grayscale + Otsu) for cleaner comic text.
 - **AI text removal** via LaMa manga (inpainting), preserving line art / bubble borders.
+- **Translation-pane eraser brush**: paint directly on either the original or translated pane; the stroke is mirrored on both panes and always applies to the page's original/clean raster.
 - **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; ambiguous regions use a bounded full text-box fallback instead of being skipped.
 - **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows with column alignment and consistent title typography, while trailing page numbers are preserved; Gemini receives isolated, opaque-keyed crop images in bounded batches and retries missing cells separately instead of leaving the page partially translated.
 - **Translation**:
@@ -90,7 +91,7 @@ Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 npm run verify:formal
 ```
 
-The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, analysis/fallback cleanup routing, multi-row detection splitting, Gemini batching/retry completion, and translation-profile rule priority, chapter scope, locked-rule warnings, and manual-edit protection. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md` and `verification/formal/translation-profile.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, eraser mapping between the two panes and original-raster targeting, analysis/fallback cleanup routing, multi-row detection splitting, Gemini batching/retry completion, and translation-profile rule priority, chapter scope, locked-rule warnings, and manual-edit protection. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md` and `verification/formal/translation-profile.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
 Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
 

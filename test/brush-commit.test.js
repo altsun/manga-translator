@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { canvasToBlob } from "../src/util.js";
+import { brushCommitSource } from "../src/brush-surface.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const handler = main.match(/^async function applyBrush\(\) \{[\s\S]*?^\}/m)?.[0];
@@ -48,6 +49,7 @@ async function checkTrace(initial, trace, source = handler, detachOnEncode = fal
         },
       };
     },
+    brushCommitSource,
     canvasToBlob,
     dropCleanImage: id => effects.push("drop:" + id),
     renderBrush: () => effects.push("brush"),
