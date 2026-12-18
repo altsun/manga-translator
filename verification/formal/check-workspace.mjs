@@ -1268,6 +1268,12 @@ async function verifyGeminiCompletionPolicy() {
     const prompt = buildGeminiPrompt({ count, targetLang: "Vietnamese", cropped: true, keys });
     assert.match(prompt, new RegExp(`exactly ${count} separate cropped images`));
     for (const key of keys) assert.ok(prompt.includes(`"${key}"`));
+    assert.match(prompt, /full-page context must never supply text or a number for any result/);
+    assert.match(prompt, /never copy or guess a number from the full-page context, a page margin, or another crop/);
+    assert.throws(() => assert.match(
+      prompt.replace(/full-page context must never supply text or a number for any result/, ""),
+      /full-page context must never supply text or a number for any result/,
+    ), "a prompt allowing page-context text bleed must be rejected");
     const images = keys.map((key, index) => ({
       key,
       dataUrl: `data:image/png;base64,payload${index}`,
@@ -1509,7 +1515,10 @@ async function verifyGeminiCompletionPolicy() {
   assert.match(geminiSource, /export function buildGeminiPrompt/);
   assert.match(geminiSource, /export function buildGeminiParts/);
   assert.match(geminiSource, /Return exactly \$\{count\} entries/);
-  assert.match(geminiSource, /Preserve every standalone number, especially a trailing page number/);
+  assert.match(geminiSource,
+    /Preserve every standalone number printed below the purple header in its own crop/);
+  assert.match(geminiSource,
+    /never copy or guess a number from the full-page context, a page margin, or another crop/);
   assert.match(main,
     /import \{ preserveTrailingNumber \} from "\.\/translation-text\.js";/);
   assert.match(main,

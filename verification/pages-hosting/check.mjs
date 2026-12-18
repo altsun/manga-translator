@@ -33,18 +33,42 @@ try {
       ['main.js', ...chosen.filter(name => publicNames.has(name))].sort());
     assert.equal(readFileSync(join(out, '_headers'), 'utf8'), headers);
   }
-  assert.throws(() => stage(root), /EEXIST/);
+  // Rebuilding replaces an old deployment atomically and removes stale assets.
+  const out = join(root, '.hosting-dist');
+  writeFileSync(join(root, 'src', 'main.js'), '// refreshed entry');
+  writeFileSync(join(out, 'src', 'main.js'), '// stale entry');
+  writeFileSync(join(out, 'src', 'removed.js'), '// stale asset');
+  stage(root);
+  assert.equal(readFileSync(join(out, 'src', 'main.js'), 'utf8'), '// refreshed entry');
+  assert.equal(existsSync(join(out, 'src', 'removed.js')), false);
+  assert.deepEqual(readdirSync(join(out, 'src')).sort(),
+    ['extra.js', 'main.js', 'theme.css']);
+  assert.deepEqual(readdirSync(root).filter(name => name.startsWith('.hosting-dist')), ['.hosting-dist']);
   fixture();
-  symlinkSync(join(root, '.env'), join(root, 'src', 'alias.js'));
+  writeFileSync(join(root, '.hosting-dist'), 'not a directory');
+  assert.throws(() => stage(root), /real directory/);
+  fixture();
+  mkdirSync(join(root, '.outside-stage'));
+  writeFileSync(join(root, '.outside-stage', 'keep.txt'), 'keep');
+  symlinkSync(join(root, '.outside-stage'), join(root, '.hosting-dist'),
+    process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => stage(root), /real directory/);
+  assert.equal(readFileSync(join(root, '.outside-stage', 'keep.txt'), 'utf8'), 'keep');
+  fixture();
+  if (process.platform === 'win32') mkdirSync(join(root, 'src', 'alias.js'));
+  else symlinkSync(join(root, '.env'), join(root, 'src', 'alias.js'));
   assert.throws(() => stage(root), /Non-regular public asset/);
   fixture();
   rmSync(join(root, 'src', 'main.js'));
   assert.throws(() => stage(root), /No application entry module/);
-  assert.equal(readFileSync(new URL('../../hosting/_headers', import.meta.url), 'utf8'), headers);
+  assert.equal(
+    readFileSync(new URL('../../hosting/_headers', import.meta.url), 'utf8').replace(/\r\n/g, '\n'),
+    headers,
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log('64 file-set states and three negative controls passed; COOP/COEP verified.');
+console.log('64 file-set states, atomic refresh and five negative controls passed; COOP/COEP verified.');
 
 const identities = new Map([
   ['direct', '/actual/prepare-pages.mjs'],
@@ -99,6 +123,13 @@ try {
     assertStaged();
     rmSync(output, { recursive: true });
   }
+  run([script]);
+  writeFileSync(join(real, 'index.html'), '<p>CLI refresh</p>');
+  writeFileSync(join(output, 'stale.txt'), 'stale');
+  run([aliasScript]);
+  assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), '<p>CLI refresh</p>');
+  assert.equal(existsSync(join(output, 'stale.txt')), false);
+  rmSync(output, { recursive: true });
   const importCode = `import ${JSON.stringify(pathToFileURL(aliasScript).href)};`;
   const importer = join(real, 'driver.mjs');
   writeFileSync(importer, importCode);
@@ -117,4 +148,4 @@ try {
 } finally {
   rmSync(cli, { recursive: true, force: true });
 }
-console.log(`${identityStates} entry-identity states, four CLI cases and one guard mutation passed.`);
+console.log(`${identityStates} entry-identity states, five CLI cases and one guard mutation passed.`);

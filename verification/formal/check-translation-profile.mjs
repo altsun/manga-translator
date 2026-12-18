@@ -318,6 +318,8 @@ function verifyPageContextParts() {
     const prompt = buildGeminiPrompt({
       count, cropped: true, keys, includeProfileMetadata: metadata,
     });
+    assert.match(prompt, /full-page context must never supply text or a number for any result/);
+    assert.match(prompt, /never copy or guess a number from the full-page context, a page margin, or another crop/);
     const parts = buildGeminiParts({
       prompt,
       images,

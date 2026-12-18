@@ -17,7 +17,9 @@ test("cropped Gemini requests pair every opaque key directly with its own image 
   assert.match(prompt, /exactly 3 separate cropped images/);
   assert.match(prompt, /"K1", "K2", "K3"/);
   assert.match(prompt, /purple header/);
-  assert.match(prompt, /Preserve every standalone number, especially a trailing page number/);
+  assert.match(prompt, /Preserve every standalone number printed below the purple header in its own crop/);
+  assert.match(prompt, /never copy or guess a number from the full-page context, a page margin, or another crop/);
+  assert.match(prompt, /full-page context must never supply text or a number for any result/);
   assert.doesNotMatch(prompt, /Red numbered boxes/);
   const parts = buildGeminiParts({ prompt, images });
   assert.equal(parts.length, 7);

@@ -1,9 +1,45 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+function ownedStagePath(root, candidate) {
+  const rootReal = realpathSync(root);
+  const absolute = resolve(candidate);
+  if (dirname(absolute) !== rootReal || !basename(absolute).startsWith('.hosting-dist')) {
+    throw new Error('Refusing to modify a staging path outside the repository root');
+  }
+  try {
+    const stat = lstatSync(absolute);
+    if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(absolute) !== absolute) {
+      throw new Error('Existing staging path must be a real directory');
+    }
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+function copyStage(web, assets, src, index, headers) {
+  mkdirSync(web);
+  mkdirSync(join(web, 'src'));
+  copyFileSync(index, join(web, 'index.html'));
+  copyFileSync(headers, join(web, '_headers'));
+  for (const name of assets) copyFileSync(join(src, name), join(web, 'src', name));
+}
+
 export function stage(root) {
-  const web = join(root, '.hosting-dist');
+  const rootReal = realpathSync(root);
+  const web = join(rootReal, '.hosting-dist');
   const src = join(root, 'src');
   const index = join(root, 'index.html');
   const headers = join(root, 'hosting', '_headers');
@@ -16,11 +52,40 @@ export function stage(root) {
   for (const name of assets) {
     if (!lstatSync(join(src, name)).isFile()) throw new Error('Non-regular public asset');
   }
-  mkdirSync(web);
-  mkdirSync(join(web, 'src'));
-  copyFileSync(index, join(web, 'index.html'));
-  copyFileSync(headers, join(web, '_headers'));
-  for (const name of assets) copyFileSync(join(src, name), join(web, 'src', name));
+  const existed = ownedStagePath(rootReal, web);
+  const token = `${process.pid}-${Date.now()}-${randomUUID()}`;
+  const temporary = join(rootReal, `.hosting-dist.tmp-${token}`);
+  const backup = join(rootReal, `.hosting-dist.old-${token}`);
+  let backedUp = false;
+  let published = false;
+  try {
+    copyStage(temporary, assets, src, index, headers);
+    if (existed) {
+      ownedStagePath(rootReal, web);
+      renameSync(web, backup);
+      backedUp = true;
+    }
+    renameSync(temporary, web);
+    published = true;
+  } catch (error) {
+    if (backedUp) {
+      try {
+        ownedStagePath(rootReal, backup);
+        renameSync(backup, web);
+        backedUp = false;
+      } catch {
+        // Keep the original staging error; the backup path is preserved for recovery.
+      }
+    }
+    if (!published && ownedStagePath(rootReal, temporary)) {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+    throw error;
+  }
+  if (backedUp) {
+    ownedStagePath(rootReal, backup);
+    rmSync(backup, { recursive: true, force: true });
+  }
 }
 
 // Node canonicalizes the module URL, but argv can still contain a symlink.

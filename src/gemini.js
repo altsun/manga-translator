@@ -45,10 +45,10 @@ export function buildGeminiPrompt({
       "You are a professional manga/comic translator.",
       `You will receive exactly ${count} separate cropped images, one for each text region. Immediately before every image, a text part gives its REGION KEY and the image itself has a purple header with that same key.`,
       "Before those crops an unnumbered full-page context image may also be provided.",
-      "Use the full-page image and all crops together only to infer speaker, listener, mood and dialogue continuity. Each crop still owns exactly one result: never merge crops, copy a neighbor's text, or translate text outside the crop.",
+      "Use the full-page image and all crops together only to infer speaker, listener, mood and dialogue continuity. Each crop still owns exactly one result: never merge crops, copy a neighbor's text or number, or translate text outside the crop. The full-page context must never supply text or a number for any result.",
       `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself.`,
       `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
-      "Preserve every standalone number, especially a trailing page number, exactly; never translate, omit, or invent numbers.",
+      "Preserve every standalone number printed below the purple header in its own crop, especially a trailing page number, exactly; never translate, omit, or invent numbers, and never copy or guess a number from the full-page context, a page margin, or another crop.",
     ]
     : [
       "You are a professional manga/comic translator.",
