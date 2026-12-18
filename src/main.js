@@ -43,7 +43,12 @@ import {
 } from "./translation-profile.js";
 import { recognize, ocrCanvas } from "./ocr.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
-import { geminiProfileAssistant, geminiTranslatePage, listGeminiModels } from "./gemini.js";
+import {
+  geminiContextMaskRects,
+  geminiProfileAssistant,
+  geminiTranslatePage,
+  listGeminiModels,
+} from "./gemini.js";
 import {
   geminiTargets,
   geminiVisualKeys,
@@ -4285,9 +4290,14 @@ async function buildGeminiPageContextImage(page) {
   canvas.width = Math.max(1, Math.round(W * scale));
   canvas.height = Math.max(1, Math.round(H * scale));
   const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#ffffff";
+  for (const mask of geminiContextMaskRects(page.regions, W, H, scale)) {
+    ctx.fillRect(mask.x, mask.y, mask.w, mask.h);
+  }
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
@@ -4367,6 +4377,19 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     for (const update of updates) {
       const r = update.target;
       if (r.style.keep || (r.text || "").trim()) continue;
+      if (update.preserveOriginal) {
+        if (!r.style) r.style = {};
+        r.style.keep = true;
+        r.text = "";
+        r.manual = false;
+        r.profileStale = false;
+        r.profileStaleAt = null;
+        r.profileStaleReason = "";
+        r.reviewAccepted = false;
+        r.validationWarnings = [];
+        completed++;
+        continue;
+      }
       if (update.source && !(r.source || "").trim()) r.source = update.source;
       const profileMeta = update.meta ? normalizeProfileMetadata(update.meta, state.translationProfile) : {};
       if (!r.assignmentConfirmed && (profileMeta.speakerId || profileMeta.listenerId)) {
@@ -4477,7 +4500,9 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
         const copyFor = new Map(page.regions.map((region, index) => [region, copies[index]]));
         for (const update of staged) {
           const copy = copyFor.get(update.target);
-          if (copy && update.source && !(copy.source || "").trim()) copy.source = update.source;
+          if (copy && !update.preserveOriginal && update.source && !(copy.source || "").trim()) {
+            copy.source = update.source;
+          }
         }
         const found = await findFontMatchesInImage(img, copies, {
           onlyStale: true,

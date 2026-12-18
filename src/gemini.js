@@ -3,8 +3,50 @@ import {
   buildProfileMetadataInstructions,
   normalizeGlossaryEntries,
 } from "./translation-profile.js";
+import { regionBounds } from "./regions.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
+export const GEMINI_CONTEXT_MASK_RATIO = 0.08;
+export const GEMINI_CONTEXT_REGION_PAD = 8;
+
+// The optional full-page image is context only. Mask every detected text
+// region and all page margins so page numbers/footer labels cannot leak into
+// another crop's translation. Coordinates are in the scaled context canvas.
+export function geminiContextMaskRects(
+  regions,
+  width,
+  height,
+  scale = 1,
+  { marginRatio = GEMINI_CONTEXT_MASK_RATIO, regionPad = GEMINI_CONTEXT_REGION_PAD } = {},
+) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 ||
+      !Number.isFinite(scale) || scale <= 0 || !Number.isFinite(marginRatio) || marginRatio < 0 ||
+      !Number.isFinite(regionPad) || regionPad < 0) return [];
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+  const edgeX = Math.min(outW, Math.max(0, Math.ceil(outW * marginRatio)));
+  const edgeY = Math.min(outH, Math.max(0, Math.ceil(outH * marginRatio)));
+  const rects = [];
+  if (edgeY > 0) rects.push({ x: 0, y: 0, w: outW, h: edgeY });
+  if (edgeY > 0) rects.push({ x: 0, y: outH - edgeY, w: outW, h: edgeY });
+  if (edgeX > 0) rects.push({ x: 0, y: 0, w: edgeX, h: outH });
+  if (edgeX > 0) rects.push({ x: outW - edgeX, y: 0, w: edgeX, h: outH });
+  for (const region of Array.isArray(regions) ? regions : []) {
+    if (!region || typeof region !== "object") continue;
+    const b = regionBounds(region);
+    if (![b.x, b.y, b.w, b.h].every(Number.isFinite) || b.w <= 0 || b.h <= 0) continue;
+    const nx0 = Math.max(0, Math.floor(b.x - regionPad));
+    const ny0 = Math.max(0, Math.floor(b.y - regionPad));
+    const nx1 = Math.min(Math.floor(width), Math.ceil(b.x + b.w + regionPad));
+    const ny1 = Math.min(Math.floor(height), Math.ceil(b.y + b.h + regionPad));
+    const x = Math.max(0, Math.min(outW, Math.floor(nx0 * scale)));
+    const y = Math.max(0, Math.min(outH, Math.floor(ny0 * scale)));
+    const right = Math.max(0, Math.min(outW, Math.ceil(nx1 * scale)));
+    const bottom = Math.max(0, Math.min(outH, Math.ceil(ny1 * scale)));
+    if (right > x && bottom > y) rects.push({ x, y, w: right - x, h: bottom - y });
+  }
+  return rects;
+}
 
 export async function listGeminiModels(apiKey) {
   const res = await fetch(`${ENDPOINT}?pageSize=100`, { headers: { "x-goog-api-key": apiKey } });
@@ -44,11 +86,11 @@ export function buildGeminiPrompt({
     ? [
       "You are a professional manga/comic translator.",
       `You will receive exactly ${count} separate cropped images, one for each text region. Immediately before every image, a text part gives its REGION KEY and the image itself has a purple header with that same key.`,
-      "Before those crops an unnumbered full-page context image may also be provided.",
-      "Use the full-page image and all crops together only to infer speaker, listener, mood and dialogue continuity. Each crop still owns exactly one result: never merge crops, copy a neighbor's text or number, or translate text outside the crop. The full-page context must never supply text or a number for any result.",
+      "Before those crops a masked full-page context image with all text regions and page margins whited out may also be provided.",
+      "Use the masked full-page image only for artwork, layout and speaker/listener continuity. It contains no readable text or numbers. Each crop still owns exactly one result: never merge crops, copy a neighbor's text or number, or translate text outside the crop. The full-page context must never supply text or a number for any result.",
       `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself.`,
       `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
-      "Preserve every standalone number printed below the purple header in its own crop, especially a trailing page number, exactly; never translate, omit, or invent numbers, and never copy or guess a number from the full-page context, a page margin, or another crop.",
+      "Preserve every standalone number printed below the purple header in its own crop, especially a trailing page number, exactly; never translate, omit, or invent numbers, and never copy or guess a number from the full-page context, a page margin, or another crop. If a crop contains only a decorative sound-effect stroke or artwork with no readable text, return skip=true instead of guessing a number.",
     ]
     : [
       "You are a professional manga/comic translator.",
@@ -69,8 +111,8 @@ export function buildGeminiPrompt({
     "Return ONLY minified JSON, no markdown, of the form:",
     cropped
       ? includeProfileMetadata
-        ? `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text","speaker":"","listener":"","self":"","address":""}, ...}`
-        : `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text"}, ...}`
+        ? `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text","speaker":"","listener":"","self":"","address":"","skip":false}, ...}`
+        : `{"${keys[0] || "K1"}":{"src":"original text","vi":"translated text","skip":false}, ...}`
       : includeProfileMetadata
         ? '{"1":{"src":"original text","vi":"translated text","speaker":"","listener":"","self":"","address":""}, ...}'
         : '{"1":{"src":"original text","vi":"translated text"}, ...}',
@@ -90,7 +132,7 @@ export function buildGeminiParts({ prompt, imageDataUrl, images = null, pageCont
   if (Array.isArray(images) && images.length) {
     const parts = [{ text: prompt }];
     if (pageContextDataUrl) {
-      parts.push({ text: "FULL PAGE CONTEXT: use only for speaker/listener/dialogue continuity; do not add a result entry for this image." });
+      parts.push({ text: "MASKED FULL PAGE CONTEXT (no readable text or numbers): use only for artwork/layout and speaker/listener continuity; do not add a result entry for this image." });
       parts.push(inlineData(pageContextDataUrl));
     }
     images.forEach((image, index) => {

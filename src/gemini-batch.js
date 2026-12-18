@@ -7,15 +7,30 @@ function eligibleTarget(target) {
   return !!target && !target.style?.keep && !(String(target.text ?? "").trim());
 }
 
+// A translation made only of digits/punctuation must never overwrite artwork.
+// Preserve the source pixels instead: this is correct for page numbers and
+// numeric labels, and fail-closed when a model hallucinates "008" for SFX.
+export function geminiNumericOnly(text) {
+  const value = String(text ?? "").trim();
+  return !!value && /\p{N}/u.test(value) && !/\p{L}/u.test(value);
+}
+
 export function parseGeminiEntry(entry) {
   if (typeof entry === "string") {
     const text = entry.trim();
-    return text ? { source: "", text } : null;
+    if (!text) return null;
+    return geminiNumericOnly(text)
+      ? { source: "", text: "", preserveOriginal: true }
+      : { source: "", text };
   }
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  if (entry.skip === true) return { source: "", text: "", preserveOriginal: true };
   const text = typeof entry.vi === "string" ? entry.vi.trim() : "";
   if (!text) return null;
   const source = typeof entry.src === "string" ? entry.src.trim() : "";
+  if (geminiNumericOnly(text)) {
+    return { source, text: "", preserveOriginal: true };
+  }
   const meta = {};
   for (const [key, aliases] of [
     ["speaker", ["speaker", "speakerId"]],
@@ -88,6 +103,7 @@ export function mergeGeminiResults(targets, map) {
         index: i,
         source: parsed.source,
         text: parsed.text,
+        ...(parsed.preserveOriginal ? { preserveOriginal: true } : {}),
         ...(parsed.meta ? { meta: parsed.meta } : {}),
       });
     } else {

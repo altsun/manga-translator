@@ -7,6 +7,7 @@ import {
   mergeGeminiResults,
   normalizeGeminiKeyedMap,
   parseGeminiEntry,
+  geminiNumericOnly,
   translateGeminiTargets,
 } from "../src/gemini-batch.js";
 
@@ -36,6 +37,33 @@ test("Gemini keys stay local to their numbered batch", () => {
   assert.deepEqual(merged.missing.map((region) => region.id), ["b", "c"]);
   assert.equal(parseGeminiEntry(null), null);
   assert.deepEqual(parseGeminiEntry(" Xin chào "), { source: "", text: "Xin chào" });
+});
+
+test("numeric-only Gemini output preserves source pixels instead of painting a stray number", () => {
+  assert.equal(geminiNumericOnly("008"), true);
+  assert.equal(geminiNumericOnly(" ００８! "), true);
+  assert.equal(geminiNumericOnly("8 tuổi"), false);
+  assert.equal(geminiNumericOnly("..."), false);
+  assert.deepEqual(parseGeminiEntry({ src: "008", vi: "008" }), {
+    source: "008",
+    text: "",
+    preserveOriginal: true,
+  });
+  assert.deepEqual(parseGeminiEntry("008"), {
+    source: "",
+    text: "",
+    preserveOriginal: true,
+  });
+  assert.deepEqual(parseGeminiEntry({ src: "", vi: "", skip: true }), {
+    source: "",
+    text: "",
+    preserveOriginal: true,
+  });
+  const sfx = target("sfx");
+  const merged = mergeGeminiResults([sfx], { 1: { src: "008", vi: "008" } });
+  assert.equal(merged.updates[0].target, sfx);
+  assert.equal(merged.updates[0].preserveOriginal, true);
+  assert.deepEqual(merged.missing, []);
 });
 
 test("batch planning preserves order and bounds each request", () => {

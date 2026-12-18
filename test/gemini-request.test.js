@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildGeminiParts, buildGeminiPrompt, geminiTranslatePage } from "../src/gemini.js";
+import {
+  buildGeminiParts,
+  buildGeminiPrompt,
+  geminiContextMaskRects,
+  geminiTranslatePage,
+} from "../src/gemini.js";
 
 test("cropped Gemini requests pair every opaque key directly with its own image part", () => {
   const keys = ["K1", "K2", "K3"];
@@ -20,6 +25,8 @@ test("cropped Gemini requests pair every opaque key directly with its own image 
   assert.match(prompt, /Preserve every standalone number printed below the purple header in its own crop/);
   assert.match(prompt, /never copy or guess a number from the full-page context, a page margin, or another crop/);
   assert.match(prompt, /full-page context must never supply text or a number for any result/);
+  assert.match(prompt, /masked full-page context image with all text regions and page margins whited out/);
+  assert.match(prompt, /return skip=true instead of guessing a number/);
   assert.doesNotMatch(prompt, /Red numbered boxes/);
   const parts = buildGeminiParts({ prompt, images });
   assert.equal(parts.length, 7);
@@ -71,9 +78,29 @@ test("profile-aware Gemini prompts distinguish locked and preferred guidance and
     pageContextDataUrl: "data:image/jpeg;base64,PAGE",
   });
   assert.equal(parts.length, 5);
-  assert.match(parts[1].text, /^FULL PAGE CONTEXT:/);
+  assert.match(parts[1].text, /^MASKED FULL PAGE CONTEXT \(no readable text or numbers\):/);
   assert.equal(parts[2].inline_data.data, "PAGE");
   assert.match(parts[3].text, /^REGION KEY K1:/);
+});
+
+test("full-page context masks every detected region and all outer page margins", () => {
+  const regions = [
+    { id: "sfx", x: 300, y: 150, w: 80, h: 120 },
+    { shape: "quad", quad: [[500, 700], [570, 710], [560, 750], [510, 740]] },
+  ];
+  const masks = geminiContextMaskRects(regions, 816, 1220, 0.5);
+  const covered = (x, y) => masks.some((m) => x >= m.x && y >= m.y && x < m.x + m.w && y < m.y + m.h);
+  // Detected SFX and quadrilateral text bounds are hidden with their padding.
+  assert.equal(covered(150, 80), true);
+  assert.equal(covered(190, 135), true);
+  assert.equal(covered(250, 350), true);
+  // All four margins are hidden, including a footer page number outside regions.
+  assert.equal(covered(0, 0), true);
+  assert.equal(covered(407, 609), true);
+  assert.equal(covered(407, 0), true);
+  assert.equal(covered(0, 609), true);
+  // A neutral central gap remains visible for art/layout context.
+  assert.equal(covered(200, 300), false);
 });
 
 test("Gemini request body carries every crop inline and preserves opaque response keys", async () => {

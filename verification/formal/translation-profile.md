@@ -1,4 +1,4 @@
-# Translation profile model (v0.14.0)
+# Translation profile model (v0.14.5)
 
 Run these commands from the repository root:
 
@@ -38,6 +38,10 @@ oracle and bounded exhaustive checks are in
 - **Prompt construction.** Locked and preferred glossary entries are emitted into separate
   instruction blocks; confirmed manual chapter notes are explicitly marked as overriding draft
   context.
+- **Masked full-page context.** The optional whole-page image whites out every detected region
+  with an 8 px source-space expansion and all four outer page-margin bands at an 8% canvas
+  threshold. The remaining central artwork stays visible for speaker/listener context, while
+  page numbers and crop text cannot leak into another result.
 
 ## Exhaustive bounds and independent oracle
 
@@ -54,10 +58,12 @@ independent oracles:
 | Manual note preservation | 2 confirmed × 2 proposed × 2 summary values | 8 |
 | Prompt partition | 3 × 3 glossary modes × 2 manual-note states | 18 |
 | Whole-page context parts | 3 crop counts × page-context present/absent × metadata present/absent | 12 |
+| Context mask coverage | 3 page sizes × 3 scales × 16 region subsets | 144 |
 
-**Result:** PASS for 2,653 bound states. The change-impact domain includes 13 non-vacuous
-affected-region witnesses; manual edits remain byte-identical when excluded. Three negative
-controls reject tier-blind selection, manual-edit invalidation and warning-driven rewriting.
+**Result:** PASS for 2,797 bound states. The change-impact domain includes 13 non-vacuous
+affected-region witnesses; manual edits remain byte-identical when excluded. Five negative
+controls reject tier-blind selection, manual-edit invalidation, warning-driven rewriting and
+unmasked page-margin or detected-region bleed.
 
 ## Export review gate
 
@@ -77,7 +83,9 @@ mutant are rejected.
 
 - Tool: plain Node.js executable checker (`node --version` recorded in the delivery result).
 - The model is finite and deterministic. It proves selection, conflict, warning, staleness,
-  preservation and prompt-partition properties over the enumerated domains.
+  preservation, prompt-partition and raster-mask coverage properties over the enumerated
+  domains. Native Canvas rasterization and JPEG compression remain outside the model; the
+  production masking calls the same pure rectangle policy before encoding.
 - Gemini's semantic compliance, actual API output, browser DOM rendering, IndexedDB durability
   and asynchronous UI event ordering are environmental and are not proved by this checker.
   They are covered by unit tests, persistence round-trips and the formal/integration suites.

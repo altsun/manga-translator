@@ -208,6 +208,34 @@ test("Gemini retries only absent entries; cleanup retry does not request an API 
   assert.deepEqual(counts, [2, 1, 1]);
 });
 
+test("Gemini numeric-only hallucination keeps the original SFX instead of painting 008", async () => {
+  const dialogue = region();
+  const sfx = region();
+  const page = { regions: [dialogue, sfx] };
+  let cleanupStates = null;
+  const app = fixture([page], {
+    callGeminiWithRetry: async () => ({
+      map: {
+        K1: { src: "WHAT!", vi: "CÁI GÌ!" },
+        K2: { src: "008", vi: "008" },
+      },
+    }),
+    runInpaint: async (target) => {
+      cleanupStates = target.regions.map((item) => item.style.keep ? "kept" : "translated");
+      target.cleanBlob = {};
+      return { skipped: 0, processed: 1 };
+    },
+  });
+  app.state.settings.transProvider = "gemini";
+  assert.deepEqual(await app.autoProcessPage(page), { status: "done" });
+  assert.equal(dialogue.text, "CÁI GÌ!");
+  assert.equal(sfx.text, "");
+  assert.equal(sfx.source, "");
+  assert.equal(sfx.style.keep, true);
+  assert.deepEqual(cleanupStates, ["translated", "kept"]);
+  assert.deepEqual(app.state.tm, [{ src: "WHAT!", dst: "CÁI GÌ!" }]);
+});
+
 test("chapter reports partial stages and retries failed cleanup without replaying other pages", async () => {
   const pages = ["first", "second", "third", "last"].map((id) => ({ id, regions: [region(id)] }));
   pages[3].keepOriginal = true;

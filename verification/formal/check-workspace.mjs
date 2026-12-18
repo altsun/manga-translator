@@ -46,6 +46,7 @@ import {
 } from "../../src/detection-rows.js";
 import {
   geminiBatches,
+  geminiNumericOnly,
   geminiTargets,
   geminiVisualKeys,
   mergeGeminiResults,
@@ -1270,6 +1271,8 @@ async function verifyGeminiCompletionPolicy() {
     for (const key of keys) assert.ok(prompt.includes(`"${key}"`));
     assert.match(prompt, /full-page context must never supply text or a number for any result/);
     assert.match(prompt, /never copy or guess a number from the full-page context, a page margin, or another crop/);
+    assert.match(prompt, /masked full-page context image with all text regions and page margins whited out/);
+    assert.match(prompt, /return skip=true instead of guessing a number/);
     assert.throws(() => assert.match(
       prompt.replace(/full-page context must never supply text or a number for any result/, ""),
       /full-page context must never supply text or a number for any result/,
@@ -1324,6 +1327,8 @@ async function verifyGeminiCompletionPolicy() {
     () => ({ src: " Nguồn ", vi: " Bản dịch " }),
     () => ({ src: "Nguồn", vi: "   " }),
     () => ({ src: "Nguồn", vi: "" }),
+    () => ({ src: "008", vi: "008" }),
+    () => ({ src: "", vi: "", skip: true }),
   ];
   let mergeStates = 0;
   for (let a = 0; a < entryForms.length; a++) for (let b = 0; b < entryForms.length; b++)
@@ -1337,22 +1342,33 @@ async function verifyGeminiCompletionPolicy() {
       }
       const merged = mergeGeminiResults(targets, map);
       const expectedApplied = forms.flatMap((form, index) =>
-        form === 1 || form === 2 ? [index] : []);
+        [1, 2, 5, 6].includes(form) ? [index] : []);
       assert.deepEqual(merged.updates.map((update) => update.index), expectedApplied,
         "only nonblank entries at the exact local key are applied");
       assert.deepEqual(merged.missing.map((target) => Number(target.id.slice(1))),
-        forms.map((form, index) => form === 1 || form === 2 ? -1 : index).filter((index) => index >= 0),
+        forms.map((form, index) => [1, 2, 5, 6].includes(form) ? -1 : index).filter((index) => index >= 0),
         "blank, missing and malformed entries remain in the retry set");
       assert.equal(merged.updates.length + merged.missing.length, 3);
       for (const update of merged.updates) {
         assert.equal(update.text, update.text.trim());
         assert.equal(update.source, update.source.trim());
+        const form = forms[update.index];
+        assert.equal(!!update.preserveOriginal, form === 5 || form === 6,
+          "numeric and explicit skip entries must preserve the original pixels");
       }
       mergeStates++;
     }
   assert.throws(() => assert.equal(
     mergeGeminiResults([{ id: "x", text: "", style: {} }], { 1: { vi: " " } }).missing.length, 0,
   ), "a blank Gemini entry cannot be treated as completed");
+  const numericMerge = mergeGeminiResults(
+    [{ id: "sfx", text: "", style: {} }],
+    { 1: { src: "008", vi: "008" } },
+  );
+  assert.equal(numericMerge.updates[0].preserveOriginal, true,
+    "numeric-only output must be converted to keep-original, never painted as text");
+  assert.throws(() => assert.equal(numericMerge.updates[0].preserveOriginal, false),
+    "painting numeric-only Gemini output must be rejected");
 
   // Exhaust representative source rows and translation outcomes against an
   // independent standalone-token oracle. A trailing page number is restored
@@ -1418,9 +1434,24 @@ async function verifyGeminiCompletionPolicy() {
     parseGeminiEntry({ src: chapterSevenSource, vi: chapterSevenTranslation }).text,
     chapterSevenTranslation,
   ), "a response that drops the Chapter 7 page number cannot pass unchanged");
+  for (const [entry, expected] of [
+    [{ src: "008", vi: "008" }, { source: "008", text: "", preserveOriginal: true }],
+    ["008", { source: "", text: "", preserveOriginal: true }],
+    [{ src: "", vi: "", skip: true }, { source: "", text: "", preserveOriginal: true }],
+  ]) {
+    assert.deepEqual(parseGeminiEntry(entry), expected,
+      "numeric echoes and explicit skips preserve original artwork");
+    numericStates++;
+  }
+  for (const [value, expected] of [
+    ["008", true], [" ００８! ", true], ["8 tuổi", false], ["...", false], ["Bản dịch 69", false],
+  ]) {
+    assert.equal(geminiNumericOnly(value), expected);
+    numericStates++;
+  }
 
   // Execute the actual orchestrator over exhaustive bounded response schedules.
-  const validOutcome = (code) => code === 1 || code === 2;
+  const validOutcome = (code) => code === 1 || code === 2 || code === 4;
   const runFull = async (n, batchSize, maxPasses, digits) => {
     const targets = Array.from({ length: n }, (_, i) => ({
       id: `t${i}`, source: "", text: "", style: {},
@@ -1440,6 +1471,7 @@ async function verifyGeminiCompletionPolicy() {
           if (code === 1) raw[keys[index]] = `Bản ${target.id}`;
           if (code === 2) raw[keys[index]] = { src: `Gốc ${target.id}`, vi: `Bản ${target.id}` };
           if (code === 3) raw[keys[index]] = { vi: "   " };
+          if (code === 4) raw[keys[index]] = { src: "008", vi: "008" };
         });
         return { map: normalizeGeminiKeyedMap(raw, keys) };
       },
@@ -1447,7 +1479,12 @@ async function verifyGeminiCompletionPolicy() {
         for (const update of updates) {
           assert.equal(update.target.text, "", "prior translation must not be overwritten");
           assert.ok(!applied.includes(update.target.id), "each target may be applied once");
-          update.target.text = update.text;
+          if (update.preserveOriginal) {
+            update.target.style.keep = true;
+            assert.equal(update.target.text, "", "numeric output must not paint over the source");
+          } else {
+            update.target.text = update.text;
+          }
           applied.push(update.target.id);
         }
       },
@@ -1477,17 +1514,23 @@ async function verifyGeminiCompletionPolicy() {
     assert.equal(outcome.translated, done.size);
     assert.deepEqual(outcome.remaining.map((target) => target.id), pending.map((target) => target.id));
     assert.equal(outcome.calls, expectedCalls.length);
+    for (const target of targets) {
+      if (done.has(target.id)) {
+        assert.ok(target.style.keep === true || target.text.length > 0,
+          "a completed target is either translated or explicitly kept");
+      }
+    }
     return { called: called.length, applied: applied.length };
   };
   let scheduleStates = 0;
   for (const [n, batchSize, maxPasses] of [[3, 2, 2], [2, 1, 3]]) {
-    const scheduleCount = 4 ** (n * maxPasses);
+    const scheduleCount = 5 ** (n * maxPasses);
     for (let schedule = 0; schedule < scheduleCount; schedule++) {
       let value = schedule;
       const digits = [];
       for (let i = 0; i < n * maxPasses; i++) {
-        digits.push(value % 4);
-        value = Math.floor(value / 4);
+        digits.push(value % 5);
+        value = Math.floor(value / 5);
       }
       await runFull(n, batchSize, maxPasses, digits);
       scheduleStates++;
@@ -1514,11 +1557,18 @@ async function verifyGeminiCompletionPolicy() {
     "the old one-shot map application must not remain");
   assert.match(geminiSource, /export function buildGeminiPrompt/);
   assert.match(geminiSource, /export function buildGeminiParts/);
+  assert.match(geminiSource, /export function geminiContextMaskRects/);
   assert.match(geminiSource, /Return exactly \$\{count\} entries/);
   assert.match(geminiSource,
     /Preserve every standalone number printed below the purple header in its own crop/);
   assert.match(geminiSource,
     /never copy or guess a number from the full-page context, a page margin, or another crop/);
+  assert.match(geminiSource, /return skip=true instead of guessing a number/);
+  assert.match(main, /geminiContextMaskRects/);
+  assert.match(main,
+    /for \(const mask of geminiContextMaskRects\(page\.regions, W, H, scale\)\) \{\s*ctx\.fillRect\(/);
+  assert.match(main,
+    /if \(update\.preserveOriginal\) \{\s*if \(!r\.style\) r\.style = \{\};\s*r\.style\.keep = true;\s*r\.text = "";/);
   assert.match(main,
     /import \{ preserveTrailingNumber \} from "\.\/translation-text\.js";/);
   assert.match(main,

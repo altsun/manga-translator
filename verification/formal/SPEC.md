@@ -37,7 +37,7 @@ throws with the shortest action trace that reaches it.
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. When at least three complete rows establish a recurring three-or-more-column matrix, a row whose single box spans adjacent inferred column gutters is split only at real whitespace of at least `max(11px, 0.5 × ink-band height)` nearest each inferred boundary. Missing cells are never invented, ink is never cut, and every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
 | `tableTypography` | `src/table-title-layout.js` and shared render/preview paths | For bounded, horizontal contents with repeated Chapter / Title / Page columns, recover eligible partial rows, infer only a supported source edge, and select the largest safe one-line font shared by all feasible automatic cells of each column. Independent oracle enumerates ink and clipping-frame positions inside fixture-defined row slots instead of reusing the fitter. Explicit overrides, unsupported pages, and project geometry remain unchanged. Non-vacuity: increasing-number fixture with variable-width columns and missing/bad OCR labels plus eligible and unfit text. Also checks an archived title+page region with independent glyph slots for both projected fragments: the terminal page token must be separated from words in both strings, match in source and translation, and lie between neighboring page numbers; source OCR may carry a damaged closing delimiter before whitespace or trailing punctuation, and the padded box may extend up to 1.25 median row heights past the rail. Explicit left alignment joins only a geometrically left column; right and mismatched alignment keep the legacy path. The original strings and single region persist unchanged, and the whole row falls back for uncertain numbers, manual placement, a moved obstruction, or an unfit fragment. Rejects forced center, independent sizing, ignored obstacles and overrides, disabled planner, omitted partial-row recovery, unconstrained numeric inference, attached word digits, an intact-delimiter requirement, rejection of an OCR trailing mark, a tighter rail bound, mismatched explicit alignment and dropped-suffix mutations. Limits: synthetic scalable font and finite geometry only, not arbitrary OCR, app state, or font engines; native Chromium is checked separately. |
 | `paperGhostPolicy` | `src/paper-ghost.js`, `src/flat-brush-policy.js`, and the saved-clean-layer path in `src/render.js` | Only eligible detected rectangular page-number labels, or legacy title+page cells ending in the same number in source and translation, may enter automatic residue repair. The source glyph footprint, its four-neighbor halo and the bounded two-step neutral antialias fringe below 245 bound every candidate write. On the saved clean layer, every selected pixel must be opaque and neutral, and its external 8-neighborhood must be opaque uniform near-white paper; then only selected dark pixels become the observed paper tone. Textured, colored, translucent, empty-source or unreadable crops fail closed without mutating either raster. Repair executes after Keep restoration and before translated typesetting, and never mutates stored source/clean rasters. |
-| `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Numeric preservation is explicitly scoped to numbers printed inside the same crop; the optional full-page context may never supply text or a number to any result. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
+| `geminiCompletionPolicy` | `src/gemini-batch.js`, `src/translation-text.js`, `src/gemini.js`, and the Gemini plus offline translation paths in `src/main.js` | Targets are unique, non-kept and untranslated regions. Requests contain every pending target once in stable order and at most the configured batch size. Every crop image follows a text part naming its exact opaque `K` key, and the crop header repeats that key; JSON keys are normalized only from those exact keys, never from ordinals, visible crop numbers or shifted positions. Numeric preservation is explicitly scoped to numbers printed inside the same crop; the optional full-page context white-outs every detected region and all outer page margins, and may never supply text or a number to any result. Missing, malformed, blank or renamed responses remain missing and never alias or overwrite existing work. Numeric-only and explicit skip responses never become painted text: they convert the target to keep-original, preserve its source pixels and enter neither translation memory nor font matching. If a source row ends in a standalone integer page number and the returned translation omits that exact numeric token, the token is appended once; existing tokens and non-tabular text are unchanged. Each pass retries only still-missing targets, stops when a pass makes no progress or after the bounded pass limit, and reports completion only when the remaining set is empty. Manual translation writes each successful batch. Automatic translation stages batches and publishes accepted results only while the page and its inputs remain current; accepted manual batches survive a later request failure. |
 
 ### Fork repository metadata
 
@@ -90,11 +90,11 @@ merged boxes, three detector paddings and both input orders; 288 witnesses exerc
 Negative controls reject skipping gap separation, failing to merge detached accents, splitting
 a speech bubble, overlapping output rows, reading oversized crops, omitting a matrix split,
 clipping a cell and spilling across baselines. The Gemini completion model exhaustively checks 28 batch plans, 340 opaque-key
-normalization maps, 4 crop-part association cases, 16 target eligibility states, 125 local JSON
-entry-shape combinations, 450 page-number preservation cases and 8,192 bounded response
+normalization maps, 4 crop-part association cases, 16 target eligibility states, 343 local JSON
+entry-shape combinations, 458 numeric preservation/guard cases and 31,250 bounded response
 schedules for the actual orchestrator: three targets in size-two batches over two passes, plus
 two targets in size-one batches over three passes. Response outcomes include string/object
-success, blank and omission; negative controls reject blank-as-success, ordinal fallback,
+success, numeric-only keep-original, explicit skip, blank and omission; negative controls reject blank-as-success, ordinal fallback,
 adjacent crop swapping, shifted-key application, overwriting applied work and dropping the
 Chapter 7 page number. The paper-ghost model exhausts all 511 nonempty subsets of a 3×3
 source-glyph domain on a 9×7 crop across ghost-present, already-clean, colored, translucent and
@@ -104,12 +104,13 @@ repaired raster or fail-closed null result. An unrelated dark mark outside the g
 must remain byte-identical.
 
 The translation-profile checker (`check-translation-profile.mjs`, detailed in
-`translation-profile.md`) exhaustively verifies 2,653 states: idempotent normalization, address
+`translation-profile.md`) exhaustively verifies 2,797 states: idempotent normalization, address
 rule precedence over all 64 subsets of six representative rules, chapter-phase overlap,
 locked/soft glossary and address validation without rewriting, 2^7 profile-change impact
 worlds with manual-edit protection, manual chapter-note precedence, locked/preferred prompt
-partitioning and optional whole-page context/crop association. Three negative controls reject tier-blind selection, manual invalidation and
-warning-driven rewriting.
+partitioning, optional masked whole-page context/crop association and exhaustive 144-state
+context-mask coverage over page dimensions, scales and region subsets. Five negative controls reject tier-blind selection, manual invalidation,
+warning-driven rewriting and unmasked margin/region bleed.
 
 The export-review checker (`check-export-review.mjs`) directly executes the two production
 review-gate helpers extracted from `src/main.js`. It exhausts 480 page/region selection states
@@ -139,8 +140,8 @@ rejected.
   (115,697 states plus 2,048 table-ownership and 408 matrix-normalization states),
   `tableTypography` (3,240 states, 1,620 merged-row states and 16 negative controls),
   `paperGhostPolicy` (2,555 states and 3 rejected mutant controls),
-  `geminiCompletionPolicy` (9,155 states), and
-  `translationProfilePolicy` (2,653 states, 3 rejected mutants, plus page-context part association),
+  `geminiCompletionPolicy` (32,439 states),
+  `translationProfilePolicy` (2,797 states, 5 rejected mutants, including 144 context-mask states),
   and `exportReviewPolicy` (480 selection states, 960 confirmation outcomes, one bulk witness,
   two handler-order checks and six rejected mutants).
 - Run command: `npm run verify:formal`.
@@ -210,7 +211,9 @@ rejected.
   within `max(6, 1.25 × median row height)` of the page rail; OCR character recognition, stored
   manual overrides, arbitrary page geometry, real font metrics and Canvas rasterization remain
   outside the finite model and are checked separately in Chromium.
-- Gemini completion proves request-part order, crop-scoped number instructions, opaque-key ownership, no-overwrite, bounded retry,
+- Gemini completion proves request-part order, masked page-context coverage, crop-scoped number
+  instructions, opaque-key ownership, no-overwrite, numeric-only keep-original in every response
+  schedule, bounded retry,
   deterministic preservation of a trailing ASCII integer page number when Gemini returns a
   `src` field, and honest partial/complete reporting assuming at least one valid entry is returned
   by a pass while progress continues. Network/quota failures, real multimodal image comprehension,

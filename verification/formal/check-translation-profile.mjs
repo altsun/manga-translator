@@ -17,7 +17,11 @@ import {
   resolveAddressRule,
   validateRegionTranslation,
 } from "../../src/translation-profile.js";
-import { buildGeminiParts, buildGeminiPrompt } from "../../src/gemini.js";
+import {
+  buildGeminiParts,
+  buildGeminiPrompt,
+  geminiContextMaskRects,
+} from "../../src/gemini.js";
 
 const clone = (value) => structuredClone(value);
 const tuples = (domains) => domains.reduce(
@@ -329,7 +333,7 @@ function verifyPageContextParts() {
     assert.deepEqual(parts[0], { text: prompt });
     let offset = 1;
     if (pageContext) {
-      assert.match(parts[1].text, /^FULL PAGE CONTEXT:/);
+      assert.match(parts[1].text, /^MASKED FULL PAGE CONTEXT \(no readable text or numbers\):/);
       assert.deepEqual(parts[2], { inline_data: { mime_type: "image/jpeg", data: "PAGE" } });
       offset = 3;
     }
@@ -339,6 +343,97 @@ function verifyPageContextParts() {
     }
     cases++;
   }
+  return { cases };
+}
+
+/* 9. Masked full-page context hides every text region and all page margins. */
+function verifyContextMasking() {
+  const fixtures = [
+    { id: "a", x: 2, y: 2, w: 4, h: 3 },
+    { id: "b", x: 12, y: 9, w: 5, h: 5 },
+    { id: "q", shape: "quad", quad: [[13, 22], [18, 22], [17, 27], [12, 26]] },
+    { id: "offpage", x: 50, y: 50, w: 3, h: 3 },
+  ];
+  const manualBounds = (region) => {
+    if (region.shape === "quad") {
+      const xs = region.quad.map((point) => point[0]);
+      const ys = region.quad.map((point) => point[1]);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    }
+    return { x: region.x, y: region.y, w: region.w, h: region.h };
+  };
+  const mark = (grid, w, h, x, y, rw, rh) => {
+    for (let yy = Math.max(0, y); yy < Math.min(h, y + rh); yy++) {
+      grid.fill(1, yy * w + Math.max(0, x), yy * w + Math.min(w, x + rw));
+    }
+  };
+  let marginWitness = null;
+  let regionWitness = null;
+  let gapWitness = null;
+  let cases = 0;
+  for (const [width, height] of [[20, 30], [30, 20], [21, 31]])
+  for (const scale of [0.5, 1, 2])
+  for (let subset = 0; subset < 1 << fixtures.length; subset++) {
+    const regions = fixtures.filter((_, index) => subset & (1 << index));
+    const masks = geminiContextMaskRects(regions, width, height, scale);
+    const outW = Math.max(1, Math.round(width * scale));
+    const outH = Math.max(1, Math.round(height * scale));
+    const covered = new Uint8Array(outW * outH);
+    for (const mask of masks) {
+      assert.ok(mask.x >= 0 && mask.y >= 0 && mask.w > 0 && mask.h > 0 &&
+        mask.x + mask.w <= outW && mask.y + mask.h <= outH, "mask rectangle must stay in the context canvas");
+      mark(covered, outW, outH, mask.x, mask.y, mask.w, mask.h);
+    }
+    const expected = new Uint8Array(outW * outH);
+    const edgeX = Math.min(outW, Math.ceil(outW * 0.08));
+    const edgeY = Math.min(outH, Math.ceil(outH * 0.08));
+    const border = new Uint8Array(outW * outH);
+    for (const [x, y, w, h] of [
+      [0, 0, outW, edgeY], [0, outH - edgeY, outW, edgeY],
+      [0, 0, edgeX, outH], [outW - edgeX, 0, edgeX, outH],
+    ]) if (w > 0 && h > 0) mark(border, outW, outH, x, y, w, h);
+    mark(expected, outW, outH, 0, 0, outW, edgeY);
+    mark(expected, outW, outH, 0, outH - edgeY, outW, edgeY);
+    mark(expected, outW, outH, 0, 0, edgeX, outH);
+    mark(expected, outW, outH, outW - edgeX, 0, edgeX, outH);
+    for (const region of regions) {
+      const b = manualBounds(region);
+      const nx0 = Math.max(0, Math.floor(b.x - 8));
+      const ny0 = Math.max(0, Math.floor(b.y - 8));
+      const nx1 = Math.min(Math.floor(width), Math.ceil(b.x + b.w + 8));
+      const ny1 = Math.min(Math.floor(height), Math.ceil(b.y + b.h + 8));
+      const x = Math.max(0, Math.min(outW, Math.floor(nx0 * scale)));
+      const y = Math.max(0, Math.min(outH, Math.floor(ny0 * scale)));
+      const right = Math.max(0, Math.min(outW, Math.ceil(nx1 * scale)));
+      const bottom = Math.max(0, Math.min(outH, Math.ceil(ny1 * scale)));
+      if (right > x && bottom > y) mark(expected, outW, outH, x, y, right - x, bottom - y);
+    }
+    for (let p = 0; p < expected.length; p++) {
+      if (expected[p]) {
+        assert.equal(covered[p], 1, "every masked region and page-margin pixel must be painted white");
+        if (border[p] && !marginWitness) marginWitness = { width, height, scale, x: p % outW, y: Math.floor(p / outW) };
+        if (!border[p] && !regionWitness) regionWitness = { width, height, scale, x: p % outW, y: Math.floor(p / outW) };
+      } else {
+        assert.equal(covered[p], 0, "context masking must not erase the whole central artwork");
+        if (!gapWitness) gapWitness = { width, height, scale, x: p % outW, y: Math.floor(p / outW) };
+      }
+    }
+    cases++;
+  }
+  assert.ok(marginWitness && regionWitness && gapWitness, "masking coverage must include all three witnesses");
+  expectMutantRejected("unmasked page margin", () => {
+    const masks = geminiContextMaskRects([], marginWitness.width, marginWitness.height, marginWitness.scale, {
+      marginRatio: 0,
+      regionPad: 0,
+    });
+    assert.equal(masks.some((mask) => marginWitness.x >= mask.x && marginWitness.y >= mask.y &&
+      marginWitness.x < mask.x + mask.w && marginWitness.y < mask.y + mask.h), 0);
+  });
+  expectMutantRejected("unmasked detected text region", () => {
+    const masks = geminiContextMaskRects([], regionWitness.width, regionWitness.height, regionWitness.scale);
+    assert.equal(masks.some((mask) => regionWitness.x >= mask.x && regionWitness.y >= mask.y &&
+      regionWitness.x < mask.x + mask.w && regionWitness.y < mask.y + mask.h), 0);
+  });
   return { cases };
 }
 
@@ -354,6 +449,7 @@ const impact = verifyChangeImpact();
 const manualNotes = verifyManualNoteProtection();
 const prompts = verifyPromptPartition();
 const pageContext = verifyPageContextParts();
+const contextMask = verifyContextMasking();
 
 // Negative controls: the properties above reject deliberately broken policies.
 expectMutantRejected("tier-blind address resolver", () => {
@@ -385,10 +481,11 @@ expectMutantRejected("warning-driven rewrite", () => {
 });
 
 const states = normalization.cases + precedence.cases + conflicts.cases + validation.cases +
-  impact.cases + manualNotes.cases + prompts.cases + pageContext.cases;
+  impact.cases + manualNotes.cases + prompts.cases + pageContext.cases + contextMask.cases;
 console.log(
   `PASS translationProfilePolicy: ${states} states ` +
   `(normalize ${normalization.cases}, precedence ${precedence.cases}, conflicts ${conflicts.cases}, ` +
   `validation ${validation.cases}, impact ${impact.cases}/${impact.affectedCases} affected, ` +
-  `manualNotes ${manualNotes.cases}, prompts ${prompts.cases}, pageContext ${pageContext.cases}); 3 mutants rejected`,
+  `manualNotes ${manualNotes.cases}, prompts ${prompts.cases}, pageContext ${pageContext.cases}, ` +
+  `contextMask ${contextMask.cases}); 5 mutants rejected`,
 );
