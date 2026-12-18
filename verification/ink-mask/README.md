@@ -18,11 +18,26 @@ rejected. AI cleanup first uses the conservative dark-on-light mask and, when
 that cannot isolate the lettering, enables an adaptive light-lettering route:
 isolated bright glyph interiors are selected and dilated by a bounded 2–3 pixel
 reach to cover outlined white/colored text on dark textured artwork without
-masking the full detection box. If neither sparse route is reliable, the
+masking the full detection box. The LaMa reach is four pixels so the full dark
+outline and one-pixel i-dots are removed, while the mask remains below 48% of
+the crop. If neither sparse route is reliable, the
 bounded detected text box is erased by flat-background sampling or a LaMa
 full-box mask instead of silently leaving the original lettering. Disabled,
 kept and untranslated preview regions never paint. Manual/rotated regions and
 explicit non-text erase modes keep their existing paths.
+
+For sparse runs, the fixed 512×512 LaMa result is upscaled back to the native
+window and then finished by `src/inpaint-texture.js`: the crop-relative runs
+become a native mask, high-frequency grain is sampled from clean surrounding
+background and added inside that mask, and a one-pixel outer feather blends the
+modeled pixels into the original texture. `blendInpaintRegion` therefore draws
+the run tile through its native alpha instead of applying a second exact clip.
+`verification/formal/check-inpaint-texture.mjs` exhausts the projection, feather,
+composite, grain-guard and wiring invariants.
+`verification/ink-mask/cleanup-browser.html` also runs that native path with a
+stubbed model; its `outlined-dark` fixture must report zero residual outline,
+zero edits outside the feather, nonzero grain restoration and exactly one
+model call.
 
 This verifies geometric bounds and routing, not glyph recognition or exact
 contours for arbitrary manga. Interior artwork resembling a glyph can still be

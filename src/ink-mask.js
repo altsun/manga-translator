@@ -5,9 +5,9 @@ const MAX_RUNS = 16384;
 const PAPER_MIN = 245;
 const LIGHT_INK_MIN = 190;
 const MAX_LIGHT_CORE_FRACTION = 30;
-const MAX_LIGHT_MASK_FRACTION = 35;
+const MAX_LIGHT_MASK_FRACTION = 48;
 const LIGHT_REACH = 2;
-const LIGHT_FRINGE_REACH = 3;
+const LIGHT_FRINGE_REACH = 4;
 
 // LaMa can reconstruct the faint antialias pixels outside the ordinary one-pixel
 // halo, but only when those pixels enter both the model mask and the final clip.
@@ -188,7 +188,7 @@ function lightInkRuns(rgba, width, height, { inpaintFringe = false, focus = null
     const spansHeight = componentH * 4 >= 3 * height;
     const overlapsFocus = focusX1 > focusX0 && focusY1 > focusY0 &&
       maxX >= focusX0 && minX < focusX1 && maxY >= focusY0 && minY < focusY1;
-    const rejected = n < 2 || !overlapsFocus ||
+    const rejected = !overlapsFocus ||
       minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1 ||
       (spansWidth && spansHeight) ||
       (spansWidth && componentH <= 3) ||

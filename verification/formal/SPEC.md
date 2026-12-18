@@ -33,7 +33,8 @@ throws with the shortest action trace that reaches it.
 | `cleanupPolicy` | `src/cleanup-policy.js`, `src/detected-fill.js`, `src/inpaint.js`, and `src/render.js` | Analysis context is clamped to the page, contains the full visible detected region and reports a nonnegative focus rectangle in crop coordinates. Every eligible detected text region has a bounded geometric fallback. A nonempty sparse run list wins; a missing/empty mask or unreadable sample selects the fallback instead of `none`; disabled/kept/untranslated preview regions never paint. The production paths never return to the old silent `!runs` skip. |
 | `focusInkPolicy` | `src/ink-mask.js` focus-bounded component selection | For every bounded interior dark component and focus rectangle, a component entirely outside focus is rejected; an admitted in-focus component yields exactly its in-crop one-pixel halo; omitting focus covers the full crop. |
 | `fringeCoveragePolicy` | `src/ink-mask.js` neutral fringe, `src/flat-paper.js`, and `src/paper-ghost.js` | For every opaque neutral tone from 0–255 at the second cardinal step from admitted ink, tones ≤175 remain admitted ink, tones 176–244 enter only the inpaint fringe, and tones ≥245 (paper) never enter from fringe expansion. The boundary is exhaustive over gray, translucent and colored variants; translucent or chroma-spread pixels cannot enter as fringe. On a verified flat-paper crop, connected antialias pixels throughout 226–244 belong to the paint runs and the observed paper tone is selected. Saved clean-layer residue at the same outer fringe is repaired while unrelated marks remain byte-identical. |
-| `adaptiveInkPolicy` | `src/ink-mask.js` light-lettering route and `src/inpaint.js` production call | On dark cropped artwork, bright glyph interiors inside the focus are selected, their square dilation covers the specified 2-pixel preview reach or 3-pixel LaMa reach, and the full light mask stays below 35% of the crop; border-connected bright artwork and oversized bright cores are rejected; the legacy dark-on-light path keeps priority and byte-identical runs. The production inpaint call must pass `adaptivePolarity: true`; removing it is rejected by the wiring mutant. |
+| `adaptiveInkPolicy` | `src/ink-mask.js` light-lettering route and `src/inpaint.js` production call | On dark cropped artwork, bright glyph interiors inside the focus—including valid single-pixel i-dots—are selected, their square dilation covers the specified 2-pixel preview reach or 4-pixel LaMa outline reach, and the full light mask stays below 48% of the crop; border-connected bright artwork and oversized bright cores are rejected; the legacy dark-on-light path keeps priority and byte-identical runs. The production inpaint call must pass `adaptivePolarity: true`; removing it is rejected by the wiring mutant. |
+| `inpaintTexturePolicy` | `src/inpaint-texture.js` and sparse-run compositing in `src/inpaint.js` | Crop-relative runs project exactly into the clamped native window. Feather alpha is 255 inside the mask, fades linearly over the configured 1–2 pixel outer ring, and is zero beyond it. Compositing copies modeled pixels exactly inside the mask, original pixels byte-identically outside the feather, and exact weighted blends on the ring. Grain restoration uses only clean high-pass residuals sampled at least one pixel beyond the guarded halo, never the masked/guard pixels or their 3×3 neighborhoods; delivered grain is zero-mean, clamped to `maxResidual`, leaves non-mask bytes identical, and is identically zero on uniform backgrounds. Production wiring must project runs, restore native grain, composite with `feather: 1`, write the pixels back, and bypass the exact rectangle clip for sparse runs. |
 | `pageKeepPolicy` | `src/page-policy.js`; keep-original branches in `src/main.js`, `src/project.js` and `src/workspace-model.js` | Toggling keep-original changes only that page's flag and preserves saved clean layers, translations and all other pages. Kept pages are ineligible for single and batch automation, appear only in the unfiltered or keep-original page lists (never the AI filter), and both preview and PNG export select the original image with no regions, no erase skip and no translation overlays even when a clean layer exists. Normal pages retain the clean-layer/translation pipeline. Legacy/malformed values normalize to false idempotently. |
 | `brushSurfacePolicy` | `src/brush-surface.js`; `toImageCoords`, brush preview/pointer/commit helpers in `src/main.js`; result stage markup in `index.html`; translated guide pointer rule in `src/style.css` | Brush strokes may start on either the original or translated pane. Each pointer is mapped from the pressed pane's own stage rectangle into page coordinates; moves stay in that pane, and both previews share the page-coordinate stroke list. The translated brush preview appears only while brush mode and compare are active; the original preview remains available in single-pane mode. Applying the brush selects the saved clean layer or original page raster, never the translated preview. |
 | `detectionRowsPolicy` | `src/detection-rows.js`; `splitImageTextDetectionRows` in the `src/main.js` detection pipeline | Only tall standalone `text_free` detections whose pixels contain at least three strongly separated horizontal ink bands are split. Detached accents are merged into their glyph band; normal line spacing, speech bubbles, invalid/over-budget/unreadable crops and existing detection input are preserved. Repeated, overlapping row and cell hypotheses are reconciled before NMS as described below. When at least three complete rows establish a recurring three-or-more-column matrix, a row whose single box spans adjacent inferred column gutters is split only at real whitespace of at least `max(11px, 0.5 × ink-band height)` nearest each inferred boundary. Missing cells are never invented, ink is never cut, and every emitted row stays inside its source detection, owns exactly one projected ink band without overlapping a neighbor, and retains class and score; no input object is mutated. |
@@ -79,7 +80,11 @@ rectangles = 12,600 states. The fringe model exhausts all 256 tones × 3 opacity
 rejecting the old 225 cutoff and an unbounded expansion into paper at 245. The adaptive-ink model
 exhausts 3 background tones × 3 fill x positions × 3 y positions × 3 widths × 3 heights ×
 4 outline widths × 2 reaches = 1,944 light-on-dark states, plus border-artwork, oversized-core,
-dark-on-light priority and production-wiring negative controls. The page keep-original
+dark-on-light priority and production-wiring negative controls. The inpaint-texture model exhausts
+1,920 run-to-window projections, 1,536 feather-alpha states, 1,536 feathered composites
+(18,294 partial-blend witnesses), and 1,023 grain states (6816 bounded nonzero deltas), including
+all 511 nonempty 3×3 mask subsets for contamination isolation; three wiring mutants and two
+additional controls are rejected. The page keep-original
 model enumerates every two-page combination of
 keep flag × clean layer present/absent × saved translation work present/absent = 64 states and
 9 actions per state (576 transitions), with negative controls for non-boolean legacy values and a
@@ -153,6 +158,9 @@ rejected.
   `translationProfilePolicy` (2,797 states, 5 rejected mutants, including 144 context-mask states),
   and `exportReviewPolicy` (480 selection states, 960 confirmation outcomes, one bulk witness,
   two handler-order checks and six rejected mutants).
+- Native inpaint texture checker: `inpaintTexturePolicy` reports PASS for 6,015 states,
+  18,294 partial-blend witnesses, 6,816 bounded grain deltas, 6 production wiring bindings and
+  5 negative controls.
 - Run command: `npm run verify:formal`.
 
 ## Assumptions and limits
@@ -195,7 +203,11 @@ rejected.
   arbitrary JPEG ringing, multi-step blur, colored antialias or neural reconstruction quality.
   The adaptive ink model separately proves bright-component selection and bounded dilation for
   light lettering on dark crops; it does not recognize glyphs, detect outlines wider than the
-  configured reach, or prove LaMa texture reconstruction quality.
+  configured reach, or prove LaMa texture reconstruction quality. Native grain restoration copies
+  measured high-frequency residuals from clean neighboring background, so it preserves texture
+  statistics and prevents the mask-shaped smooth halo, but it cannot recover the exact original
+  random grain or structures hidden fully beneath glyphs. LaMa's low-frequency color/detail bias
+  remains a model limitation; feathered compositing only hides the seam.
 - The page keep-original model verifies the shared policy, automation eligibility and production
   call-site wiring. IndexedDB/archive field round-trips and chapter-bar control geometry are outside
   this finite-state model and are exercised by unit tests and `verify:controls`.

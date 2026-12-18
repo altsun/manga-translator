@@ -18,11 +18,14 @@ export function scene(name, glyph = ["#...#", "#...#", "#...#", "#####", "#...#"
     }
     source.set([v, v, v, 255], 4 * i);
   }
-  // Only the labelled strokes and a one-pixel Manhattan allowance may change.
+  // The sparse mask includes a one-pixel halo and native compositing adds one
+  // outer feather pixel, so protect everything beyond Manhattan distance three.
+  // The formal texture checker independently proves zero writes outside the
+  // one-pixel Chebyshev feather.
   const protectedPixels = new Set();
   for (let i = 0; i < width * height; i++) {
     const x = i % width, y = Math.floor(i / width);
-    if ([...ink].every(j => Math.abs(x - j % width) + Math.abs(y - Math.floor(j / width)) > 1))
+    if ([...ink].every(j => Math.abs(x - j % width) + Math.abs(y - Math.floor(j / width)) > 3))
       protectedPixels.add(i);
   }
   return { source, ink, protectedPixels, region };

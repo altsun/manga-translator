@@ -76,7 +76,7 @@ export function verifyAdaptiveInkPolicy() {
                 "the legacy dark-on-light mask must miss light outlined text",
               );
               for (const inpaintFringe of [false, true]) {
-                const reach = inpaintFringe ? 3 : 2;
+                const reach = inpaintFringe ? 4 : 2;
                 const runs = inkMaskRuns(rgba, width, height, {
                   adaptivePolarity: true,
                   inpaintFringe,
@@ -97,6 +97,16 @@ export function verifyAdaptiveInkPolicy() {
       }
     }
   }
+
+  // A one-pixel white i-dot is valid lettering when surrounded by a dark
+  // outline; the full outline reach must be retained for it.
+  const dot = outlinedFixture({ background: 60, x: 11, y: 7, w: 1, h: 1, outline: 3 });
+  const dotRuns = selected(inkMaskRuns(dot, width, height, {
+    adaptivePolarity: true,
+    inpaintFringe: true,
+    focus: { x: 3, y: 2, w: 18, h: 12 },
+  }));
+  assert.deepEqual(dotRuns, expectedDilation(width, height, 11, 7, 1, 1, 4));
 
   // Border-connected bright artwork is rejected; interior outlined glyphs
   // remain selectable in the same crop.

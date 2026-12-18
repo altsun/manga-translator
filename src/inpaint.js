@@ -2,6 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
+import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
   chooseCleanup,
@@ -137,9 +138,10 @@ function resizeCanvas(src, size, smooth) {
   return c;
 }
 
-// Clip the soft blend to the text mask; the detector does not supply a true outline.
+// Sparse runs already carry native-resolution grain/feather compositing in
+// their tile. Other protected shapes keep the exact detector clip.
 export function blendInpaintRegion(ctx, tile, win, shape, preserveBorder) {
-  if (!preserveBorder) {
+  if (!preserveBorder || shape.kind === "runs") {
     ctx.drawImage(tile, win.x, win.y);
     return;
   }
@@ -320,22 +322,42 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       .getContext("2d")
       .drawImage(sqOut, ox, oy, win.w, win.h, 0, 0, win.w, win.h);
 
-    // Viền mềm rồi ghép vào ảnh
-    const feath = newCanvas(win.w, win.h);
-    const fctx = feath.getContext("2d");
-    if (shape.kind !== "runs") fctx.filter = "blur(4px)";
-    fctx.fillStyle = "#fff";
-    fctx.save();
-    fctx.translate(-win.x, -win.y);
-    pathShape(fctx, shape);
-    fctx.fill();
-    fctx.restore();
-    fctx.filter = "none";
+    if (shape.kind === "runs") {
+      const nativeMask = runsWindowMask(shape, win);
+      const native = newCanvas(win.w, win.h);
+      const nativeCtx = native.getContext("2d", { willReadFrequently: true });
+      nativeCtx.drawImage(image, win.x, win.y, win.w, win.h, 0, 0, win.w, win.h);
+      const original = nativeCtx.getImageData(0, 0, win.w, win.h).data;
+      const tileCtx = winRes.getContext("2d", { willReadFrequently: true });
+      const modeled = tileCtx.getImageData(0, 0, win.w, win.h);
+      const grained = nativeMask && restoreInpaintGrain(modeled.data, original, nativeMask, win.w, win.h);
+      const composite = grained && compositeFeathered(
+        original, grained, nativeMask, win.w, win.h, { feather: 1 },
+      );
+      if (!composite) {
+        skipped++;
+        continue;
+      }
+      modeled.data.set(composite);
+      tileCtx.putImageData(modeled, 0, 0);
+    } else {
+      // Keep the existing soft blend and exact clip for non-sparse shapes.
+      const feath = newCanvas(win.w, win.h);
+      const fctx = feath.getContext("2d");
+      fctx.filter = "blur(4px)";
+      fctx.fillStyle = "#fff";
+      fctx.save();
+      fctx.translate(-win.x, -win.y);
+      pathShape(fctx, shape);
+      fctx.fill();
+      fctx.restore();
+      fctx.filter = "none";
 
-    const wctx = winRes.getContext("2d");
-    wctx.globalCompositeOperation = "destination-in";
-    wctx.drawImage(feath, 0, 0);
-    wctx.globalCompositeOperation = "source-over";
+      const wctx = winRes.getContext("2d");
+      wctx.globalCompositeOperation = "destination-in";
+      wctx.drawImage(feath, 0, 0);
+      wctx.globalCompositeOperation = "source-over";
+    }
 
     blendInpaintRegion(octx, winRes, win, shape, preserveBorder);
     processed++;

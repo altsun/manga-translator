@@ -73,9 +73,9 @@ async function checkPageNumber(name) {
   for (let i = 0; i < W * H; i++) {
     const rgba = output.subarray(i * 4, i * 4 + 4);
     if ((core.has(i) || fringe.has(i)) &&
-        (rgba[3] !== 255 || rgba[0] < 250 || rgba[1] < 250 || rgba[2] < 250)) residual++;
+        (rgba[3] !== 255 || rgba[0] < 220 || rgba[1] < 220 || rgba[2] < 220)) residual++;
     const x = i % W, y = Math.floor(i / W);
-    const nearGlyph = [...core].some(k => Math.abs(x - k % W) + Math.abs(y - Math.floor(k / W)) <= 1);
+    const nearGlyph = [...core].some(k => Math.abs(x - k % W) + Math.abs(y - Math.floor(k / W)) <= 3);
     if (!nearGlyph && !fringe.has(i) && rgba.some((value, c) => value !== source.data[i * 4 + c])) outside++;
   }
   const unchangedSource = input.getContext("2d").getImageData(0, 0, W, H).data
@@ -107,6 +107,56 @@ try {
     measurements.push(`${name}: residual ${residual}/${fixture.ink.size}, spill ${spill}/${fixture.protectedPixels.size}, flat ${flat}, model stub ${calls - before}`);
     if (residual || spill || fallback || processed !== 1 || calls - before !== 1 - flat ||
         flat !== Number(name === "white")) throw Error("unexpected pixels or cleanup route");
+  }
+  {
+    const W = 64, H = 28;
+    const input = document.createElement("canvas");
+    input.width = W;
+    input.height = H;
+    const source = input.getContext("2d").createImageData(W, H);
+    const fill = new Uint8Array(W * H);
+    const outline = new Uint8Array(W * H);
+    for (const [left, top, width, height] of [[15, 8, 3, 12], [31, 8, 3, 12], [48, 8, 1, 1]]) {
+      for (let y = top; y < top + height; y++) for (let x = left; x < left + width; x++) fill[y * W + x] = 1;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let dark = false;
+      for (let yy = Math.max(0, y - 3); yy <= Math.min(H - 1, y + 3) && !dark; yy++) {
+        for (let xx = Math.max(0, x - 3); xx <= Math.min(W - 1, x + 3); xx++) {
+          if (fill[yy * W + xx]) { dark = true; break; }
+        }
+      }
+      if (dark && !fill[y * W + x]) outline[y * W + x] = 1;
+      const p = y * W + x;
+      const tone = fill[p] ? 250 + ((x + y) % 2) : outline[p] ? 4 : 58 + ((x * 5 + y * 7) % 13) - 6;
+      source.data.set([tone, tone, tone, 255], p * 4);
+    }
+    input.getContext("2d").putImageData(source, 0, 0);
+    const before = calls;
+    const region = {
+      cls: "text_free", shape: "rect", x: 13, y: 5, w: 42, h: 18, rot: 0,
+      text: "A", style: { eraseMode: "text", fill: true },
+    };
+    const run = await inpaintImage(input, [region]);
+    const output = run.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+    let residual = 0, spill = 0, grain = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const rgb = output.subarray(p * 4, p * 4 + 3);
+      if (outline[p] && Math.min(...rgb) < 220) residual++;
+      let nearFill = false;
+      for (let yy = Math.max(0, y - 5); yy <= Math.min(H - 1, y + 5) && !nearFill; yy++) {
+        for (let xx = Math.max(0, x - 5); xx <= Math.min(W - 1, x + 5); xx++) {
+          if (fill[yy * W + xx]) { nearFill = true; break; }
+        }
+      }
+      if (!nearFill && rgb.some((value, channel) => value !== source.data[p * 4 + channel])) spill++;
+      if ((fill[p] || outline[p]) && rgb[0] < 255) grain++;
+    }
+    measurements.push(`outlined-dark: residual ${residual}/${outline.reduce((a, b) => a + b, 0)}, outside edits ${spill}, grain ${grain}, model stub ${calls - before}`);
+    if (residual || spill || !grain || run.processed !== 1 || run.fallback || run.flat || calls - before !== 1) {
+      throw Error("unexpected outlined-light text cleanup result");
+    }
   }
   result.textContent = "PASS " + measurements.join("; ");
 } catch (err) { result.textContent = "FAIL " + err.message + ": " + measurements.join("; "); }
