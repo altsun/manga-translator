@@ -1,12 +1,21 @@
 # Cloudflare Pages for the fork
 
 Prepare from a clean `fork-main` checkout with Node 20+:
-`npm run verify:pages` then `npm run build`. The build replaces any existing
+`npm ci --ignore-scripts --no-audit --no-fund`, then `npm run verify:pages`
+and `npm run build`. The build replaces any existing
 `.hosting-dist` atomically, so stale files and old `src/version.js` values cannot
 survive a rebuild. Use the contents of `.hosting-dist` for
 Cloudflare Pages Direct Upload. If uploading a ZIP, ensure `index.html` and
 `_headers` are at its root (not inside an enclosing directory). Rebuild the
 directory before each release. Direct Upload is manual; pushing does not publish.
+
+Use that same locked install command and `npm run build` for a Git-connected
+static build, with `.hosting-dist` as the output directory. The repository
+`.npmrc` also disables dependency lifecycle scripts when the hosting provider
+runs its automatic npm install. The output allowlist
+contains the lazy JSZip and Tesseract entrypoints, Tesseract worker and license
+notices, not `node_modules` or model/WASM binaries. Detection and AI cleanup
+still load the versioned ONNX wrapper, WASM and model separately on demand.
 
 This branch does not carry the inherited Firebase targets or workflows.
 Keep `main` available for upstream synchronization.

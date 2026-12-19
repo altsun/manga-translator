@@ -1,18 +1,14 @@
+import { browserAssetUrl, browserPackages, loadTesseract } from "./browser-deps.js";
 import { rect } from "./util.js";
 
 const workers = new Map();
 let currentLang = null;
 
-function getTesseract() {
-  const T = globalThis.Tesseract;
-  if (!T) throw new Error("Không tìm thấy Tesseract.js (kiểm tra kết nối tới CDN).");
-  return T;
-}
-
 async function getWorker(lang, onProgress) {
   if (workers.has(lang)) return workers.get(lang);
-  const T = getTesseract();
+  const T = await loadTesseract();
   const worker = await T.createWorker(lang, 1, {
+    workerPath: browserAssetUrl(browserPackages.Tesseract, "worker.min.js"),
     logger: (m) => {
       if (m.status === "recognizing text") {
         onProgress?.({ phase: "ocr", ratio: m.progress });

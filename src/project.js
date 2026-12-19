@@ -1,3 +1,4 @@
+import { loadJSZip } from "./browser-deps.js";
 import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
 import { defaultStyle, rectangleDimensions, validTranslationPosition } from "./regions.js";
@@ -210,6 +211,7 @@ export async function createPageFromBlob(blob, name, sourceUrl = null) {
 const zipExt = (mime) => (mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png");
 
 export async function exportProject(state) {
+  const JSZip = await loadJSZip();
   const zip = new JSZip();
   const pages = [];
   for (const page of state.pages) {
@@ -341,7 +343,7 @@ function archiveList(value) {
 // or writes anything to IndexedDB. Decode sequentially for large archives.
 export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress } = {}) {
   const decodeWithinBudget = archiveDecodeBudget(decodeImage);
-  const zip = await JSZip.loadAsync(file);
+  const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
   const data = JSON.parse(await metaFile.async("string"));

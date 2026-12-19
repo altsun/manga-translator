@@ -45,6 +45,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 Requires Node.js ≥ 20.
 
 ```bash
+npm ci --ignore-scripts --no-audit --no-fund
 npm run serve
 # open http://localhost:5173
 ```

@@ -43,6 +43,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 Yêu cầu Node.js ≥ 20.
 
 ```bash
+npm ci --ignore-scripts --no-audit --no-fund
 npm run serve
 # mở http://localhost:5173
 ```

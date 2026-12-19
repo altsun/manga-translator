@@ -11,6 +11,30 @@ const publicNames = new Set(['extra.js', 'theme.css']);
 const headers = '/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n';
 const root = mkdtempSync(join(tmpdir(), 'pages-model-'));
 
+function vendorFixture(root) {
+  for (const [name, version, license, dist] of [
+    ['jszip', '3.10.2', 'LICENSE.markdown', ['jszip.min.js']],
+    ['tesseract.js', '7.0.0', 'LICENSE.md', ['tesseract.min.js', 'worker.min.js']],
+  ]) {
+    const dir = join(root, 'node_modules', name);
+    mkdirSync(join(dir, 'dist'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version }));
+    writeFileSync(join(dir, license), 'license fixture');
+    for (const file of dist) writeFileSync(join(dir, 'dist', file), file);
+    writeFileSync(join(dir, 'dist', 'oversized-model.onnx'), 'not public');
+  }
+  writeFileSync(join(root, 'node_modules', 'tesseract.js', 'dist', 'worker.min.js.LICENSE.txt'), 'worker notice fixture');
+}
+
+const stagedVendors = [
+  'jszip-3.10.2-LICENSE.txt',
+  'jszip-3.10.2-jszip.min.js',
+  'tesseract.js-7.0.0-LICENSE.txt',
+  'tesseract.js-7.0.0-tesseract.min.js',
+  'tesseract.js-7.0.0-worker.min.js',
+  'tesseract.js-7.0.0-worker.min.js.LICENSE.txt',
+];
+
 function fixture() {
   rmSync(root, { recursive: true, force: true });
   mkdirSync(join(root, 'src'), { recursive: true });
@@ -18,6 +42,7 @@ function fixture() {
   writeFileSync(join(root, 'hosting', '_headers'), headers);
   writeFileSync(join(root, 'index.html'), '<p>fixture</p>');
   writeFileSync(join(root, 'src', 'main.js'), '// entry');
+  vendorFixture(root);
   writeFileSync(join(root, '.env'), 'synthetic-private');
 }
 
@@ -28,10 +53,11 @@ try {
     for (const name of chosen) writeFileSync(join(root, 'src', name), name);
     stage(root);
     const out = join(root, '.hosting-dist');
-    assert.deepEqual(readdirSync(out).sort(), ['_headers', 'index.html', 'src']);
+    assert.deepEqual(readdirSync(out).sort(), ['_headers', 'index.html', 'src', 'vendor']);
     assert.deepEqual(readdirSync(join(out, 'src')).sort(),
       ['main.js', ...chosen.filter(name => publicNames.has(name))].sort());
     assert.equal(readFileSync(join(out, '_headers'), 'utf8'), headers);
+    assert.deepEqual(readdirSync(join(out, 'vendor')).sort(), stagedVendors);
   }
   // Rebuilding replaces an old deployment atomically and removes stale assets.
   const out = join(root, '.hosting-dist');
@@ -58,6 +84,16 @@ try {
   if (process.platform === 'win32') mkdirSync(join(root, 'src', 'alias.js'));
   else symlinkSync(join(root, '.env'), join(root, 'src', 'alias.js'));
   assert.throws(() => stage(root), /Non-regular public asset/);
+  // A failed rebuild cannot damage the last published asset set.
+  fixture();
+  const vendorPath = join(root, 'node_modules', 'tesseract.js', 'dist', 'worker.min.js');
+  stage(root);
+  rmSync(vendorPath);
+  assert.throws(() => stage(root), /worker\.min\.js/);
+  assert.deepEqual(readdirSync(join(out, 'vendor')).sort(), stagedVendors);
+  fixture();
+  writeFileSync(join(root, 'node_modules', 'jszip', 'package.json'), '{"name":"jszip","version":"3.9.0"}');
+  assert.throws(() => stage(root), /Mismatched browser dependency/);
   fixture();
   rmSync(join(root, 'src', 'main.js'));
   assert.throws(() => stage(root), /No application entry module/);
@@ -68,7 +104,7 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log('64 file-set states, atomic refresh and five negative controls passed; COOP/COEP verified.');
+console.log('64 file-set states, atomic refresh and seven negative controls passed; COOP/COEP verified.');
 
 const identities = new Map([
   ['direct', '/actual/prepare-pages.mjs'],
@@ -106,6 +142,13 @@ try {
   const output = join(real, '.hosting-dist');
   const source = readFileSync(new URL('../../scripts/prepare-pages.mjs', import.meta.url), 'utf8');
   writeFileSync(script, source);
+  writeFileSync(join(real, 'scripts', 'vendor-assets.mjs'),
+    readFileSync(new URL('../../scripts/vendor-assets.mjs', import.meta.url), 'utf8'));
+  writeFileSync(join(real, 'src', 'browser-deps.js'),
+    readFileSync(new URL('../../src/browser-deps.js', import.meta.url), 'utf8'));
+  writeFileSync(join(real, 'package.json'), '{"type":"module"}');
+  vendorFixture(real);
+
 
   const run = (args) => {
     const child = spawnSync(process.execPath, args, { cwd: cli, encoding: 'utf8', timeout: 10_000 });
@@ -113,7 +156,7 @@ try {
     assert.equal(child.status, 0, child.stderr);
   };
   const assertStaged = () => {
-    assert.deepEqual(readdirSync(output).sort(), ['_headers', 'index.html', 'src']);
+    assert.deepEqual(readdirSync(output).sort(), ['_headers', 'index.html', 'src', 'vendor']);
     assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), '<p>CLI fixture</p>');
     assert.equal(readFileSync(join(output, '_headers'), 'utf8'), headers);
     assert.equal(readFileSync(join(output, 'src', 'main.js'), 'utf8'), '// CLI entry');

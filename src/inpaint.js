@@ -1,3 +1,4 @@
+import { loadOrt } from "./browser-deps.js";
 import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
@@ -24,6 +25,7 @@ export async function ensureInpaintModel({ onProgress, force = false } = {}) {
   if (session && !force) return session;
   if (sessionPromise && !force) return sessionPromise;
   sessionPromise = (async () => {
+    await loadOrt();
     const ort = getOrt();
     if (!bytes || force) {
       bytes = await fetchCached(MODEL_URL, onProgress);
@@ -431,8 +433,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.
 export async function inpaintRaster(image, maskCanvas, { onProgress, contextPad = CONTEXT_PAD } = {}) {
-  const ort = getOrt();
   const sess = await ensureInpaintModel({ onProgress });
+  const ort = getOrt();
   const inName = sess.inputNames[0];
   const outName = sess.outputNames[0];
   const W = image.naturalWidth || image.width;
