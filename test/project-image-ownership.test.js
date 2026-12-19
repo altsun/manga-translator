@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { sameGeminiHeartMarks } from "../src/gemini-hearts.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
@@ -110,7 +111,7 @@ test("pending TM updates are applied once to their owning state, never a replace
   for (const ordering of permutations(["timer", "checkpoint", "publish"])) {
     const old = { tm: [] }, replacement = { tm: [] };
     let timer;
-    const ctx = { state: old, schedulePersist() {}, debounce(fn) {
+    const ctx = { state: old, sameGeminiHeartMarks, schedulePersist() {}, debounce(fn) {
       timer = fn;
       const schedule = () => {};
       schedule.cancel = () => {};
