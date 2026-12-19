@@ -84,3 +84,28 @@ export function dashFixture({length=14, thickness=1, mode="aligned", transpose=f
     (mode!=="sparse" || y===row || x===start));
   return {w,h,focus,art,primary,dash,original:raster(w,h,(x,y)=>primary(x,y)||dash(x,y)?15:art(x,y))};
 }
+
+// Strong rim, an independently labelled lobe, and a separate genuine glyph.
+// Both the pixels and the oracle geometry are supplied by this fixture.
+export function contourLinkFixture({tones=[242,242,242], transpose=false, diagonal=false,
+  bend=false, focusX=6, expectRim=true, chain=false, antialias=false}={}) {
+  const turn=fn=>transpose?(x,y)=>fn(y,x):fn;
+  const w=transpose?42:56,h=transpose?56:42;
+  const focus=transpose?{x:6,y:focusX,w:30,h:50-focusX}:{x:focusX,y:6,w:50-focusX,h:30};
+  const start=4+tones.length;
+  const weakY=(x)=>18+(diagonal?x-4:bend&&x===5?1:0);
+  const lobe=turn((x,y)=>x>=start&&x<start+5&&y>=12&&y<=24);
+  const rim=turn(x=>x<=3);
+  const seam=turn((x,y)=>x>=4&&x<start&&y===weakY(x)?tones[x-4]:255);
+  const core=turn((x,y)=>x>=25&&x<=29&&y>=14&&y<=24);
+  const glyphFringe=turn((x,y)=>antialias&&x===30&&y===24?244:antialias&&x===30&&y===25?245:255);
+  const chainedInk=turn((x,y)=>chain&&x>=15&&x<=19&&y>=12&&y<=24);
+  const chainFaintLink=turn((x,y)=>chain&&x>=12&&x<=14&&y===18?242:255);
+  const distractor=turn((x,y)=>antialias&&x===39&&y===25?242:255);
+  const artwork=(x,y)=>rim(x,y)||expectRim&&lobe(x,y)?15:
+    Math.min(expectRim?seam(x,y):255,distractor(x,y),glyphFringe(x,y)===245?245:255);
+  const before=(x,y)=>rim(x,y)||lobe(x,y)||core(x,y)||chainedInk(x,y)?15:
+    Math.min(seam(x,y),chainFaintLink(x,y),glyphFringe(x,y),distractor(x,y));
+  return {w,h,focus,lobe,rim,core,chainedInk,artwork,
+    original:raster(w,h,before),truth:raster(w,h,artwork)};
+}

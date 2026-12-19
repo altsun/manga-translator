@@ -75,8 +75,10 @@ needed for the regression page.
 - Light-gray contour links and diagonal glyph fringe are checked separately.
   The bounded fixture crosses nine gray levels with three independently drawn
   topologies: side-connected and diagonally connected links to the rim, and a
-  diagonal isolated glyph fringe (27 cases). The oracle expects a robust rim link only below 231; the isolated
-  glyph's diagonal fringe is eligible below 245 and white paper is retained. Faint 231–244 samples alone do not establish rim topology; treating them as a bridge reattached legitimate ink to the contour on the reported page.
+  diagonal isolated glyph fringe (27 cases). The ordinary robust rim threshold is below 231; the isolated
+  glyph's diagonal fringe remains eligible below 245 and white paper is retained.
+  At 231–244 this fixture's uniform three-sample seam now needs the bounded
+  corroboration described below, never the older blanket flood rule.
 
 ## Complete donor coverage and local paper swatches (0.14.15)
 
@@ -206,3 +208,43 @@ of all original text. Long, poorly corroborated, contour-related, or
 out-of-focus linework remains out of scope for this flat-paper addition; it
 could be illustration. The proven geometry uses known drawn strokes and light
 opaque paper, not arbitrary images, OCR or the quality of fallback inpainting.
+
+## Corroborated faint rim seams (0.14.18)
+
+The strong eight-connected rim trace remains below 231 gray. Arbitrary faint
+adjacency (including ordinary letter antialiasing) is **not** rim evidence.
+A 231–244 seam is protected only when it supplies a separate geometric
+witness: three or four straight, equal-gray pixels beginning outside focus,
+anchored at the originally robust dark rim and ending at a dark core within
+one pixel of the inside of the focus edge. Only that seam and its attached
+strong component receive protection. The algorithm snapshots the originally
+robust rim seeds; the added components cannot provide new faint-seam evidence.
+
+**Baseline and bounded verification.** Prior to the change, the actual
+`inpaintImage` path with a CPU raster output reports a successful flat paint
+on an opaque 56×42 fixture with a separate genuine glyph. At uniform seam
+values 231, 242, and 244, that paint changes 67 known artwork pixels (the
+65-pixel contour lobe and two seam pixels) to white. At 220 and 230 it already
+matches the independently drawn artwork. The public fixture reconstructs the
+contour, seam and separate true glyph from coordinates, then compares the
+actual written raster with the undamaged background.
+
+Run `node verification/reconstruct-cleanup/check.mjs`, also included in
+`npm run verify:formal`. The finite verifier exhausts its horizontal/vertical
+orientations, axis/diagonal seams and fixed tone/length classes: eight strong
+witnesses, twenty faint-seam witnesses, 34 negative geometries and two
+non-chaining controls. Negative geometries cover short/long, bent or
+near-uniform gradient, high-paper-tone, wholly-inside or too-deep endpoints;
+they check the **selection** contract independently of the local paper gate.
+A legitimate nearby 244 antialias pixel stays erasable, while a neighboring
+245 pixel and unrelated 242 draw mark stay original in accepted pixel cases.
+Disabling the corroboration and loosening its minimum length are both
+rejected by the oracle, alongside the existing eight reviewed mutations.
+
+The Canvas workload in `browser.py` exercises native inpaint compositing
+with the strong example, 231 and 242 faint seams, a diagonal seam, and a
+near-uniform gradient that must not gain rim protection. Inputs, clean
+expectations and the ORT double are local; a pixel-perfect verified-flat
+result cannot use that double. These are contracts for the generated geometry
+and known pixels, not semantic segmentation for natural artwork, a broader
+cutoff, or guarantees about every JPEG edge and contour shape.

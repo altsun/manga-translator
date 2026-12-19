@@ -43,4 +43,6 @@ if __name__ == "__main__":
         assert result["halo"]["calls"] == 0
         assert all(result[k]["wrong"] == 0 and result[k]["flat"] == 1 and result[k]["calls"] == 0
                    for k in ["dash", "unrelatedLine"])
+        assert all(result[k]["wrong"] == 0 and result[k]["flat"] == 1 and result[k]["calls"] == 0
+                   for k in ["strongContour", "faintContour231", "faintContour242", "diagonalContour", "gradientGlyph"])
         browser.close()

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as app from "../../src/reconstruct-cleanup.js";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -194,8 +194,52 @@ function checkDashes(subject) {
   return {erased,preserved,reportedAndChain:2};
 }
 
+
+function checkContourLinks(subject) {
+  let robust=0, faint=0, fringe=0;
+  function run(options, expectRim, exact) {
+    const f=contourLinkFixture({...options,expectRim}), {w,h,original,focus}=f;
+    const runs=subject.balloonInk(original,w,h,focus);
+    if(exact) assert.deepEqual(subject.balloonPaperColor(original,w,h,runs),[255,255,255],"unchanged independent neutral paper witness");
+    const mask=new Uint8Array(w*h);
+    const output=original.slice();
+    for(const [x,y,n] of runs) for(let k=0;k<n;k++) {
+      const idx=y*w+x+k;
+      mask[idx]=1;
+      output.fill(255,4*idx,4*idx+3);
+    }
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      const p=y*w+x;
+      if (f.rim(x,y)) assert.equal(mask[p],0,"robust crop rim never enters the erase mask");
+      if (f.lobe(x,y)) assert.equal(mask[p],Number(!expectRim),"strong and witnessed faint contours remain original");
+      if (f.core(x,y)||f.chainedInk(x,y)) assert.equal(mask[p],1,"neighboring real ink must not inherit rim status");
+    }
+    if(exact) assert.deepEqual(output,f.truth,"only independent glyph pixels may change");
+  }
+  for(const transpose of [false,true]) for(const diagonal of [false,true]) {
+    for(const shade of [220,230,231,235,242,244]) {
+      run({tones:[shade,shade,shade],transpose,diagonal,antialias:true},true,true);
+      if(shade<231) robust++;else faint++;
+    }
+    run({tones:[242,242,242,242],focusX:7,transpose,diagonal},true,true);faint++;
+    for(const [tones,focusX,bend] of [
+      [[242],5,false],[[242,242],6,false],[[242,242,242,242,242],8,false],
+      [[241,242,243],6,false],[[245,245,245],6,false],[[255,255,255],6,false],
+      [[242,242,242],6,true],[[242,242,242],4,false],[[242,242,242],5,false],
+    ]) {
+      if(diagonal&&bend) continue; // fixture draws a single link topology
+      run({tones,focusX,bend,transpose,diagonal},false,false);fringe++;
+    }
+  }
+  // A second faint seam within focus never makes its adjacent genuine glyph
+  // part of the originally robust crop-rim topology.
+  run({transpose:false,chain:true},true,false);
+  run({transpose:true,chain:true},true,false);
+  return {robust,faint,fringe,nonChaining:2};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -219,4 +263,8 @@ await rejectMutation("line ? lineHasPrimaryInk(selected, w, h, line)", "line ? f
   checkDashes, "line-like punctuation");
 await rejectMutation("line ? lineHasPrimaryInk(selected, w, h, line)", "line ? true",
   checkDashes, "line-like punctuation");
-console.log({...actual, mutantsRejected: 8});
+await rejectMutation("  protectFaintBoundaryLinks(gray, w, h, focus, contour, rimQueue, robustRimTail, queueRim);",
+  "  // weak-seam protection disabled", checkContourLinks, "witnessed faint contours");
+await rejectMutation("if (n < 3 || n > 4) continue;", "if (n < 1 || n > 4) continue;",
+  checkContourLinks, "witnessed faint contours");
+console.log({...actual, mutantsRejected: 10});

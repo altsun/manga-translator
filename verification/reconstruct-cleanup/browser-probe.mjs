@@ -1,5 +1,5 @@
 import { inpaintImage } from "../../src/inpaint.js";
-import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox, reportedDashFixture } from "./fixtures.mjs";
+import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox, reportedDashFixture, contourLinkFixture } from "./fixtures.mjs";
 
 export async function probe() {
   // Isolated throwaway browser context; the ORT stub proves fallback routing,
@@ -28,7 +28,20 @@ export async function probe() {
   };
   const unrelated = reportedDashFixture(27);
   for (let x=10;x<=23;x++) unrelated.truth.fill(15,4*(27*unrelated.w+x),4*(27*unrelated.w+x)+3);
+  const contour = (options)=> {
+    const f = contourLinkFixture({...options, antialias:true});
+    return run(f,f.focus,"text_bubble");
+  };
+  const gradient = contourLinkFixture({tones:[241,242,243],expectRim:false,antialias:true});
+  // The first gradient pixel is known rim-adjacent art; the remaining two
+  // belong to the glyph's two-pixel fringe, not a uniform seam.
+  gradient.truth.fill(241,4*(18*gradient.w+4),4*(18*gradient.w+4)+3);
   return {
+    strongContour:await contour({tones:[220,220,220]}),
+    faintContour231:await contour({tones:[231,231,231]}),
+    faintContour242:await contour({tones:[242,242,242]}),
+    diagonalContour:await contour({tones:[242,242,242],diagonal:true}),
+    gradientGlyph:await run(gradient,gradient.focus,"text_bubble"),
     dash:await run(reportedDashFixture(),punctuationBox,"text_bubble"),
     unrelatedLine:await run(unrelated,punctuationBox,"text_bubble"),
     white:await run(balloon(255),balloonBox,"text_bubble"),

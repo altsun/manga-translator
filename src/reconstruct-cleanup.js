@@ -29,24 +29,30 @@ export function balloonInk(rgba, w, h, focus) {
   const rimQueue = new Int32Array(gray.length);
   let rimTail = 0;
   const queueRim = (p) => {
-    // Very faint halos are restoration fringe, not evidence of a contour bridge.
+    // Only robust contour pixels propagate normal rim connectivity.
     if (contour[p] || gray[p] >= 231) return;
     contour[p] = 1;
     rimQueue[rimTail++] = p;
   };
   for (let x = 0; x < w; x++) { queueRim(x); queueRim((h - 1) * w + x); }
   for (let y = 1; y < h - 1; y++) { queueRim(y * w); queueRim(y * w + w - 1); }
-  for (let j = 0; j < rimTail; j++) {
-    const p = rimQueue[j], x = p % w, y = Math.floor(p / w);
-    if (x) queueRim(p - 1);
-    if (x + 1 < w) queueRim(p + 1);
-    if (y) queueRim(p - w);
-    if (y + 1 < h) queueRim(p + w);
-    if (x && y) queueRim(p - w - 1);
-    if (x + 1 < w && y) queueRim(p - w + 1);
-    if (x && y + 1 < h) queueRim(p + w - 1);
-    if (x + 1 < w && y + 1 < h) queueRim(p + w + 1);
+  function traceRimFrom(start) {
+    for (let j = start; j < rimTail; j++) {
+      const p = rimQueue[j], x = p % w, y = Math.floor(p / w);
+      if (x) queueRim(p - 1);
+      if (x + 1 < w) queueRim(p + 1);
+      if (y) queueRim(p - w);
+      if (y + 1 < h) queueRim(p + w);
+      if (x && y) queueRim(p - w - 1);
+      if (x + 1 < w && y) queueRim(p - w + 1);
+      if (x && y + 1 < h) queueRim(p + w - 1);
+      if (x + 1 < w && y + 1 < h) queueRim(p + w + 1);
+    }
   }
+  traceRimFrom(0);
+  const robustRimTail = rimTail;
+  protectFaintBoundaryLinks(gray, w, h, focus, contour, rimQueue, robustRimTail, queueRim);
+  traceRimFrom(robustRimTail);
   const selected = new Uint8Array(gray.length);
   const seen = new Uint8Array(gray.length);
   const queue = new Int32Array(gray.length);
@@ -136,6 +142,38 @@ export function balloonInk(rgba, w, h, focus) {
     }
   }
   return runs;
+}
+
+// Do not flood all antialias pixels as rim connectivity: that can preserve
+// real writing. Only a straight, uniform, short faint seam may connect dark
+// cores across the detector boundary. Start from the original robust rim
+// only, so newly protected islands cannot chain through further faint seams.
+function protectFaintBoundaryLinks(gray, w, h, focus, contour, rim, count, queueRim) {
+  const {x: left, y: top, w: width, h: height} = focus;
+  const right = left + width, bottom = top + height;
+  const inside = (x, y) => x >= left && x < right && y >= top && y < bottom;
+  const valid = (x, y) => x >= 0 && x < w && y >= 0 && y < h;
+  for (let j = 0; j < count; j++) {
+    const p = rim[j], x = p % w, y = Math.floor(p / w);
+    if (gray[p] > 175 || inside(x, y)) continue;
+    for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) {
+      const firstX = x + dx, firstY = y + dy;
+      if (!valid(firstX, firstY) || inside(firstX, firstY)) continue;
+      const shade = gray[firstY * w + firstX];
+      if (shade < 231 || shade >= 245) continue;
+      let n = 1;
+      while (n <= 4 && valid(x + (n + 1) * dx, y + (n + 1) * dy) &&
+          gray[(y + (n + 1) * dy) * w + x + (n + 1) * dx] === shade) n++;
+      if (n < 3 || n > 4) continue;
+      const endX = x + (n + 1) * dx, endY = y + (n + 1) * dy;
+      if (!valid(endX, endY) || !inside(endX, endY) ||
+          Math.min(endX - left, right - 1 - endX, endY - top, bottom - 1 - endY) > 1) continue;
+      const end = endY * w + endX;
+      if (gray[end] > 175 || contour[end]) continue;
+      for (let k = 1; k <= n; k++) contour[(y + k * dy) * w + x + k * dx] = 1;
+      queueRim(end);
+    }
+  }
 }
 
 // Short detached dash-like components may belong to the same text line or

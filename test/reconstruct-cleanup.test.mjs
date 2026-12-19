@@ -174,7 +174,9 @@ test("rim topology can use gray links while the glyph fringe admits diagonal sam
   const picked = (runs,x,y) => (runs || []).some(([l,row,len]) => row===y && x>=l && x<l+len);
   let states = 0;
   for (const intensity of [211, 220, 230, 231, 242, 243, 244, 245, 255]) {
-    const blocked = intensity < 231;
+    // The three-sample straight seam across focus now corroborates even a
+    // uniform faint link. An isolated 231–244 halo still is not a rim link.
+    const blocked = intensity < 245;
     const bridge = raster(w,h,(x,y) => x<=3 || x>=7 && x<=11 && y>=12 && y<=24 ?
       15 : x>=4 && x<=6 && y===18 ? intensity : 255);
     assert.equal(picked(balloonInk(bridge,w,h,focus),8,16),!blocked);
