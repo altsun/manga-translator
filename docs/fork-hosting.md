@@ -71,3 +71,57 @@ the resolved entry is the staging module. It runs four real Node invocations
 from an eval with a non-file argument). The old lexical guard is a negative
 control: it exits successfully without staging under the symlink. These
 are local filesystem checks, not Cloudflare deployment or browser OCR tests.
+
+## Compatible rollback after lazy browser tooling (0.14.34+)
+
+A normal rollback to a release before PR #23 removes the versioned `/vendor/`
+URLs. Tabs that already loaded the newer editor can still request those URLs
+for the first time (including an OCR worker after its launcher loaded). A fresh
+load is not a sufficient rollback smoke test. Do not force-reload editors with
+unsaved work. Confirm saving to IndexedDB and, if possible, export a verified
+backup first. Never clear site data.
+
+For an **offline compatibility artifact**, keep the complete trusted, previously
+published build for each affected open-editor generation and independently
+record/verify its SHA-256 vendor manifest at release time. For the PR #23
+vendor generation, the following local-only command prepares a new directory:
+
+```sh
+node scripts/prepare-rollback.mjs OLD_DIST ACTIVE_DIST NEW_ROLLBACK_DIR TRUSTED_VENDOR_SHA256_JSON
+npm run verify:rollback
+```
+
+The manifest is a JSON object keyed by exact vendor basenames (not paths), with
+lowercase 64-character SHA-256 digests from the previously verified active
+artifact. Include these five required files plus every existing allowlisted
+`.LICENSE.txt` companion:
+
+- `jszip-3.10.2-jszip.min.js`
+- `tesseract.js-7.0.0-tesseract.min.js`
+- `tesseract.js-7.0.0-worker.min.js`
+- `jszip-3.10.2-LICENSE.txt`
+- `tesseract.js-7.0.0-LICENSE.txt`
+
+Use authentic locked builds, never the synthetic verification fixture. Check
+the older artifact against its independently recorded full-build manifest as
+well. The command preserves every old file byte for byte; adds only the
+allowlisted vendor files and notices matching the trusted manifest; refuses
+conflicting bytes, unexpected names, missing files, or an existing destination.
+It neither modifies either source nor contacts Cloudflare. Use only a new output
+directory after a successful exit; discard an interrupted or unverified output.
+For later vendor generations, explicitly extend the compatibility matrix and
+verify all affected versions before attempting a rollback.
+
+A provider's ordinary one-click rollback cannot add these files to its old
+artifact. If separately authorized, publish the verified compatibility artifact
+as a new release of the older app rather than trusting a bare rollback. Keep the
+same origin and isolation headers. Test in an isolated environment with fresh
+and already-open tabs, both cold and with the OCR launcher already loaded:
+OCR, chapter/all-chapter ZIP, project import/export, IndexedDB autosave,
+restoration and matching image/translation data. A local file-set verification
+does not establish browser or CDN availability; do not promote if those
+required checks are missing.
+
+If retaining compatible assets is not possible, alert users to save explicitly
+and confirm the saved project before reloading into the restored release.
+Do not promise recovery of edits whose save transaction has not completed.
