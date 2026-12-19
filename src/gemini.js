@@ -91,6 +91,7 @@ export function buildGeminiPrompt({
       `Translate ONLY the original text below the purple header in each crop into natural, colloquial ${targetLang}. Ignore the purple header itself.`,
       `Return exactly ${count} entries using these exact REGION KEY strings: ${keyList}. Never use numbers visible inside a crop as JSON keys, never omit an entry, and never leave a translation blank.`,
       "Preserve every standalone number printed below the purple header in its own crop, especially a trailing page number, exactly; never translate, omit, or invent numbers, and never copy or guess a number from the full-page context, a page margin, or another crop. If a crop contains only a decorative sound-effect stroke or artwork with no readable text, return skip=true instead of guessing a number.",
+      "A blue divider, when present, separates the original text crop from a small decoration strip below it. Use the strip only to read standalone hearts visibly attached to this dialogue; never use letters or numbers from below the divider.",
     ]
     : [
       "You are a professional manga/comic translator.",
@@ -101,6 +102,7 @@ export function buildGeminiPrompt({
     ];
   return [
     ...instructions,
+    "Transcribe a visible heart as ♡ (outline) or ♥ (filled) in src and carry it into vi. A heart on its own line below the dialogue stays on its own line below the translation. Do not add hearts if none are visible or if uncertain. If a region contains only a heart and no dialogue, return skip=true so the original artwork stays.",
     srcLang && srcLang !== "auto" ? `The source language is ${srcLang}.` : "",
     context ? `Context/series: ${context}` : "",
     lockedGloss ? `LOCKED glossary — use these EXACT translations when the term appears:\n${lockedGloss}` : "",

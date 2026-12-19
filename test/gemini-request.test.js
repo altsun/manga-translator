@@ -6,6 +6,7 @@ import {
   geminiContextMaskRects,
   geminiTranslatePage,
 } from "../src/gemini.js";
+import { mergeGeminiResults, normalizeGeminiKeyedMap } from "../src/gemini-batch.js";
 
 test("cropped Gemini requests pair every opaque key directly with its own image part", () => {
   const keys = ["K1", "K2", "K3"];
@@ -136,6 +137,41 @@ test("Gemini request body carries every crop inline and preserves opaque respons
       K2: { src: "Two", vi: "Hai" },
     });
     assert.deepEqual(result.usage, { promptTokenCount: 10 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fresh Gemini crop replies keep only that bubble's source-backed heart", async () => {
+  const keys = ["K1", "K2", "K3"];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const parts = JSON.parse(options.body).contents[0].parts;
+    assert.match(parts[0].text, /blue divider[\s\S]*never use letters or numbers/);
+    assert.match(parts[0].text, /own line below the translation/);
+    assert.match(parts[0].text, /Do not add hearts/);
+    const response = {
+      K1: { src: "So cute!\n♡", vi: "Dễ thương quá!" },
+      K2: { src: "See you soon.", vi: "Hẹn gặp lại. ♡" },
+      K3: { src: "♡", vi: "" },
+    };
+    return { ok: true, json: async () => ({
+      candidates: [{ content: { parts: [{ text: JSON.stringify(response) }] } }],
+    }) };
+  };
+  try {
+    const { map } = await geminiTranslatePage({
+      apiKey: "test", model: "gemini-test", count: keys.length, keys,
+      images: keys.map(key => ({ key, dataUrl: "data:image/png;base64,CROP" })),
+    });
+    const targets = keys.map(id => ({ id, text: "", style: {} }));
+    const { updates, missing } = mergeGeminiResults(targets, normalizeGeminiKeyedMap(map, keys));
+    assert.deepEqual(updates.map(u => [u.target.id, u.text, !!u.preserveOriginal]), [
+      ["K1", "Dễ thương quá!\n♡", false],
+      ["K2", "Hẹn gặp lại.", false],
+      ["K3", "", true],
+    ]);
+    assert.deepEqual(missing, []);
   } finally {
     globalThis.fetch = originalFetch;
   }

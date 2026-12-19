@@ -9,6 +9,7 @@ import {
   translateGeminiTargets,
 } from "../src/gemini-batch.js";
 import { preserveTrailingNumber } from "../src/translation-text.js";
+import { sameGeminiHeartMarks } from "../src/gemini-hearts.js";
 import { keepOriginalEnabled } from "../src/page-policy.js";
 import {
   buildProfilePromptGuidance,
@@ -43,7 +44,7 @@ function fixture(pages, overrides = {}) {
   const projectOpen = { active: false };
   const env = {
     ...automation, state, els, projectOpen, geminiTargets, geminiVisualKeys,
-    normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber,
+    normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber, sameGeminiHeartMarks,
     buildProfilePromptGuidance, normalizeProfileMetadata, normalizeTranslationProfile,
     resolveAddressRule, validateRegionTranslation,
     buildGeminiPageContextImage: async () => "data:image/jpeg;base64,PAGE",
@@ -206,6 +207,34 @@ test("Gemini retries only absent entries; cleanup retry does not request an API 
   app.els.geminiKey.value = "";
   assert.deepEqual(await app.autoProcessPage(page), { stage: "cleanup", status: "failed" });
   assert.deepEqual(counts, [2, 1, 1]);
+});
+
+test("a newly recognized heart never poisons a neighbor's plain OCR memory key", async () => {
+  const page = { regions: [region("Cute!"), region("Cute!"), region("Hi.")] };
+  let crops = 0;
+  const app = fixture([page], {
+    buildGeminiCropImages: async (_page, targets) => {
+      crops = targets.length;
+      return targets.map(() => "data:image/png;base64,AA");
+    },
+    callGeminiWithRetry: async () => ({ map: {
+      K1: { src: "Cute!\n♡", vi: "Dễ thương!" },
+      K2: { src: "Cute!", vi: "Dễ thương!" },
+    } }),
+    runInpaint: async target => {
+      target.cleanBlob = {};
+      return { skipped: 0, processed: 3 };
+    },
+  });
+  app.state.settings.transProvider = "gemini";
+  app.state.tm = [{ src: "Cute!", dst: "Sai ♡" }, { src: "Hi.", dst: "Chào." }];
+  assert.deepEqual(await app.autoProcessPage(page), { status: "done" });
+  assert.equal(crops, 2);
+  assert.deepEqual(page.regions.map(item => item.text), ["Dễ thương!\n♡", "Dễ thương!", "Chào."]);
+  assert.equal(page.regions[0].source, "Cute!", "do not rewrite the existing transcript");
+  assert.deepEqual(app.state.tm.map(e => [e.src, e.dst]), [
+    ["Cute!", "Dễ thương!"], ["Hi.", "Chào."], ["Cute!\n♡", "Dễ thương!\n♡"],
+  ]);
 });
 
 test("Gemini numeric-only hallucination keeps the original SFX instead of painting 008", async () => {

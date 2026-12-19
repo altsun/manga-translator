@@ -1,4 +1,4 @@
-import { preserveTrailingNumber } from "./translation-text.js";
+import { geminiHeartOnly, reconcileGeminiHearts } from "./gemini-hearts.js";
 
 export const GEMINI_BATCH_SIZE = 12;
 export const GEMINI_MAX_PASSES = 4;
@@ -17,7 +17,7 @@ export function geminiNumericOnly(text) {
 
 export function parseGeminiEntry(entry) {
   if (typeof entry === "string") {
-    const text = entry.trim();
+    const text = reconcileGeminiHearts("", entry);
     if (!text) return null;
     return geminiNumericOnly(text)
       ? { source: "", text: "", preserveOriginal: true }
@@ -25,9 +25,10 @@ export function parseGeminiEntry(entry) {
   }
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
   if (entry.skip === true) return { source: "", text: "", preserveOriginal: true };
-  const text = typeof entry.vi === "string" ? entry.vi.trim() : "";
-  if (!text) return null;
   const source = typeof entry.src === "string" ? entry.src.trim() : "";
+  if (geminiHeartOnly(source)) return { source, text: "", preserveOriginal: true };
+  const text = typeof entry.vi === "string" ? reconcileGeminiHearts(source, entry.vi) : "";
+  if (!text) return null;
   if (geminiNumericOnly(text)) {
     return { source, text: "", preserveOriginal: true };
   }
@@ -41,7 +42,7 @@ export function parseGeminiEntry(entry) {
     const value = aliases.map((alias) => entry[alias]).find((item) => typeof item === "string");
     if (value != null && value.trim()) meta[key] = value.trim();
   }
-  const parsed = { source, text: preserveTrailingNumber(source, text) };
+  const parsed = { source, text };
   if (Object.keys(meta).length) parsed.meta = meta;
   return parsed;
 }
