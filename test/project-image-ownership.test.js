@@ -135,3 +135,25 @@ test("pending TM updates are applied once to their owning state, never a replace
     if (checkpointBeforePublish) assert.equal(checkpoint, 1);
   }
 });
+
+test("mismatched heart edits cannot enter TM across timer, checkpoint, or project replacement", () => {
+  for (const ordering of permutations(["timer", "checkpoint", "publish"])) {
+    const active = { tm: [] }, replacement = { tm: [] };
+    let timer;
+    const ctx = { state: active, sameGeminiHeartMarks, schedulePersist() {
+      assert.fail("rejecting a memory entry must not schedule a memory save");
+    }, debounce(fn) {
+      timer = fn;
+      return Object.assign(() => {}, { cancel() {} });
+    } };
+    runInNewContext(tmSource, ctx);
+    ctx.tmRememberSoon("source", "translation ♡");
+    for (const operation of ordering) {
+      if (operation === "timer") timer();
+      if (operation === "checkpoint") assert.equal(ctx.settlePendingTm(active), false);
+      if (operation === "publish") ctx.state = replacement;
+    }
+    assert.equal(active.tm.length, 0);
+    assert.equal(replacement.tm.length, 0);
+  }
+});
