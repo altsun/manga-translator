@@ -1,3 +1,4 @@
+import { loadJSZip } from "./browser-deps.js";
 import {
   clamp,
   loadImage,
@@ -4947,6 +4948,8 @@ async function exportZipChapters(chapters, filename, label) {
   const preferredSize = globalTextStyle().size;
   setBusy(true);
   try {
+    const JSZip = await loadJSZip();
+    if (!cancelCheck()) return;
     const zip = new JSZip();
     for (const [i, { page, chapter, indexInChapter }] of jobs.entries()) {
       if (!cancelCheck()) return;

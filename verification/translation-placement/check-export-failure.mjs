@@ -69,6 +69,7 @@ async function observe(source, input, action, selected = 0) {
       if (image.mode !== "ok") throw new Error("failed raster");
       return {};
     },
+    loadJSZip: async () => globals.JSZip,
     JSZip: class {
       file(name) { added.push(name); }
       async generateAsync() { generated++; return {}; }
@@ -128,7 +129,7 @@ assert.equal(keptExport.options.preferredSize, 24);
 
 // Independently schedule one project change at a controlled await. Neither
 // cancelled work nor error handling may publish into the replacement project.
-async function observeReplacement(source, { kind, at, error, rename = false, change }) {
+async function observeReplacement(source, { kind, at, error, rename = false, change, atLoad = false }) {
   const pages = ["first", "second", "third"].map(name => ({ name: name+".png", regions: [] }));
   const original = { pages, chapters: [], name: "old-project" };
   const chapter = {};
@@ -167,7 +168,12 @@ async function observeReplacement(source, { kind, at, error, rename = false, cha
     exportPageBlob: async () => { hit("encode"); return {}; },
     download: (_blob, name) => downloads.push(name),
     console: { error() {} },
+    loadJSZip: async () => {
+      if (atLoad) hit("loadZip");
+      return ctx.JSZip;
+    },
     JSZip: class {
+      constructor() { events.push("ctor"); }
       file() { events.push("add"); }
       async generateAsync() { hit("compress"); return {}; }
     },
@@ -239,6 +245,18 @@ for (const change of mutations) for (let at=1; at<=7; at++) for (const error of 
   changed++;
 }
 const deleteTarget = state => { state.pages = state.pages.slice(1); };
+for (const error of [false, true]) for (const change of [undefined, deleteTarget]) {
+  await observeReplacement(handlers, { kind:"exportZip", at:1, error, change, atLoad:true });
+}
+const missesLoaderBoundary = handlers.replace(
+  "await loadJSZip();\n    if (!cancelCheck()) return;\n    const zip",
+  "await loadJSZip();\n    const zip",
+);
+assert.notEqual(missesLoaderBoundary, handlers);
+await assert.rejects(observeReplacement(missesLoaderBoundary, {
+  kind:"exportZip", at:1, error:false, atLoad:true,
+}), /only a cancellation notice/);
+console.log("ZIP preload: four failure/replacement schedules and one stale-constructor mutant.");
 for (const error of [false,true]) {
   await observeReplacement(handlers, { kind:"exportPng", at:1, error, change:deleteTarget });
   changed++;

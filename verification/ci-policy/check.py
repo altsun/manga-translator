@@ -8,9 +8,13 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 EXPECTED_EVENTS = {"pull_request", "push"}
 EXPECTED_RUNS = [
+    "npm ci --ignore-scripts --no-audit --no-fund",
     "npm test",
+    "npm run verify:formal",
+    "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
     "node verification/translation-display/check.mjs",
+    "node verification/region-guides/check.mjs",
     "node verification/pages-hosting/check.mjs",
     "node scripts/prepare-pages.mjs",
 ]
@@ -75,7 +79,7 @@ def verify(config):
     ]:
         assert set(step) == {"name", "uses", "with"}
         assert step["uses"] == action and step["with"] == inputs
-    assert all(set(step) == {"name", "run"} for step in runs)
+    assert all(set(step) in ({"name", "run"}, {"run"}) for step in runs)
     assert [step["run"] for step in runs] == EXPECTED_RUNS
     return states
 

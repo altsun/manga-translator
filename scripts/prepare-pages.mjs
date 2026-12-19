@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { vendorAssets, vendorFile, vendorNotices } from './vendor-assets.mjs';
 
 function ownedStagePath(root, candidate) {
   const rootReal = realpathSync(root);
@@ -29,12 +30,15 @@ function ownedStagePath(root, candidate) {
   }
 }
 
-function copyStage(web, assets, src, index, headers) {
+function copyStage(web, assets, src, index, headers, root) {
   mkdirSync(web);
   mkdirSync(join(web, 'src'));
+  mkdirSync(join(web, 'vendor'));
   copyFileSync(index, join(web, 'index.html'));
   copyFileSync(headers, join(web, '_headers'));
   for (const name of assets) copyFileSync(join(src, name), join(web, 'src', name));
+  for (const name of vendorAssets()) copyFileSync(vendorFile(root, name), join(web, 'vendor', name));
+  for (const [name, source] of vendorNotices(root)) copyFileSync(source, join(web, 'vendor', name));
 }
 
 export function stage(root) {
@@ -59,7 +63,7 @@ export function stage(root) {
   let backedUp = false;
   let published = false;
   try {
-    copyStage(temporary, assets, src, index, headers);
+    copyStage(temporary, assets, src, index, headers, rootReal);
     if (existed) {
       ownedStagePath(rootReal, web);
       renameSync(web, backup);

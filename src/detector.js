@@ -1,6 +1,7 @@
+import { browserPackages, loadOrt } from "./browser-deps.js";
 import { rect } from "./util.js";
 
-const ORT_VERSION = "1.30.0";
+const ORT_VERSION = browserPackages.ort.version;
 const CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
 const DEFAULT_MODEL_URL =
   "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx";
@@ -121,6 +122,7 @@ export async function ensureDetector({ modelUrl = DEFAULT_MODEL_URL, onProgress,
   if (session && !force) return session;
   if (sessionPromise && !force) return sessionPromise;
   sessionPromise = (async () => {
+    await loadOrt();
     const ort = getOrt();
     if (!modelBytes || force) {
       onProgress?.({ phase: "download", ratio: 0 });
@@ -157,8 +159,8 @@ export function clearDetector() {
 const INPUT_SIZE = 640;
 
 export async function detect(image, { threshold = 0.4, onProgress } = {}) {
-  const ort = getOrt();
   const sess = await ensureDetector({ onProgress });
+  const ort = getOrt();
 
   const W = image.naturalWidth || image.width;
   const H = image.naturalHeight || image.height;

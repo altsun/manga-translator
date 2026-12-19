@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { vendorFile } from "./vendor-assets.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT || 5173);
@@ -78,7 +79,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-  const filePath = path.join(ROOT, rel);
+  let filePath = path.join(ROOT, rel);
+  if (rel.startsWith("vendor/")) {
+    try {
+      filePath = vendorFile(ROOT, rel.slice("vendor/".length));
+    } catch {
+      res.writeHead(503, { "content-type": "text/plain; charset=utf-8" }).end("Run npm ci to install browser dependencies.");
+      return;
+    }
+    if (!filePath) {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+  }
 
   if (!filePath.startsWith(ROOT)) {
     res.writeHead(403).end("Forbidden");

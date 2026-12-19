@@ -1,3 +1,4 @@
+import { loadJSZip } from "./browser-deps.js";
 import { uid } from "./util.js";
 import {
   createState,
@@ -249,7 +250,7 @@ export async function deleteProjectById(id) {
 }
 
 async function archiveFormat(file) {
-  const zip = await JSZip.loadAsync(file);
+  const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
   return JSON.parse(await metaFile.async("string"));
@@ -260,6 +261,7 @@ async function archiveFormat(file) {
  * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
  */
 export async function exportWorkspaceProject(project) {
+  const JSZip = await loadJSZip();
   const zip = new JSZip();
   const meta = projectMetadata(project);
   for (const [index, chapter] of project.chapters.entries()) {
@@ -287,7 +289,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     return migrateLegacyProject(legacy);
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
-  const zip = await JSZip.loadAsync(file);
+  const zip = await (await loadJSZip()).loadAsync(file);
   const candidate = hydrateProject(data, []);
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;

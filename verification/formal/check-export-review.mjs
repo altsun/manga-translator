@@ -183,6 +183,8 @@ function verifyWiring(source = main) {
   ]);
   ordered(zip, [
     "confirmProfileReviewForExport(chapters, label.toLowerCase())",
+    "await loadJSZip()",
+    "if (!cancelCheck()) return;",
     "new JSZip()",
     "encodePagePng(page, preferredSize)",
     "download(out, filename)",
