@@ -4,6 +4,10 @@
 
 A manga/comic translator that runs **entirely in your browser**: it detects speech bubbles / text boxes, runs OCR, erases the original text with AI (inpainting), translates, lets you typeset the translation, and exports images. Your images never leave your machine (unless you enable Gemini translation).
 
+## Interface
+
+![Manga Translator showing the original on the left, the Vietnamese translation on the right, and a list of text regions.](./docs/images/workspace-preview.webp)
+
 ## Features
 
 - **Bubble & text detection** with the RT-DETR v2 model (ONNX, client-side).
