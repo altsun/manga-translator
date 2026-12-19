@@ -8,7 +8,11 @@ from playwright.async_api import async_playwright
 
 ROOT=Path(__file__).resolve().parent.parent
 BASE=Path(os.environ.get('OLD_DIST',str(ROOT/'base/.hosting-dist'))).resolve(); HEAD=Path(os.environ.get('ACTIVE_DIST',str(ROOT/'head/.hosting-dist'))).resolve()
-RETAINED=Path(os.environ['RETAINED_DIST']).resolve() if 'RETAINED_DIST' in os.environ else None
+if not os.environ.get('RETAINED_DIST'):
+    raise SystemExit('RETAINED_DIST must point to the prepared rollback artifact')
+RETAINED=Path(os.environ['RETAINED_DIST']).resolve()
+if len({BASE, HEAD, RETAINED}) != 3 or any(not (d/'index.html').is_file() for d in (BASE, HEAD, RETAINED)):
+    raise SystemExit('OLD_DIST, ACTIVE_DIST and RETAINED_DIST must be distinct static builds')
 DEPS=Path(os.environ.get('LOCAL_NODE_MODULES','/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules'))
 FIX=Path(os.environ.get('ROLLBACK_FIXTURE_DIR',str(ROOT/'evidence/fixture'))).resolve(); FIX.mkdir(parents=True,exist_ok=True)
 if not (FIX/'eng.traineddata.gz').is_file():
@@ -49,9 +53,7 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self,path):
         raw=urlsplit(path).path
         if raw.startswith('/fixture/'):return str(FIX/raw.split('/')[-1])
-        if self.server.mode=='retained' and RETAINED is not None:return str(RETAINED/(raw.lstrip('/') or 'index.html'))
-        if self.server.mode=='retained' and raw.startswith('/vendor/'):return str(HEAD/raw.lstrip('/'))
-        root=HEAD if self.server.mode=='head' else BASE
+        root={'head':HEAD,'base':BASE,'retained':RETAINED}[self.server.mode]
         return str(root/(raw.lstrip('/') or 'index.html'))
     def do_GET(self):
         if self.path=='/seed':
@@ -64,8 +66,8 @@ S=Server(('127.0.0.1',0),Handler);threading.Thread(target=S.serve_forever,daemon
 ORIGIN='http://127.0.0.1:'+str(S.server_port)
 OUT=[]
 def log(case,**kw):
-    row={'case':case,**kw};OUT.append(row);print(json.dumps(row,ensure_ascii=False),flush=True)
-    (FIX/'browser-results.json').write_text(json.dumps(OUT,ensure_ascii=False,indent=2))
+    row={'case':case,**kw};OUT.append(row);print(json.dumps(row),flush=True)
+    (FIX/'browser-results.json').write_text(json.dumps(OUT,ensure_ascii=False,indent=2),encoding='utf-8')
 def assert_data(d,name,source='ORIGINAL SOURCE',id='rollback-project'):
     p=next(p for p in d['projects'] if p['id']==id)
     assert p['name']==name,p
@@ -151,7 +153,7 @@ async def positive(browser):
         await p.locator('#projectName').fill('Saved edit')
         await saved(p,'Saved edit')
         path=await export(p,'#btnExportProject',FIX/'positive.mtproj');project_zip_oracle(path,'Saved edit','ORIGINAL SOURCE')
-        expected_version=os.environ.get('EXPECTED_JSZIP_VERSION','3.10.2')
+        expected_version='3.10.2'
         assert await p.evaluate('globalThis.JSZip.version') == expected_version
         for b in ['#btnExportZip','#btnExportZipAll']:image_zip_oracle(await export(p,b,FIX/(b[1:]+'.zip')))
         await p.locator('#projectInput').set_input_files(path);await status(p,'Đã mở 1 trang')
@@ -203,16 +205,36 @@ async def retained(browser):
         for b in ['#btnExportZip','#btnExportZipAll']:image_zip_oracle(await export(p,b,FIX/('retained-'+b[1:]+'.zip')))
         await p.locator('#projectInput').set_input_files(path);await status(p,'Đã mở 1 trang')
         d=await data(p);assert d['last']!='rollback-project';assert_data(d,'Retained assets edit',id=d['last'])
+        assert any(x['mode']=='retained' and x['status']==200 and 'jszip-3.10.2' in x['path'] for x in S.events), S.events
         log('retained-rollback-archives-positive',result='PASS',vendor=S.events,db=d)
-        try:log('retained-rollback-ocr-positive',result='PASS',status=await ocr(p,'Retained assets edit',d['last']),vendor=S.events,external=ext)
-        except Exception as e:log('retained-rollback-ocr-positive',result='FAIL',error=repr(e),vendor=S.events,errors=errors,external=ext)
+        bad=FIX/'invalid.mtproj';bad.write_bytes(b'not a valid project archive')
+        await p.locator('#projectInput').set_input_files(bad);await status(p,'Lỗi mở project')
+        assert await data(p)==d
+        log('retained-invalid-import-negative',result='PASS')
+        imported_id=d['last']
+        log('retained-rollback-ocr-positive',result='PASS',status=await ocr(p,'Retained assets edit',imported_id),vendor=S.events,external=ext)
+        await p.reload();await ready(p)
+        assert await p.locator('#projectName').input_value()=='Retained assets edit'
+        await saved(p,'Retained assets edit','ROLLBACK TEST',imported_id)
+        log('retained-native-indexeddb-reload',result='PASS')
+    finally:await ctx.close()
+async def retained_worker(browser):
+    ctx,p,downloads,errors,ext=await setup(browser)
+    try:
+        await p.evaluate("import('/src/browser-deps.js').then(m=>m.loadTesseract())")
+        assert any('tesseract.min.js' in x['path'] and x['status']==200 and x['mode']=='head' for x in S.events),S.events
+        assert not any('worker.min.js' in x['path'] for x in S.events),S.events
+        S.mode='retained'
+        result=await ocr(p,'Before rollback')
+        assert any('worker.min.js' in x['path'] and x['status']==200 and x['mode']=='retained' for x in S.events),S.events
+        log('retained-warm-launcher-cold-worker',result='PASS',status=result,vendor=S.events)
     finally:await ctx.close()
 async def main():
     async with async_playwright() as pw:
         browser=await pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),headless=True,args=['--disable-background-networking','--no-sandbox','--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=127.0.0.1'])
         try:
-            for name,fn in [('positive',positive),('cold',cold),('worker',worker),('retained',retained)]:await attempt_case(browser,name,fn)
+            for name,fn in [('positive',positive),('cold',cold),('worker',worker),('retained',retained),('retained-worker',retained_worker)]:await attempt_case(browser,name,fn)
         finally:await browser.close()
     S.shutdown()
-    if any(x['result']!='PASS' for x in OUT) or len(OUT)!=8: raise SystemExit(1)
+    if any(x['result']!='PASS' for x in OUT) or len(OUT)!=11: raise SystemExit(1)
 if __name__=='__main__':asyncio.run(main())

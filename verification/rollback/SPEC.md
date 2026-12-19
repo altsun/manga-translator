@@ -11,9 +11,12 @@ Let B be a trusted older static file map and M the trusted manifest of all requi
 PR #23 executable URLs and notices. For each name in M, N is the active build's
 regular file whose SHA-256 matches M. Precondition: immutable, isolated input
 artifacts with trusted provenance and a distinct, absent output directory.
-The desired output O has domain B ∪ M, O[p] = B[p] for every old file, and
+The PR #23 generation is pinned to the actual versioned names in fd1eb5e1
+(0.14.34), independent of subsequent package upgrades. The desired output O
+has an exact-case file domain B ∪ M, O[p] = B[p] for every old file, and
 SHA256(O[p]) = M[p] on every retained path. A collision with different bytes,
-missing or wrong hash, unsupported name, or unsafe file/output is rejected;
+missing or wrong hash, unsupported name, case aliases of files or directory
+prefixes, or unsafe file/output is rejected;
 inputs remain unchanged. SHA-256 equality is used as a computational integrity
 assumption, not a mathematical proof of byte equality.
 
@@ -25,10 +28,15 @@ notices and the old root/source files, without extraneous files. Witnesses:
 absent/absent/absent, same/same/same, and conflict/absent/absent. Separate
 negative checks cover missing/wrong hashes (each required file), unexpected key,
 missing companion notice, pre-existing and nested output, and symlink (POSIX).
-The checker tests concrete implementation on this bounded domain; it does
-not prove arbitrary filesystem concurrency, browser correctness, or Cloudflare.
-Four targeted mutants remove collision, exclusive-output, companion-notice,
-and completeness guards; each must fail the intended assertion. Isolated
+Eight concrete case controls include empty and populated aliases of the old
+vendor directory, a matching old asset under the wrong spelling, and one
+mislabeled active asset. The standalone CLI positive witness has no access to
+current browser dependency modules, yet must accept the literal historical
+fixture. The checker tests concrete implementation on this bounded domain; it
+does not prove arbitrary filesystem concurrency, browser correctness, or
+Cloudflare. Seven targeted mutants exercise collision, exclusive output,
+companion notice, completeness, filename case, actual output domain, and pin
+drift; each must fail the intended control. Isolated
 immutable local inputs are required; do not run against a live deployment.
 
 ## Browser regression (must run before merge)
@@ -61,9 +69,12 @@ of B. The loop adds an entry for m ∈ M only if m is absent. Therefore no B ent
 is overwritten (induction over manifest iteration), and the resulting domain
 is exactly dom(B) ∪ dom(M). If m existed, the collision guard establishes its
 digest equals the trusted digest; otherwise its validated source is copied.
-The post-copy checks compare every original file digest and every retained
-manifest digest. So, under immutable inputs and successful copy/check
-operations, the two preservation invariants hold. The tests instantiate every
+The post-copy checks enumerate actual file paths and require exact equality
+with the planned domain before comparing every original file digest and every
+retained manifest digest. The pre-copy spelling guard also prevents a
+case-folding filesystem from silently redirecting a canonical vendor path
+through an old differently spelled directory. So, under immutable inputs and
+successful copy/check operations, the preservation invariants hold. The tests instantiate every
 case of the three executable collision variables; the proof sketch abstracts
 license/path/OS errors and does not cover crashes, symlink races, storage quota,
 or external provider behavior. Those require separate controls and acceptance.

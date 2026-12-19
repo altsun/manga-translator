@@ -4,7 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-const { prepareRollback } = await import(process.env.ROLLBACK_VERIFIER_MODULE ? pathToFileURL(process.env.ROLLBACK_VERIFIER_MODULE) : "../../scripts/prepare-rollback.mjs");
+import { spawnSync } from "node:child_process";
+const moduleUrl = process.env.ROLLBACK_VERIFIER_MODULE
+  ? pathToFileURL(process.env.ROLLBACK_VERIFIER_MODULE)
+  : new URL("../../scripts/prepare-rollback.mjs", import.meta.url);
+const { prepareRollback } = await import(moduleUrl);
 
 // The operator contract (not generated from the implementation).
 const targets = [
@@ -27,7 +31,9 @@ function checkOutput(extra = []) {
   for(const [p,v] of Object.entries(originals)) assert.equal(readFileSync(join(output,p),"utf8"),v);
   for(const n of targets) assert.equal(sha(readFileSync(join(output,"vendor",n))),manifest[n]);
 }
-let pass=0, fail=0;
+let pass=0, fail=0, caseControls=0;
+const absentOutput = () => assert.ok(!existsSync(output), "a rejected input must not leave a publishable artifact");
+const place = (container, name, bytes) => writeFileSync(join(container, name), bytes);
 try {
   // Exhaust all 3^3 states of previous presence (absent, matching, conflicting)
   // of the three executable URLs. Independent acceptance = no conflicting bytes.
@@ -50,6 +56,32 @@ try {
     assert.ok(!existsSync(output));
   }
   assert.throws(()=>prepareRollback(old,active,output,{...manifest,"../evil":"0".repeat(64)}),/unrecognized/);
+  // Independently enumerate representative spellings. Case-mismatched path
+  // controls execute on a case-sensitive host too, not just under Windows.
+  for (const alias of ["Vendor", "VENDOR", "venDoR"]) {
+    const dir = join(old, alias);
+    mkdirSync(dir);
+    assert.throws(() => prepareRollback(old,active,output,manifest), /Case-alias/);
+    absentOutput();caseControls++;
+    place(dir, "static.txt", "older bytes");
+    assert.throws(() => prepareRollback(old,active,output,manifest), /Case-alias/);
+    absentOutput();caseControls++;
+    assert.equal(readFileSync(join(dir,"static.txt"),"utf8"),"older bytes");
+    rmSync(dir,{recursive:true});
+  }
+  mkdirSync(join(old,"vendor"));
+  const alias = targets[0].toUpperCase();
+  place(join(old,"vendor"), alias, "trusted:"+targets[0]);
+  assert.throws(() => prepareRollback(old,active,output,manifest), /Case-alias/);
+  absentOutput();caseControls++;
+  assert.equal(readFileSync(join(old,"vendor",alias),"utf8"),"trusted:"+targets[0]);
+  rmSync(join(old,"vendor"),{recursive:true});
+  rmSync(join(active,"vendor",targets[0]));
+  place(join(active,"vendor"), alias, "trusted:"+targets[0]);
+  assert.throws(() => prepareRollback(old,active,output,manifest), /Case-alias/);
+  absentOutput();caseControls++;
+  rmSync(join(active,"vendor",alias));
+  place(join(active,"vendor"), targets[0], "trusted:"+targets[0]);
   const companion=targets[1]+".LICENSE.txt";
   writeFileSync(join(active,"vendor",companion),"notice");
   assert.throws(()=>prepareRollback(old,active,output,manifest),/companion/);
@@ -66,6 +98,18 @@ try {
     assert.throws(()=>prepareRollback(old,active,output,manifest),/Non-regular/);
     rmSync(join(old,"alias"));
   }
-  assert.ok(!existsSync(output));
-  console.log(JSON.stringify({states:27,knownValid:pass,knownInvalid:fail,missingHashRejections:5,wrongHashRejections:5,otherControls:"unknown name, missing notice, existing output, nested output, symlink",result:"PASS"}));
+  absentOutput();
+  // Execute the operator's CLI in a directory with no browser-deps/vendor-
+  // assets modules. The historical artifact is self-contained even if the
+  // currently installed browser package versions change in later releases.
+  const standalone = join(root,"standalone.mjs");
+  const manifestFile = join(root,"manifest.json");
+  writeFileSync(standalone,readFileSync(moduleUrl));
+  writeFileSync(manifestFile,JSON.stringify(manifest));
+  const cli = spawnSync(process.execPath,[standalone,old,active,output,manifestFile],{encoding:"utf8",timeout:15000});
+  assert.ifError(cli.error);
+  assert.equal(cli.status,0, `historical CLI should work independently: ${cli.stderr}`);
+  assert.equal(JSON.parse(cli.stdout).retained, targets.length);
+  checkOutput();
+  console.log(JSON.stringify({states:27,knownValid:pass,knownInvalid:fail,missingHashRejections:5,wrongHashRejections:5,caseControls,otherControls:"unknown name, missing notice, existing output, nested output, symlink, standalone historical CLI",result:"PASS"}));
 }finally{rmSync(root,{recursive:true,force:true})}
