@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlsplit
 from PIL import Image, ImageDraw, ImageFont
 from playwright.async_api import async_playwright
+from path_policy import served_file
 
 ROOT=Path(__file__).resolve().parent.parent
 BASE=Path(os.environ.get('OLD_DIST',str(ROOT/'base/.hosting-dist'))).resolve(); HEAD=Path(os.environ.get('ACTIVE_DIST',str(ROOT/'head/.hosting-dist'))).resolve()
@@ -51,10 +52,15 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Cross-Origin-Opener-Policy','same-origin');self.send_header('Cross-Origin-Embedder-Policy','require-corp');self.send_header('Cache-Control','no-store');super().end_headers()
     def translate_path(self,path):
-        raw=urlsplit(path).path
-        if raw.startswith('/fixture/'):return str(FIX/raw.split('/')[-1])
         root={'head':HEAD,'base':BASE,'retained':RETAINED}[self.server.mode]
-        return str(root/(raw.lstrip('/') or 'index.html'))
+        target=served_file(path,root,FIX)
+        if target is None:raise FileNotFoundError('Not a permitted static file')
+        return str(target)
+    def send_head(self):
+        try:return super().send_head()
+        except FileNotFoundError:
+            self.send_error(404)
+            return None
     def do_GET(self):
         if self.path=='/seed':
             body=SEED.encode();self.send_response(200);self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return

@@ -53,3 +53,10 @@ and Tesseract 7.0.0 with their notices.
 
 The Windows LF run passed 239 unit tests, full formal and Pages suites, 27
 bounded rollback states, eight case controls, and seven targeted mutants.
+
+Run python -B verification/rollback/check_path_policy.py in the same suite.
+The independent 39-case path oracle covers three selected static roots,
+canonical local file routing, synthetic filesystem aliases, no directory
+listing, and a two-file image-fixture allowlist. The private temporary
+builds must remain immutable during the browser replay. This is not a
+concurrent-filesystem or live-server security proof.
