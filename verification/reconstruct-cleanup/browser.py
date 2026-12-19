@@ -52,4 +52,7 @@ if __name__ == "__main__":
         assert result["completeModel"]["wrong"] == 0 and result["completeModel"]["skipped"] == 0
         assert result["blockedModel"]["processed"] == 0 and result["blockedModel"]["skipped"] == 1
         assert result["blockedModel"]["wrong"] == 0 and result["blockedModel"]["calls"] == 0
+        assert result["paperTip"]["flat"] == 1 and result["paperTip"]["calls"] == 0
+        assert result["paperTip"]["wrong"] == 0, "remove every procedural glyph, preserve the contour and mottled raster"
+        assert result["mixedTip"]["flat"] == 0 and result["mixedTip"]["calls"] == 1
         browser.close()

@@ -227,6 +227,33 @@ function lineHasPrimaryInk(selected, w, h, { horizontal, minX, maxX, minY, maxY 
   return endHasInk(start - 4, start - 1) && endHasInk(end + 1, end + 4);
 }
 
+// The normal swatch vote uses donors up to three pixels from the stroke.
+// For a single nearly tied one-pixel run, consult only *different* donors:
+// one complete outer ring. The ring is evidence; it is never a paint mask.
+function outerRingSupportsPaper(rgba, w, h, mask, x, y, paper) {
+  if (x < 4 || y < 4 || x + 4 >= w || y + 4 >= h) return false;
+  let total = 0, close = 0;
+  const sides = [0, 0, 0, 0];
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== 4) continue;
+    const p = (y + dy) * w + x + dx;
+    if (mask[p]) continue;
+    const i = 4 * p, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    const distance = Math.max(Math.abs(r - paper[0]), Math.abs(g - paper[1]), Math.abs(b - paper[2]));
+    if (rgba[i + 3] !== 255 || Math.min(r, g, b) < 245 ||
+        Math.max(r, g, b) - Math.min(r, g, b) > 8 || distance > 8) return false;
+    total++;
+    if (distance <= 4) {
+      close++;
+      if (dx < 0) sides[0]++;
+      if (dx > 0) sides[1]++;
+      if (dy < 0) sides[2]++;
+      if (dy > 0) sides[3]++;
+    }
+  }
+  return total >= 12 && close * 4 >= total * 3 && sides.every(n => n >= 2);
+}
+
 // A contour may legitimately disqualify the whole crop as flat paper. Estimate
 // paper from unmasked pixels around the actual strokes instead, not the global
 // crop mode. Every run must support the same local swatch before a flat fill.
@@ -266,6 +293,7 @@ export function balloonPaperColor(rgba, w, h, runs) {
   // At least half of each local run's eligible donors must still be within
   // four levels, so a distant white majority cannot bleach actual 247 paper.
   const fringeBand = Math.min(...paper) >= 253 ? 8 : 4;
+  let confirmedTie = false;
   for (const run of runs) {
     let light = 0, close = 0, agree = 0;
     const sampled = neighbors(run, (r, g, b) => {
@@ -274,7 +302,16 @@ export function balloonPaperColor(rgba, w, h, runs) {
       if (distance <= 4) close++;
       if (distance <= fringeBand) agree++;
     });
-    if (light < 4 || light * 2 < sampled || close * 2 < light || agree * 3 < light * 2) return null;
+    if (light < 4 || light * 2 < sampled || agree * 3 < light * 2) return null;
+    if (close * 2 < light) {
+      // One ambiguous tip in an otherwise consistent balloon must not send
+      // every letter to generative inpaint. Real low-contrast fields, sparse
+      // donors, multiple ambiguities and coherent off-white paper still defer.
+      if (confirmedTie || runs.length < 2 || fringeBand !== 8 || run[2] !== 1 ||
+          light < 9 || light !== sampled || 2 * close + 1 !== light || agree * 5 < light * 4 ||
+          !outerRingSupportsPaper(rgba, w, h, mask, run[0], run[1], paper)) return null;
+      confirmedTie = true;
+    }
   }
   return paper;
 }

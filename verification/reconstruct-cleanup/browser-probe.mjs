@@ -1,6 +1,8 @@
 import { inpaintImage } from "../../src/inpaint.js";
 import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox, reportedDashFixture, contourLinkFixture, completionFixture } from "./fixtures.mjs";
 
+import { onPaper } from "../balloon-paper-vote/fixture.mjs";
+
 export async function probe() {
   // Isolated throwaway browser context; the ORT stub proves fallback routing,
   // not LaMa's perceptual quality. A network call is a test failure.
@@ -63,6 +65,8 @@ export async function probe() {
   const blockedModel = await run(blocked,blocked.focus,"text_bubble");
   return {
     completeModel, blockedModel, actualMask,
+    paperTip:await run(onPaper(),onPaper().focus,"text_bubble"),
+    mixedTip:await run(onPaper({ring:"weak"}),onPaper().focus,"text_bubble"),
     strongContour:await contour({tones:[220,220,220]}),
     faintContour231:await contour({tones:[231,231,231]}),
     faintContour242:await contour({tones:[242,242,242]}),
