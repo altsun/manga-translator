@@ -1,5 +1,5 @@
 import { inpaintImage } from "../../src/inpaint.js";
-import { stripe, stripeBox, balloon, balloonBox } from "./fixtures.mjs";
+import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox } from "./fixtures.mjs";
 
 export async function probe() {
   // Isolated throwaway browser context; the ORT stub proves fallback routing,
@@ -24,7 +24,7 @@ export async function probe() {
     for (let k=0;k<bytes.length;k+=4)
       if ([0,1,2,3].some(c => bytes[k+c] !== (keep ? f.original : f.truth)[k+c])) wrong++;
     return {flat:result.flat, reconstructed:result.reconstructed || 0, processed:result.processed,
-      wrong, calls:calls-before, glyph:bytes[4*(f.w*17+14)], stripeHole:bytes[4*(f.w*32+67)]};
+      wrong, calls:calls-before, fallback:result.fallback, glyph:bytes[4*(f.w*17+14)], stripeHole:bytes[4*(f.w*32+67)]};
   };
   return {
     white:await run(balloon(255),balloonBox,"text_bubble"),
@@ -33,5 +33,8 @@ export async function probe() {
     stripe:await run(stripe(0),stripeBox,"text_free"),
     hole:await run(stripe(8),stripeBox,"text_free"),
     keep:await run(balloon(247),balloonBox,"text_bubble",true),
+    punctuation:await run(punctuationFixture(),punctuationBox,"text_bubble"),
+    overhang:await run(edgeFixture(),edgeBox,"text_free"),
+    halo:await run(edgeFixture({overhang:0}),edgeBox,"text_free"),
   };
 }

@@ -219,7 +219,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       if (sample && sample.w * sample.h <= 262144 && !intersectsKept(sample)) {
         try {
           const original = octx.getImageData(sample.x, sample.y, sample.w, sample.h).data;
-          const texture = screentoneCleanup(original, sample.w, sample.h, sample.focus);
+          const sparse = runs && { x: cropBox.x - sample.x, y: cropBox.y - sample.y, runs };
+          const texture = screentoneCleanup(original, sample.w, sample.h, sample.focus, sparse);
           if (texture) {
             targets.push({ sample, original, texture });
             continue;

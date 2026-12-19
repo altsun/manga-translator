@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as app from "../../src/reconstruct-cleanup.js";
-import { balloon, balloonBox, stripe, stripeBox } from "./fixtures.mjs";
+import { cleanupCrop } from "../../src/cleanup-policy.js";
+import { inkMaskRuns } from "../../src/ink-mask.js";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -54,7 +56,103 @@ function checkPaper(subject) {
   return {flat, ambiguous, tint: 1};
 }
 
-const actual = {...checkStripes(app), ...checkPaper(app)};
+
+function checkPunctuation(subject) {
+  let admitted=0, retained=0;
+  for(let distance=2;distance<=7;distance++) for(const length of [1,2]) {
+    const f=punctuationFixture(distance,length);
+    const {w,h,original,art,glyph,dot}=f;
+    const runs=subject.balloonInk(original,w,h,punctuationBox);
+    assert.deepEqual(subject.balloonPaperColor(original,w,h,runs),[247,247,247]);
+    const mask=new Uint8Array(w*h);
+    for(const [x,y,n] of runs) mask.fill(1,y*w+x,y*w+x+n);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      const expected=glyph(x,y) || distance<=4 && dot(x,y);
+      assert.equal(mask[y*w+x],Number(expected),"small-mark geometry or rim retention");
+      assert.equal(mask[y*w+x]?247:original[4*(y*w+x)],dot(x,y)&&distance>4?15:art(x,y));
+    }
+    if(distance<=4) admitted++;
+    else retained++;
+  }
+  // The first dot is close to primary ink, the second only to the first dot,
+  // and the third lies outside focus. Added punctuation cannot chain.
+  const w=34,h=34,f=punctuationFixture(4,1);
+  const dots=[[20,16],[24,16],[9,5]];
+  const samples=f.original.slice();
+  for (const [x,y] of dots) samples.fill(15,4*(y*w+x),4*(y*w+x)+3);
+  const out=subject.balloonInk(samples,w,h,punctuationBox);
+  assert.deepEqual(dots.map(([x,y])=>out.some(([xx,yy,n])=>yy===y && xx<=x && x<xx+n)),
+    [true,false,false],"punctuation may neither chain nor leave focus");
+  // A medium-gray bridge is a contour link but does not merge this two-pixel
+  // mark into a dark component. The rim wins despite nearby primary ink.
+  const linked=raster(56,42,(x,y)=>{
+    if (x<=2 || x===6 && (y===15 || y===16)) return 12;
+    if (y===15 && x>=3 && x<=5) return 220;
+    if (x>=9 && x<=14 && y>=12 && y<=22) return 12;
+    return 255;
+  });
+  const protectedMask=subject.balloonInk(linked,56,42,balloonBox);
+  assert.ok(protectedMask.every(([x])=>x>=9),"rim-connected detached mark must remain");
+  return {admitted,retained,controls:2};
+}
+
+function checkOverhang(subject) {
+  let complete=0, deferred=0;
+  for(const edge of ["left","right","top","bottom"])
+    for(const overhang of [0,1,2,3,4]) for(const phase of [0,1]) for(const ink of [15,255]) {
+      const {w,h,original,truth,stroke}=edgeFixture({edge,overhang,phase,ink});
+      const crop=cleanupCrop(edgeBox,w,h);
+      const analysis=raster(crop.w,crop.h,(x,y)=>original[4*((y+crop.y)*w+x+crop.x)]);
+      const runs=inkMaskRuns(analysis,crop.w,crop.h,{inpaintFringe:true,focus:crop.focus,adaptivePolarity:true});
+      assert.ok(runs?.length,"old sparse mask case is reachable");
+      const covered=new Set(runs.flatMap(([x,y,n])=>Array.from({length:n},(_,dx)=>(y+crop.y)*w+x+crop.x+dx)));
+      const inside=(x,y)=>x>=edgeBox.x && x<edgeBox.x+edgeBox.w && y>=edgeBox.y && y<edgeBox.y+edgeBox.h;
+      let knownOutside=0;
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(stroke(x,y)&&!inside(x,y)) {
+        assert.ok(covered.has(y*w+x),"legacy sparse route covers the outside witness");
+        knownOutside++;
+      }
+      const actual=subject.screentoneCleanup(original,w,h,edgeBox,{x:crop.x,y:crop.y,runs});
+      if(knownOutside) {
+        assert.equal(actual===null,true,"confirmed ink overhang must defer to the broader mask");
+        deferred++;
+      } else {
+        assert.deepEqual(actual,truth,"ordinary mask halo is not pre-existing outside ink");
+        complete++;
+      }
+    }
+  return {complete,deferred};
+}
+
+
+function checkEdgeConfidence(subject) {
+  let kept=0, thresholdWitnesses=0;
+  for(const [outer,inner,defer] of [[31,31,false],[31,32,false],[32,31,false],
+      [32,32,true],[32,-38,false]]) {
+    const {w,h,original}=edgeFixture({edge:"top",overhang:0});
+    // Place an isolated neighboring pair on the same 175-gray stripe,
+    // far enough from the main stroke to exercise each pair's exact threshold.
+    original.fill(175+outer,4*(11*w+29),4*(11*w+29)+3);
+    original.fill(175+inner,4*(12*w+29),4*(12*w+29)+3);
+    const crop=cleanupCrop(edgeBox,w,h);
+    const analysis=raster(crop.w,crop.h,(x,y)=>original[4*((y+crop.y)*w+x+crop.x)]);
+    const runs=inkMaskRuns(analysis,crop.w,crop.h,{inpaintFringe:true,focus:crop.focus,adaptivePolarity:true});
+    assert.ok(runs.some(([x,y,n])=>y+crop.y===11 && x+crop.x<=29 && 29<x+crop.x+n),
+      "ordinary sparse evidence reaches the boundary witness");
+    const actual=subject.screentoneCleanup(original,w,h,edgeBox,{x:crop.x,y:crop.y,runs});
+    assert.equal(actual===null,defer,"strong paired residual boundary");
+    if(defer) thresholdWitnesses++;
+    else {
+      assert.deepEqual(actual.slice(0,4*12*w),original.slice(0,4*12*w),
+        "weak/contradictory boundary luma remains outside deterministic paint");
+      kept++;
+    }
+  }
+  return {kept,thresholdWitnesses};
+}
+
+const actual = {...checkStripes(app), ...checkPaper(app),
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -68,4 +166,10 @@ await rejectMutation("return paper;", "return [255, 255, 255];",
   checkPaper, "observed paper swatch");
 await rejectMutation("return paper;", "return null;",
   checkPaper, "observed paper swatch");
-console.log({...actual, mutantsRejected: 3});
+await rejectMutation("if (!nearPrimary) continue;", "if (true) continue;",
+  checkPunctuation, "small-mark geometry");
+await rejectMutation("if (sparse && hasInkOverhang", "if (false && sparse && hasInkOverhang",
+  checkOverhang, "confirmed ink overhang");
+await rejectMutation("const minEvidence = 32;", "const minEvidence = 31;",
+  checkEdgeConfidence, "strong paired residual boundary");
+console.log({...actual, mutantsRejected: 6});

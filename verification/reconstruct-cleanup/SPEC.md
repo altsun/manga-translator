@@ -117,3 +117,54 @@ oracle byte-for-byte. Conflicting paper and incomplete donors must reach the
 model path; the ORT double counts runs and returns a synthetic constant, not a
 claim about actual LaMa output. A kept region must remain byte-identical. No
 screenshots, project files, model downloads or network services are required.
+
+## Detached punctuation and focus-edge overhang (0.14.16)
+
+**Bounded contracts.** A detached opaque dark component of one or two pixels
+inside a sufficiently light neutral balloon may join primary ink if it stays
+inside the detector focus, is not crop-rim-connected (including via gray contour
+links), and lies within four pixels of an independently selected main stroke.
+Added marks cannot extend that reach. Existing per-run paper verification still
+gates flat color. For texture, the planner does not consume the legacy sparse
+mask when it supplies corroborating evidence of an exterior stroke: a covered
+pixel on the one-pixel exterior ring and an adjacent pixel inside the focus that
+differ by at least 32 intensity levels from donor estimates in the same
+direction. Weaker residuals can occur along real stripe phases and are not
+sufficient proof of an overhang. Prediction-matching
+paper included by mask dilation alone does not block texture. The texture never
+paints outside the focus; the existing sparse-model path still gets the full mask
+when the texture candidate is rejected.
+
+**Reproducible model and oracle.** Run
+`node verification/reconstruct-cleanup/check.mjs` (also in `npm run verify:formal`).
+Analytic fixtures construct the paper/stripe first and draw explicit glyph
+coordinates second. Their intact artwork, mark distances and edge geometry are
+the independent oracle, not the paint output or the mask decision. Checks cover
+12 small marks (the Cartesian product of 1–2 pixels and distance 2–7), including
+six accepted and six retained, plus chain/out-of-focus and rim-link witnesses.
+The stripe checks span 80 cases (four edges, five exterior lengths 0–4, two
+phases, two ink polarities). The existing sparse mask must demonstrably cover
+the exterior strokes in all 64 such cases and those plans must decline; the
+16 accepted halo-only cases must restore the entire expected raster exactly.
+The exact 31/32 boundary and a mixed-polarity case are checked separately (five
+more states). Production mutants that suppress small-mark admission, ignore
+a witnessed overhang, or lower the paired threshold must be rejected for the
+respective invariant (six targeted controls in total). The actual Canvas path can additionally be checked with the offline
+`browser.py` probe: off-white-paper punctuation is removed without LaMa, the
+predicted paper halo still reconstructs, and a verified edge overhang uses the
+legacy sparse mask with the ORT double, not the rectangular fallback.
+
+**Regression evidence and limits.** At the base of this PR, the ordinary
+sparse analysis on the synthetic 3px contour fixture declines but the legacy
+geometric fallback can paint both glyph and dot with the true 247 paper. The
+previous head's contour-aware path accepted only the main glyph. The previous
+head also reconstructed the interior of a crossing white stripe glyph with
+matching donors yet left its exterior portion untouched, despite the sparse
+mask containing it. The finite model establishes the stated pixel/routing
+contracts on this drawn family, not semantic identification of arbitrary
+speckles as punctuation, segmentation of actual panels, or perceptual LaMa
+quality. Marks without nearby corroborating ink are intentionally not absorbed
+by this path. The exterior check relies on the legacy sparse mask and a
+material, consistent donor discrepancy; it does not promise that native OCR
+detects every stroke outside the supplied focus. No real project is required
+to reproduce this evidence.

@@ -35,4 +35,10 @@ if __name__ == "__main__":
         assert result["split"]["calls"] == 1 and result["split"]["flat"] == 0
         assert result["hole"]["calls"] == 1 and result["hole"]["reconstructed"] == 0
         assert result["keep"]["processed"] == 0 and result["keep"]["wrong"] == 0
+        assert result["punctuation"]["wrong"] == 0 and result["punctuation"]["flat"] == 1
+        assert result["punctuation"]["fallback"] == 0 and result["punctuation"]["calls"] == 0
+        assert result["overhang"]["reconstructed"] == 0 and result["overhang"]["calls"] == 1
+        assert result["overhang"]["fallback"] == 0 and result["overhang"]["processed"] == 1
+        assert result["halo"]["reconstructed"] == 1 and result["halo"]["wrong"] == 0
+        assert result["halo"]["calls"] == 0
         browser.close()

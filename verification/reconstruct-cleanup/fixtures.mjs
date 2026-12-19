@@ -34,3 +34,30 @@ export function balloon(left, right = left, distant = left) {
     x>=28 && x<=42 && y>=8 && y<=29 ? right : distant;
   return {w,h,original:raster(w,h,(x,y)=>ink(x,y)?15:art(x,y)),truth:raster(w,h,art)};
 }
+
+// On this crop the 3px frame makes ordinary sparse analysis decline, while a
+// 3px-padded fallback from the focus contains only paper and lettering.
+export const punctuationBox = {x:6,y:6,w:22,h:22};
+export function punctuationFixture(distance=2, length=2) {
+  const w=34,h=34;
+  const glyph=(x,y)=>x>=10 && x<=16 && y>=11 && y<=18;
+  const dot=(x,y)=>x===16+distance && y>=16 && y<16+length;
+  const art=(x,y)=>x<3 || x>=31 || y<3 || y>=31 ? 18 : 247;
+  const original=raster(w,h,(x,y)=>glyph(x,y)||dot(x,y)?15:art(x,y));
+  return {w,h,original,art,glyph,dot,truth:raster(w,h,art)};
+}
+
+export const edgeBox = {x:12,y:12,w:128,h:38};
+export function edgeFixture({edge="left",overhang=3,phase=0,ink=255}={}) {
+  const w=152,h=62;
+  const {x:bx,y:by,w:bw,h:bh}=edgeBox;
+  const art=(x)=>ink===255 ? [75,175][(x+phase)%2] : [210,250][(x+phase)%2];
+  const stroke=(x,y)=>{
+    if (edge==="left") return x>=bx-overhang && x<bx+4 && y>=by+8 && y<by+15;
+    if (edge==="right") return x>=bx+bw-4 && x<bx+bw+overhang && y>=by+8 && y<by+15;
+    if (edge==="top") return x>=bx+8 && x<bx+15 && y>=by-overhang && y<by+4;
+    return x>=bx+8 && x<bx+15 && y>=by+bh-4 && y<by+bh+overhang;
+  };
+  const original=raster(w,h,(x,y)=>stroke(x,y)?ink:art(x));
+  return {w,h,original,truth:raster(w,h,art),stroke};
+}

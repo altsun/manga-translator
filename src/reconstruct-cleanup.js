@@ -52,11 +52,12 @@ export function balloonInk(rgba, w, h, focus) {
   const queue = new Int32Array(gray.length);
   const fx = focus.x + focus.w, fy = focus.y + focus.h;
   let pixels = 0;
+  const smallMarks = [];
   for (let seed = 0; seed < gray.length; seed++) {
     if (seen[seed] || gray[seed] >= coreCutoff) continue;
     queue[0] = seed;
     seen[seed] = 1;
-    let tail = 1, boundary = false, dark = false, focusHit = false;
+    let tail = 1, boundary = false, dark = false, focusHit = false, withinFocus = true;
     let minX = w, maxX = -1, minY = h, maxY = -1;
     for (let p = 0; p < tail; p++) {
       const q = queue[p], x = q % w, y = Math.floor(q / w);
@@ -64,7 +65,9 @@ export function balloonInk(rgba, w, h, focus) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       dark ||= gray[q] <= 175;
-      focusHit ||= x >= focus.x && x < fx && y >= focus.y && y < fy;
+      const inFocus = x >= focus.x && x < fx && y >= focus.y && y < fy;
+      focusHit ||= inFocus;
+      withinFocus &&= inFocus;
       for (let yy = Math.max(0, y - 1); yy <= Math.min(y + 1, h - 1); yy++) {
         for (let xx = Math.max(0, x - 1); xx <= Math.min(x + 1, w - 1); xx++) {
           const k = yy * w + xx;
@@ -73,6 +76,7 @@ export function balloonInk(rgba, w, h, focus) {
       }
     }
     const cw = maxX - minX + 1, ch = maxY - minY + 1;
+    if (!boundary && dark && withinFocus && tail < 3) smallMarks.push(queue.slice(0, tail));
     if (boundary || !dark || !focusHit || tail < 3 ||
         tail * 100 > gray.length * 12 || (cw * 4 >= w * 3 && ch * 2 >= h) ||
         (cw > ch * 8 && ch <= 3) || (ch > cw * 8 && cw <= 3)) continue;
@@ -81,6 +85,22 @@ export function balloonInk(rgba, w, h, focus) {
     for (let p = 0; p < tail; p++) selected[queue[p]] = 1;
   }
   if (!pixels) return null;
+  // Small detached marks can be punctuation. Only admit dark marks close to
+  // a primary stroke, never at the crop rim or outside the detector focus.
+  // Value 2 cannot corroborate another mark (no chain toward the border).
+  for (const mark of smallMarks) {
+    const nearPrimary = mark.some(p => {
+      const x = p % w, y = Math.floor(p / w);
+      for (let yy = Math.max(0, y - 4); yy <= Math.min(h - 1, y + 4); yy++)
+        for (let xx = Math.max(0, x - 4); xx <= Math.min(w - 1, x + 4); xx++)
+          if (selected[yy * w + xx] === 1) return true;
+      return false;
+    });
+    if (!nearPrimary) continue;
+    pixels += mark.length;
+    if (pixels * 100 > gray.length * 32) return null;
+    for (const p of mark) selected[p] = 2;
+  }
   let fringe = selected;
   for (let radius = 0; radius < 2; radius++) {
     const next = fringe.slice();
@@ -185,7 +205,7 @@ function textureAgreement(top, bottom, lo, hi) {
 
 // Replace only within the focus rectangle and only in locally verified
 // vertical screentone blocks. Same-column interpolation preserves phase.
-export function screentoneCleanup(rgba, w, h, focus) {
+export function screentoneCleanup(rgba, w, h, focus, sparse = null) {
   const gray = sampleGray(rgba, w, h);
   if (!gray || !focus) return null;
   const { x, y, w: ww, h: hh } = focus;
@@ -201,18 +221,27 @@ export function screentoneCleanup(rgba, w, h, focus) {
     // must never hide leftover lettering behind a successful partial repair.
     if (!textureAgreement(top, bot, Math.max(x, x + k - 4), Math.min(x + ww, x + end + 4))) return null;
   }
+  const estimate = (column, row) => {
+    const f = (row - (y0 + (rows - 1) / 2)) / (y1 - y0);
+    return byte(top[column] * (1 - f) + bot[column] * f);
+  };
+  // An ordinary sparse mask can legitimately include connected strokes beyond
+  // the rectangle. Reject when it shows a matching, materially different
+  // interior/exterior pair at the edge; its one-pixel paper halo alone is
+  // not evidence. Defer to the existing sparse-model path, never paint here
+  // beyond the focus with an unverified stripe.
+  if (sparse && hasInkOverhang(gray, w, h, focus, sparse, estimate)) return null;
   const output = new Uint8ClampedArray(rgba);
   let changed = 0, retained = 0;
   for (let j = 0; j < hh; j++) {
-    const f = (y + j - (y0 + (rows - 1) / 2)) / (y1 - y0);
     for (let k = 0; k < ww; k++) {
       const column = x + k, p = (y + j) * w + column;
-      const estimate = byte(top[column] * (1 - f) + bot[column] * f);
-      const delta = Math.abs(gray[p] - estimate);
+      const predicted = estimate(column, y + j);
+      const delta = Math.abs(gray[p] - predicted);
       if (delta <= 12) { retained++; continue; }
       // These pixels differ materially from a verified same-column estimate.
       // Feathering back to source here would reintroduce edge-touching glyphs.
-      output.fill(estimate, p * 4, p * 4 + 3);
+      output.fill(predicted, p * 4, p * 4 + 3);
       changed++;
     }
   }
@@ -221,6 +250,33 @@ export function screentoneCleanup(rgba, w, h, focus) {
   return output;
 }
 
+
+function hasInkOverhang(gray, w, h, focus, { x: sx, y: sy, runs }, estimate) {
+  const { x, y, w: width, h: height } = focus;
+  const right = x + width, bottom = y + height;
+  // Demoting a completed stripe is stricter than painting a local residual:
+  // small source/donor differences in two neighboring pixels may be phase
+  // jitter. Require a strong departure on both sides of the edge.
+  const minEvidence = 32;
+  for (const [start, row, size] of runs) {
+    const yy = row + sy;
+    if (yy < Math.max(0, y - 1) || yy > Math.min(h - 1, bottom)) continue;
+    for (let xx = Math.max(0, x - 1, start + sx);
+      xx < Math.min(w, right + 1, start + sx + size); xx++) {
+      if (xx >= x && xx < right && yy >= y && yy < bottom) continue;
+      const outer = gray[yy * w + xx], excess = outer - estimate(xx, yy);
+      if (!(outer >= 190 && excess >= minEvidence || outer <= 175 && excess <= -minEvidence)) continue;
+      for (let iy = Math.max(y, yy - 1); iy < Math.min(bottom, yy + 2); iy++) {
+        for (let ix = Math.max(x, xx - 1); ix < Math.min(right, xx + 2); ix++) {
+          const inner = gray[iy * w + ix], offset = inner - estimate(ix, iy);
+          if (outer >= 190 && inner >= 190 && excess >= minEvidence && offset >= minEvidence ||
+              outer <= 175 && inner <= 175 && excess <= -minEvidence && offset <= -minEvidence) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 // Centered automatic lettering near a detected balloon's edges needs an
 // interior gutter. Do not move guides, source masks, or manually moved text.
