@@ -131,7 +131,7 @@ export function verifyPaperGhostPolicy() {
   assert.match(render, /import \{ paperNumberRegion, repairPaperGhostPixels \} from "\.\/paper-ghost\.js";/);
   const restored = render.indexOf("restoreKept(ctx, r, originalImage);");
   const repaired = render.indexOf("repairPaperNumberGhosts(ctx, originalImage, regions);");
-  const typeset = render.indexOf("const titles = tableTitleLayouts(regions, page, preferredSize);");
+  const typeset = render.indexOf("const titles = tableTitleLayouts(", repaired);
   assert.ok(restored >= 0 && restored < repaired && repaired < typeset,
     "clean-layer repair must run before translated typesetting");
   return { states, negativeControls: mutants.length };

@@ -13,6 +13,7 @@ import {
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 import { planTableTitleLayouts } from "./table-title-layout.js";
+import { nestedLabelDuplicates } from "./nested-labels.js";
 import { cleanupCrop } from "./cleanup-policy.js";
 import { balloonLayoutBox } from "./reconstruct-cleanup.js";
 import { paperNumberRegion, repairPaperGhostPixels } from "./paper-ghost.js";
@@ -259,9 +260,10 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
   const page = { width: W, height: H };
-  const titles = tableTitleLayouts(regions, page, preferredSize);
+  const hidden = nestedLabelDuplicates(regions);
+  const titles = tableTitleLayouts(regions.filter(r => !hidden.has(r)), page, preferredSize);
   for (const r of regions) {
-    if (!r.text || r.style.keep) continue;
+    if (!r.text || r.style.keep || hidden.has(r)) continue;
     const title = titles.get(r);
     if (title?.fragments) {
       for (const fragment of title.fragments) drawRegionText(ctx, r, fragment.layout, fragment.placement, fragment);

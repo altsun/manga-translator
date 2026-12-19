@@ -92,6 +92,7 @@ import {
 } from "./typography-policy.js";
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
+import { nestedLabelDuplicates } from "./nested-labels.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
@@ -2316,7 +2317,9 @@ function renderResultRegions(page, scale) {
   const focusId = focused && els.resultRegions.contains(focused) ? focused.dataset.id : null;
   const svg = regionSvg(page.width, page.height, scale);
   const nodes = [svg];
+  const hidden = nestedLabelDuplicates(page.regions);
   for (const r of page.regions) {
+    if (hidden.has(r)) continue;
     const translated = pageTranslationRegion(r, page);
     if (!translated) continue;
     const selected = r.id === selectedId;
@@ -2379,16 +2382,29 @@ function refreshSinglePanePreview(r, scale) {
   if (state.display.compare || !page || keepOriginalEnabled(page)) return;
   // An in-progress resize owns its guide; update only text nodes, including
   // former and current table titles affected by the shared size decision.
-  const titles = tableTitleLayouts(page.regions, page, globalTextStyle().size);
+  const hidden = nestedLabelDuplicates(page.regions);
+  const titles = tableTitleLayouts(page.regions.filter(item => !hidden.has(item)), page, globalTextStyle().size);
   const changed = new Map([[r.id, r], ...[...titles.keys()].map(title => [title.id, title])]);
+  const rendered = new Set();
+  const hiddenIds = new Set([...hidden].map(item => item.id));
   for (const current of els.overlay.querySelectorAll("[data-preview-for]")) {
     const { previewFor } = current.dataset;
+    rendered.add(previewFor);
+    if (hiddenIds.has(previewFor)) {
+      current.remove();
+      continue;
+    }
     const item = changed.get(previewFor) ??
       (current.hasAttribute("data-table-cell") ? page.regions.find(region => region.id === previewFor) : undefined);
     if (!item) continue;
-    const preview = translatedPreview(item, scale, page, titles.get(item));
+    const preview = hidden.has(item) ? null : translatedPreview(item, scale, page, titles.get(item));
     if (preview) current.replaceWith(preview);
     else current.remove();
+  }
+  for (const item of page.regions) {
+    if (rendered.has(item.id) || hidden.has(item)) continue;
+    const preview = translatedPreview(item, scale, page, titles.get(item));
+    if (preview) els.overlay.appendChild(preview);
   }
   syncOverflowWarning(r, titles);
 }
@@ -2397,7 +2413,8 @@ function renderOverlay() {
   const page = activePage();
   const s = state.display.scale;
   const showResultOnOrig = !!page && !state.display.compare && !keepOriginalEnabled(page);
-  const titles = showResultOnOrig ? tableTitleLayouts(page.regions, page, globalTextStyle().size) : undefined;
+  const hidden = showResultOnOrig ? nestedLabelDuplicates(page.regions) : new Set();
+  const titles = showResultOnOrig ? tableTitleLayouts(page.regions.filter(r => !hidden.has(r)), page, globalTextStyle().size) : undefined;
   syncOverflowWarning(activeRegion(), titles);
   scheduleResult();
   renderResultRegions(page, s);
@@ -2439,7 +2456,7 @@ function renderOverlay() {
 
   if (showResultOnOrig) {
     for (const r of page.regions) {
-      if (!r.text || r.style.keep) continue;
+      if (!r.text || r.style.keep || hidden.has(r)) continue;
       const preview = translatedPreview(r, s, page, titles.get(r));
       if (preview) frag.appendChild(preview);
     }
