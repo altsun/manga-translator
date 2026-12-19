@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
+import { nestedLabelDuplicates } from "../../src/nested-labels.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function syncOverflowWarning("));
@@ -37,19 +38,32 @@ function run(code, model) {
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
     "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches",
-    "keepOriginalEnabled", "globalTextStyle", "tableTitleLayouts", "activeRegion", "computeLayout", code + "\nrenderOverlay();");
-  const { compare, boxes, labels, scale, shape, keep, rot, present, cls } = model;
+    "keepOriginalEnabled", "globalTextStyle", "tableTitleLayouts", "activeRegion", "computeLayout", "nestedLabelDuplicates", code + "\nrenderOverlay();");
+  const { compare, boxes, labels, scale, shape, keep, rot, present, cls, nested } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
-  const before = JSON.stringify(r);
+  const regions = nested ? [
+    { ...r, cls: "text_free", shape: "rect", rot: 0, x: 20, y: 10, w: 75, h: 210, source: "Title", text: "Nhan de" },
+    { ...r, id: "header", cls: "text_free", shape: "rect", rot: 0, x: 27, y: 12, w: 60, h: 18,
+      source: nested === "duplicate" ? "Title" : "Subtitle", text: "Nhan de" },
+  ] : [r];
+  const before = JSON.stringify(regions);
   body(document, els, { display: { compare, showBoxes: boxes, scale } },
-    () => present ? { width: 200, height: 300, regions: [r] } : null,
+    () => present ? { width: 200, height: 300, regions } : null,
     "svg", () => "", "r", labels, noop, noop, noop, preview,
     shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion,
     pageTranslationPlacement, p => !!p, keepOriginalEnabled, () => ({size: 24}),
-    () => new Map(), () => r, () => ({size: 24}));
-  assert.equal(JSON.stringify(r), before, "guides must not modify manga data");
+    () => new Map(), () => r, () => ({size: 24}), nestedLabelDuplicates);
+  assert.equal(JSON.stringify(regions), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
+  if (nested) {
+    const shown = nested === "duplicate" ? 1 : 2;
+    assert.equal(original.filter(isBox).length, 2, "both original guides stay editable");
+    assert.equal(result.filter(isBox).length, compare ? shown : 0, "translated guides use visible label set");
+    assert.equal(original.filter(n => n.className === "preview").length, compare ? 0 : shown,
+      "single-pane preview uses the same decision");
+    return;
+  }
   assert.equal(original.filter(n => n.className === "tag").length,
     Number(present && boxes && (cls !== "text_bubble" || labels) && shape === "rect"));
   assert.equal(original.filter(n => n.className === "preview").length,
@@ -92,6 +106,10 @@ for (const cls of ["text_bubble", "text_free", "manual"]) {
   count++;
 }
 const visible = {compare: true, boxes: true, labels: false, keep: false, present: true, scale: 2, rot: 30, shape: "rect", cls: "text_bubble"};
+for (const compare of [false, true]) for (const nested of ["duplicate", "distinct"]) {
+  run(block, { ...visible, compare, nested });
+}
+console.log("Nested label guide wiring: 4 application-boundary controls.");
 for (const [old, bad, model] of [
   ['if (r.cls !== "text_bubble" || showRegionLabels) {', "if (true) {", visible],
   ['if (r.cls !== "text_bubble" || showRegionLabels) {', "if (showRegionLabels) {", {...visible, cls: "text_free"}],
@@ -284,7 +302,7 @@ let refreshStates = 0;
 function checkRefresh(code, compare, hasText, keep, hasNode) {
   const region = {...base, text: hasText ? base.text : "", style: {keep}};
   const expected = !compare && hasText && !keep && hasNode;
-  let replaced = false, removed = false;
+  let replaced = false, removed = false, added = false;
   const replacement = {};
   const current = {
     dataset: {previewFor: "r"},
@@ -292,17 +310,18 @@ function checkRefresh(code, compare, hasText, keep, hasNode) {
     remove() {removed = true;},
   };
   const get = new Function("state", "els", "translatedPreview", "activePage", "keepOriginalEnabled",
-    "tableTitleLayouts", "globalTextStyle", "syncOverflowWarning",
+    "tableTitleLayouts", "globalTextStyle", "syncOverflowWarning", "nestedLabelDuplicates",
     code + "\nreturn refreshSinglePanePreview;");
   get({display:{compare}}, {overlay:{querySelectorAll(selector) {
     assert.equal(selector, "[data-preview-for]");
     return hasNode ? [current] : [];
-  }}}, (r,s) => {
+  }, appendChild(node) { assert.equal(node, replacement); added = true; }}}, (r,s) => {
     assert.equal(r,region); assert.equal(s,2);
     return r.text && !r.style.keep ? replacement : null;
   }, () => ({ keepOriginal: false, regions: [region] }), keepOriginalEnabled,
-  () => new Map(), () => ({size: 24}), noop)(region, 2);
+  () => new Map(), () => ({size: 24}), noop, nestedLabelDuplicates)(region, 2);
   assert.equal(replaced, expected);
+  assert.equal(added, !compare && hasText && !keep && !hasNode);
   assert.equal(removed, !compare && hasNode && (!hasText || keep));
 }
 for (const compare of [true,false])
