@@ -384,6 +384,36 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
   return fringe && white * 2 > total ? [255, 255, 255] : null;
 }
 
+// A contour can enter the old radius-three donor window without touching
+// the glyph. The complete one-pixel ring is a separate white-paper witness.
+// Use this only with a nonconflicting, contour-checked mask.
+export function sealedWhitePaperColor(rgba, w, h, runs) {
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 ||
+      w * h > MAX_PIXELS || rgba?.length !== w * h * 4 || !runs?.length) return null;
+  const marks = new Uint8Array(w * h);
+  for (const [x, y, n] of runs) {
+    if (![x, y, n].every(Number.isInteger) || x < 1 || y < 1 || y + 1 >= h ||
+        n <= 0 || x + n >= w) return null;
+    for (let p = y * w + x; p < y * w + x + n; p++) marks[p] = 1;
+  }
+  let samples = 0, white = 0;
+  for (let p = 0; p < marks.length; p++) {
+    if (marks[p] !== 1) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const q = p + dy * w + dx;
+      if (marks[q] === 1) continue;
+      const k = q * 4, lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
+      const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
+      if (rgba[k + 3] !== 255 || lo < 245 || hi - lo > 2) return null;
+      if (marks[q] === 2) continue;
+      marks[q] = 2;
+      samples++;
+      if (lo === 255) white++;
+    }
+  }
+  return samples >= 16 && white * 2 > samples ? [255, 255, 255] : null;
+}
+
 function profile(gray, w, y, rows) {
   const result = new Float64Array(w);
   const entries = new Uint8Array(rows);

@@ -2,7 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
-import { applyReconstructedTexture, balloonFringePaperColor, balloonMaskPlan, balloonPaperColor, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
+import { applyReconstructedTexture, balloonFringePaperColor, balloonMaskPlan, balloonPaperColor, orderCleanupTargets, screentoneCleanup, sealedWhitePaperColor } from "./reconstruct-cleanup.js";
 import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
@@ -203,19 +203,25 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           adaptivePolarity: true,
         });
         if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
-        if (!paper && r.cls === "text_bubble" && r.bubble && !intersectsKept(cropBox)) {
+        if (!paper && !intersectsKept(cropBox)) {
           const plan = balloonMaskPlan(pixels, cropBox.w, cropBox.h, cropBox.focus, runs);
-          if (plan?.needsLegacy) {
+          const balloon = r.cls === "text_bubble" && r.bubble;
+          const sealed = plan?.runs && !plan.needsLegacy && !plan.legacyConflict &&
+            sealedWhitePaperColor(pixels, cropBox.w, cropBox.h, plan.runs);
+          if (balloon && plan?.needsLegacy) {
             // Never publish a known partial cleanup, or trade missing text
             // for artwork damage to obtain a successful region count.
             if (plan.legacyConflict) { skipped++; continue; }
             requireSparseModel = true;
-          } else if (plan?.runs) {
+          } else if (plan?.runs && (balloon || sealed)) {
             runs = plan.runs;
-            paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, runs);
-            if (!paper && !plan.legacyConflict) {
-              paper = balloonFringePaperColor(pixels, cropBox.w, cropBox.h, runs);
+            if (balloon) {
+              paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, runs);
+              if (!paper && !plan.legacyConflict) {
+                paper = balloonFringePaperColor(pixels, cropBox.w, cropBox.h, runs);
+              }
             }
+            paper ||= sealed;
           }
         }
       } catch {
