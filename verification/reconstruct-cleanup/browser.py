@@ -45,4 +45,11 @@ if __name__ == "__main__":
                    for k in ["dash", "unrelatedLine"])
         assert all(result[k]["wrong"] == 0 and result[k]["flat"] == 1 and result[k]["calls"] == 0
                    for k in ["strongContour", "faintContour231", "faintContour242", "diagonalContour", "gradientGlyph"])
+        assert result["actualMask"] == {"large": 288, "small": 60, "rim": 0, "dims": [1, 4, 512, 512]}
+        assert result["completeModel"]["calls"] == 1 and result["completeModel"]["processed"] == 1
+        assert result["completeModel"]["flat"] == 0 and result["completeModel"]["reconstructed"] == 0
+        assert result["completeModel"]["fallback"] == 0
+        assert result["completeModel"]["wrong"] == 0 and result["completeModel"]["skipped"] == 0
+        assert result["blockedModel"]["processed"] == 0 and result["blockedModel"]["skipped"] == 1
+        assert result["blockedModel"]["wrong"] == 0 and result["blockedModel"]["calls"] == 0
         browser.close()

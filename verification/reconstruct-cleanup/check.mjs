@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as app from "../../src/reconstruct-cleanup.js";
+import { checkAutomaticCompletion } from "./publication.mjs";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, completionFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -238,8 +239,75 @@ function checkContourLinks(subject) {
   return {robust,faint,fringe,nonChaining:2};
 }
 
+
+function checkBalloonCompletion(subject) {
+  const legacyRuns = f=>inkMaskRuns(f.original,f.w,f.h,{
+    focus:f.focus,adaptivePolarity:true,inpaintFringe:true,
+  });
+  const drop = (runs, xx, yy) => runs.flatMap(([x,y,n]) =>
+    y===yy && xx>=x && xx<x+n
+      ? [[x,y,xx-x],[xx+1,y,x+n-xx-1]].filter(([, , n])=>n>0)
+      : [[x,y,n]]);
+  let flat=0, model=0, blocked=0;
+  for(const paper of [247,255]) for(const largeWidth of [10,11,12,13])
+    for(const contour of [false,true]) {
+      const f=completionFixture({largeWidth,contour,paper}), old=legacyRuns(f);
+      assert.ok(old?.length,"legacy path must be reachable");
+      const has=(runs,x,y)=>runs?.some(([rx,ry,n])=>ry===y&&x>=rx&&x<rx+n);
+      for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++)
+        if(f.large(x,y)||f.small(x,y)) assert.ok(has(old,x,y),"legacy mask must cover both real cores");
+      const actual=subject.balloonMaskPlan(f.original,f.w,f.h,f.focus,old);
+      // All generated glyphs are detached compact envelopes. A size-safety
+      // threshold is permission to decline flat paint, not to forget a
+      // corroborated glyph. A separately drawn contour may not be erased.
+      const oversized=24*largeWidth>0.12*f.w*f.h;
+      assert.equal(actual.needsLegacy,oversized,"known omitted large glyph cannot report a complete flat mask");
+      assert.equal(actual.legacyConflict,contour,"legacy contour claims must invalidate model choice");
+      assert.deepEqual(subject.balloonPaperColor(f.original,f.w,f.h,actual.runs),[paper,paper,paper]);
+      if(!oversized) flat++;
+      else if(contour) blocked++;
+      else model++;
+      const weaker=drop(old,contour?15:10,12);
+      const incomplete=subject.balloonMaskPlan(f.original,f.w,f.h,f.focus,weaker);
+      assert.equal(incomplete.needsLegacy,false,"a partial legacy claim is not coverage evidence");
+    }
+  const f=completionFixture({});
+  const colored=f.original.slice();
+  colored.set([230,247,247,255],4*(20*f.w+45));
+  assert.equal(subject.balloonMaskPlan(colored,f.w,f.h,f.focus,legacyRuns(f)),null,
+    "unsupported chroma declines the entire contour path");
+
+  // Three ordinary dark components each under the single-component limit
+  // exceed the cumulative safe coverage. Never offer an earlier partial mask.
+  const dense=raster(56,42,(x,y)=>y>=10&&y<34&&([6,19,32].some(start=>x>=start&&x<start+11))?15:247);
+  assert.equal(subject.balloonMaskPlan(dense,56,42,f.focus),null,"aggregate cap declines the whole flat plan");
+
+  // Geometry deliberately excluded from the new credible-completion witness:
+  // a large near-whole frame, a remote thin rule, a tiny out-of-focus speck,
+  // and medium-gray-only marks. Full synthetic fallback coverage proves
+  // that coverage alone is not sufficient to turn retained art into ink.
+  const main=(x,y)=>x>=31&&x<=35&&y>=15&&y<=22;
+  const artCases=[
+    (x,y)=>x>=6&&x<50&&y>=9&&y<34&&(x===6||x===49||y===9||y===33),
+    (x,y)=>x>=9&&x<=38&&y===29,
+    (x,y)=>x===10&&y===4,
+    (x,y)=>x>=15&&x<=20&&y>=15&&y<=18,
+  ];
+  for(let i=0;i<artCases.length;i++) {
+    const art=artCases[i];
+    const image=raster(56,42,(x,y)=>x<4||main(x,y)?15:art(x,y)?(i===3?190:15):247);
+    const legacy=[];
+    for(let y=0;y<42;y++) for(let x=0;x<56;x++) if(art(x,y)||main(x,y)) legacy.push([x,y,1]);
+    const plan=subject.balloonMaskPlan(image,56,42,f.focus,legacy);
+    assert.ok(plan?.runs?.length);
+    assert.equal(plan.needsLegacy,false,"an art-only omission does not broaden cleanup");
+    assert.equal(plan.legacyConflict,true,"ambiguous retained components are not safe legacy claims");
+  }
+  return {flat,model,blocked,partialSupport:flat+model+blocked,artCases:4,wholePlanDeclines:2};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), completion:checkBalloonCompletion(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -253,7 +321,7 @@ await rejectMutation("return paper;", "return [255, 255, 255];",
   checkPaper, "observed paper swatch");
 await rejectMutation("return paper;", "return null;",
   checkPaper, "observed paper swatch");
-await rejectMutation("if (!nearPrimary) continue;", "if (true) continue;",
+await rejectMutation("if (!nearPrimary) { conflicts(mark, mark.length); continue; }", "if (true) continue;",
   checkPunctuation, "small-mark geometry");
 await rejectMutation("if (sparse && hasInkOverhang", "if (false && sparse && hasInkOverhang",
   checkOverhang, "confirmed ink overhang");
@@ -267,4 +335,10 @@ await rejectMutation("  protectFaintBoundaryLinks(gray, w, h, focus, contour, ri
   "  // weak-seam protection disabled", checkContourLinks, "witnessed faint contours");
 await rejectMutation("if (n < 3 || n > 4) continue;", "if (n < 1 || n > 4) continue;",
   checkContourLinks, "witnessed faint contours");
-console.log({...actual, mutantsRejected: 10});
+await rejectMutation("if (!lineLike && legacy && queue.subarray(0, tail).every(p => legacy[p])) needsLegacy = true;",
+  "if (false) needsLegacy = true;", checkBalloonCompletion, "known omitted large glyph");
+await rejectMutation("queue.subarray(0, tail).every(p => legacy[p])",
+  "queue.subarray(0, tail).some(p => legacy[p])", checkBalloonCompletion, "partial legacy claim");
+await rejectMutation("return { runs, needsLegacy, legacyConflict };",
+  "return { runs, needsLegacy, legacyConflict: false };", checkBalloonCompletion, "legacy contour claims");
+console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 13});

@@ -109,3 +109,13 @@ export function contourLinkFixture({tones=[242,242,242], transpose=false, diagon
   return {w,h,focus,lobe,rim,core,chainedInk,artwork,
     original:raster(w,h,before),truth:raster(w,h,artwork)};
 }
+
+export function completionFixture({largeWidth=12,contour=false,paper=247}={}) {
+  const w=56,h=42,focus={x:6,y:6,w:44,h:30},start=contour?15:10;
+  const large=(x,y)=>x>=start&&x<start+largeWidth&&y>=9&&y<33;
+  const small=(x,y)=>x>=33&&x<38&&y>=14&&y<26;
+  const art=(x,y)=>x<4||contour&&x>=7&&x<=11&&y>=12&&y<=24?15:
+    contour&&x>=4&&x<=6&&y===18?220:paper;
+  const original=raster(w,h,(x,y)=>large(x,y)||small(x,y)?15:art(x,y));
+  return {w,h,focus,original,truth:raster(w,h,art),large,small,art};
+}

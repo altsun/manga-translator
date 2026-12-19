@@ -248,3 +248,57 @@ expectations and the ORT double are local; a pixel-perfect verified-flat
 result cannot use that double. These are contracts for the generated geometry
 and known pixels, not semantic segmentation for natural artwork, a broader
 cutoff, or guarantees about every JPEG edge and contour shape.
+
+## Completion arbitration for corroborated large ink (0.14.19)
+
+**Failure witness.** On the exact previous head, `inpaintImage` executing its
+flat path against the synthetic 56×42 immutable source reports one processed,
+one flat and zero skipped targets. Independent source geometry identifies 288
+incorrect output pixels: the 12×24 dark glyph survives while the detached
+5×12 glyph is removed. The prior sparse mask contains all 288 and all 60
+dark pixels, even though its flat-paper gate correctly declines. Both the
+failure and the authorized complete glyph union are reproducible from
+`completionFixture`, where surrounding paper is known by construction.
+
+**Completion rule.** A detached compact dark component overlapping focus,
+too large for the contour-flat bypass but fully covered by the legacy sparse
+mask, is a credible omitted stroke. A partial sparse overlap is not sufficient.
+On a full witness, no flat or texture bypass may report the region complete:
+reuse the existing sparse-model mask, unchanged in size. If that mask claims
+verified contour or other deliberately excluded artwork, report a skip before
+any paint for the target. No broader geometric fill is introduced. The checks
+apply even if swatch verification would itself have failed and the partial
+contour mask would otherwise have gone to LaMa.
+
+Other rejection modes and their intended boundaries:
+
+| Rejection | Policy and check |
+| --- | --- |
+| Crop rim, focal position, near-whole frames | Preserve protected contour and deliberately retained geometry; an unrelated retained shape alone never widens paint. A conflicting legacy route skips. |
+| Tiny/long/aspect | Existing positive corroboration for detached marks and short line-like glyphs remains required. A remote or long graphic without independent evidence remains unclaimed even if an ordinary mask intersects it. |
+| Per-component/aggregate area | Cap applies only to deterministic paint. Independently confirmed whole large core requires the legacy route. Exceeding the aggregate cap means no partial contour-flat plan. |
+| Chroma/paper/polarity | A non-neutral sample declines the whole contour plan; a bright or gray component with no dark core has no independent contour-ink claim. Established ordinary and geometric fallbacks are unchanged. |
+| Unavailable or incomplete sparse support | No new permission to grow a mask or relabel uncertain art. This does not certify OCR/intent for every possible mark. |
+
+**Runnable evidence.** `node verification/reconstruct-cleanup/check.mjs` runs
+16 bounded states (8 flats, 4 full model routes, 4 conflicts), an incomplete
+legacy-coverage control for each state, four excluded-art controls and two
+whole-plan declines. The oracle obtains flat paper, glyph membership,
+artwork and the actual crop from independently drawn geometry; three new
+mutants suppress complete-model arbitration, accept partial coverage, or
+erase a contour conflict. In `publication.mjs` both actual app automatic
+entry functions (single and queue) and the actual raster publication wrapper
+are extracted from current app source and wired to the real coordinator with
+local UI/I/O doubles. Ten states check complete, skipped/mixed, failed and
+preserved raster outcomes. Removing the automatic skip gate causes forbidden
+persistence in both independent entry paths. This is a wiring/contract test,
+not OCR, image encoding or UI layout coverage.
+
+The optional offline `browser.py` workload uses native Canvas and a
+recording ORT double to read actual mask tensor cells for every core pixel:
+288 large and 60 small are present, zero rim pixels are authorized. With the
+fake result supplying independently known paper, all pixels must match the
+expected raster. For the blocked route, exact black/gray/original RGBA bytes
+must remain unchanged and the model must not run. No check uses a real
+project file, learned model, network or saved editor state, and none asserts
+that LaMa always reconstructs the true background.

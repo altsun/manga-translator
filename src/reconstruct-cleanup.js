@@ -18,6 +18,13 @@ function sampleGray(rgba, w, h) {
 // Near-white speech balloons may have a dark contour inside the detector crop.
 // Any non-white connected component touching the crop edge remains original.
 export function balloonInk(rgba, w, h, focus) {
+  return balloonMaskPlan(rgba, w, h, focus)?.runs ?? null;
+}
+
+// The contour-aware mask and the legacy sparse mask use different evidence.
+// A whole ink component witnessed by both must not disappear from the cleanup
+// route simply because it is too large for the deterministic flat bypass.
+export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
   const gray = sampleGray(rgba, w, h);
   if (!gray || !focus || gray.reduce((n, x) => n + (x >= 245), 0) * 100 < gray.length * 55) {
     return null;
@@ -53,6 +60,14 @@ export function balloonInk(rgba, w, h, focus) {
   const robustRimTail = rimTail;
   protectFaintBoundaryLinks(gray, w, h, focus, contour, rimQueue, robustRimTail, queueRim);
   traceRimFrom(robustRimTail);
+  const legacy = legacyRuns?.length ? new Uint8Array(gray.length) : null;
+  if (legacy) for (const [x, y, n] of legacyRuns) legacy.fill(1, y * w + x, y * w + x + n);
+  let needsLegacy = false;
+  let legacyConflict = legacy ? contour.some((p, i) => p && legacy[i]) : false;
+  const conflicts = (mark, length) => {
+    if (!legacy || legacyConflict) return;
+    for (let i = 0; i < length; i++) if (legacy[mark[i]]) { legacyConflict = true; break; }
+  };
   const selected = new Uint8Array(gray.length);
   const seen = new Uint8Array(gray.length);
   const queue = new Int32Array(gray.length);
@@ -82,9 +97,18 @@ export function balloonInk(rgba, w, h, focus) {
       }
     }
     const cw = maxX - minX + 1, ch = maxY - minY + 1;
-    if (boundary || !dark || !focusHit || tail * 100 > gray.length * 12 ||
-        (cw * 4 >= w * 3 && ch * 2 >= h)) continue;
+    if (boundary || !dark || !focusHit || (cw * 4 >= w * 3 && ch * 2 >= h)) {
+      conflicts(queue, tail);
+      continue;
+    }
     const lineLike = cw > ch * 8 && ch <= 3 || ch > cw * 8 && cw <= 3;
+    if (tail * 100 > gray.length * 12) {
+      // A legacy halo grazing a component is not a coverage witness. Every
+      // core pixel of this compact, unprotected component must be supported.
+      if (!lineLike && legacy && queue.subarray(0, tail).every(p => legacy[p])) needsLegacy = true;
+      else conflicts(queue, tail);
+      continue;
+    }
     if (tail < 3 || lineLike) {
       const horizontal = cw >= ch;
       const major = Math.max(cw, ch);
@@ -95,14 +119,17 @@ export function balloonInk(rgba, w, h, focus) {
           mark: queue.slice(0, tail),
           line: lineLike ? { horizontal, minX, maxX, minY, maxY } : null,
         });
-      }
+      } else conflicts(queue, tail);
       continue;
     }
     pixels += tail;
-    if (pixels * 100 > gray.length * 32) return null;
+    if (pixels * 100 > gray.length * 32) return needsLegacy ? { runs: null, needsLegacy, legacyConflict: true } : null;
     for (let p = 0; p < tail; p++) selected[queue[p]] = 1;
   }
-  if (!pixels) return null;
+  if (!pixels) {
+    for (const { mark } of punctuation) conflicts(mark, mark.length);
+    return needsLegacy ? { runs: null, needsLegacy, legacyConflict } : null;
+  }
   // Appearance alone cannot distinguish punctuation from artwork. Only admit
   // bounded detached marks corroborated by primary ink. Value 2 cannot
   // corroborate another mark (no chain toward the border).
@@ -114,9 +141,9 @@ export function balloonInk(rgba, w, h, focus) {
           if (selected[yy * w + xx] === 1) return true;
       return false;
     });
-    if (!nearPrimary) continue;
+    if (!nearPrimary) { conflicts(mark, mark.length); continue; }
     pixels += mark.length;
-    if (pixels * 100 > gray.length * 32) return null;
+    if (pixels * 100 > gray.length * 32) return needsLegacy ? { runs: null, needsLegacy, legacyConflict: true } : null;
     for (const p of mark) selected[p] = 2;
   }
   let fringe = selected;
@@ -141,7 +168,7 @@ export function balloonInk(rgba, w, h, focus) {
       runs.push([start, y, x - start + 1]);
     }
   }
-  return runs;
+  return { runs, needsLegacy, legacyConflict };
 }
 
 // Do not flood all antialias pixels as rim connectivity: that can preserve

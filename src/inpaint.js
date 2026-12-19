@@ -2,7 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
-import { applyReconstructedTexture, balloonInk, balloonPaperColor, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
+import { applyReconstructedTexture, balloonMaskPlan, balloonPaperColor, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
 import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
@@ -191,6 +191,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     const cropBox = r.shape === "rect" && !r.rot ? cleanupCrop(r, W, H) : null;
     let runs = null;
     let paper = null;
+    let requireSparseModel = false;
     if (cropBox && cropBox.w >= 5 && cropBox.h >= 5 && cropBox.w * cropBox.h <= 262144) {
       try {
         // Analyse beyond the tight detector edge so clipped glyph strokes are
@@ -203,10 +204,15 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         });
         if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
         if (!paper && r.cls === "text_bubble" && r.bubble && !intersectsKept(cropBox)) {
-          const precise = balloonInk(pixels, cropBox.w, cropBox.h, cropBox.focus);
-          if (precise) {
-            runs = precise;
-            paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, precise);
+          const plan = balloonMaskPlan(pixels, cropBox.w, cropBox.h, cropBox.focus, runs);
+          if (plan?.needsLegacy) {
+            // Never publish a known partial cleanup, or trade missing text
+            // for artwork damage to obtain a successful region count.
+            if (plan.legacyConflict) { skipped++; continue; }
+            requireSparseModel = true;
+          } else if (plan?.runs) {
+            runs = plan.runs;
+            paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, runs);
           }
         }
       } catch {
@@ -214,7 +220,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       }
     }
 
-    if (!paper && cropBox) {
+    if (!paper && !requireSparseModel && cropBox) {
       const sample = cleanupCrop(r, W, H, 12);
       if (sample && sample.w * sample.h <= 262144 && !intersectsKept(sample)) {
         try {
