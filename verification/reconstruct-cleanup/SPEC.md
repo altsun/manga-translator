@@ -71,3 +71,9 @@ needed for the regression page.
 - The inset is attempted first; if it overflows, the existing full-frame
   layout is returned. An independent measured witness verifies a fitting
   original frame and an overflowing inset frame.
+
+- Light-gray contour links and diagonal glyph fringe are checked separately.
+  The bounded fixture crosses nine gray levels with two independently drawn
+  topologies: a side-connected link to the rim versus a diagonal isolated
+  glyph fringe. The oracle expects a robust rim link only below 231; the isolated
+  glyph's diagonal fringe is eligible below 245 and white paper is retained. Faint 231–244 samples alone do not establish rim topology; treating them as a bridge reattached legitimate ink to the contour on the reported page.

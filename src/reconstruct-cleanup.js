@@ -23,6 +23,26 @@ export function balloonInk(rgba, w, h, focus) {
     return null;
   }
   const coreCutoff = 210;
+  // The contour can contain medium gray links. Trace side-connected contour
+  // topology separately, while keeping the darker core and diagonal glyph fringe.
+  const contour = new Uint8Array(gray.length);
+  const rimQueue = new Int32Array(gray.length);
+  let rimTail = 0;
+  const queueRim = (p) => {
+    // Very faint halos are restoration fringe, not evidence of a contour bridge.
+    if (contour[p] || gray[p] >= 231) return;
+    contour[p] = 1;
+    rimQueue[rimTail++] = p;
+  };
+  for (let x = 0; x < w; x++) { queueRim(x); queueRim((h - 1) * w + x); }
+  for (let y = 1; y < h - 1; y++) { queueRim(y * w); queueRim(y * w + w - 1); }
+  for (let j = 0; j < rimTail; j++) {
+    const p = rimQueue[j], x = p % w, y = Math.floor(p / w);
+    if (x) queueRim(p - 1);
+    if (x + 1 < w) queueRim(p + 1);
+    if (y) queueRim(p - w);
+    if (y + 1 < h) queueRim(p + w);
+  }
   const selected = new Uint8Array(gray.length);
   const seen = new Uint8Array(gray.length);
   const queue = new Int32Array(gray.length);
@@ -36,7 +56,7 @@ export function balloonInk(rgba, w, h, focus) {
     let minX = w, maxX = -1, minY = h, maxY = -1;
     for (let p = 0; p < tail; p++) {
       const q = queue[p], x = q % w, y = Math.floor(q / w);
-      boundary ||= x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
+      boundary ||= contour[q] || x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       dark ||= gray[q] <= 175;
@@ -62,10 +82,11 @@ export function balloonInk(rgba, w, h, focus) {
     const next = fringe.slice();
     for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
       const p = y * w + x;
-      if (gray[p] < coreCutoff || gray[p] >= 245) continue;
-      const around = [p - 1, p + 1, p - w, p + w];
+      if (contour[p] || gray[p] < coreCutoff || gray[p] >= 245) continue;
+      const around = [p - 1, p + 1, p - w, p + w,
+        p - w - 1, p - w + 1, p + w - 1, p + w + 1];
       if (around.some(q => fringe[q]) &&
-          !around.some(q => gray[q] < coreCutoff && !selected[q])) next[p] = 1;
+          !around.some(q => contour[q] || gray[q] < coreCutoff && !selected[q])) next[p] = 1;
     }
     fringe = next;
   }

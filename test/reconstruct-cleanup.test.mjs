@@ -167,3 +167,23 @@ test("a full stripe repair wins over a partial model pixel in both target orders
   const flat={paper:[255,255,255]};
   assert.deepEqual(orderCleanupTargets([flat,full,partial]),[partial,full,flat]);
 });
+
+
+test("rim topology can use gray links while the glyph fringe admits diagonal samples", () => {
+  const w = 56, h = 42, focus = {x:6,y:6,w:44,h:30};
+  const picked = (runs,x,y) => (runs || []).some(([l,row,len]) => row===y && x>=l && x<l+len);
+  let states = 0;
+  for (const intensity of [211, 220, 230, 231, 242, 243, 244, 245, 255]) {
+    const blocked = intensity < 231;
+    const bridge = raster(w,h,(x,y) => x<=3 || x>=7 && x<=11 && y>=12 && y<=24 ?
+      15 : x>=4 && x<=6 && y===18 ? intensity : 255);
+    assert.equal(picked(balloonInk(bridge,w,h,focus),8,16),!blocked);
+    const diagonal = raster(w,h,(x,y) => x<=3 || x>=15 && x<=19 && y>=12 && y<=24 ?
+      15 : x===20 && y===25 ? intensity : 255);
+    const runs=balloonInk(diagonal,w,h,focus);
+    assert.ok(picked(runs,17,18));
+    assert.equal(picked(runs,20,25),intensity<245);
+    states+=2;
+  }
+  assert.equal(states,18);
+});
