@@ -16,7 +16,7 @@ function fixture(colors) {
   for (let y = 0; y < h; y++) write([2, y], ink);
   return rgba;
 }
-const expect = white => white > ring.length / 2 ? wht.slice(0, 3) : null;
+const expect = white => white >= 14 ? wht.slice(0, 3) : null;
 assert.equal(ring.length, 20);
 let accepted = 0;
 for (let bits = 0; bits < 4096; bits++) {
@@ -24,9 +24,9 @@ for (let bits = 0; bits < 4096; bits++) {
   const whites = 8 + bits.toString(2).replaceAll("0", "").length;
   const rgba = fixture(colors);
   const before = rgba.slice();
-  assert.deepEqual(sealedWhitePaperColor(rgba, w, h, runs), expect(whites), "strict ring majority");
+  assert.deepEqual(sealedWhitePaperColor(rgba, w, h, runs), expect(whites), "minimum local near-white ratio");
   assert.deepEqual(rgba, before, "classification never changes input");
-  accepted += Number(whites > 10);
+  accepted += Number(expect(whites) !== null);
 }
 for (let i = 0; i < ring.length; i++) for (const fault of faults) {
   const colors = ring.map((_, j) => i === j ? fault : wht);
@@ -56,8 +56,21 @@ for (let n = 0; n <= 16; n++) {
     for (const [x, y, size] of two) for (let j = 0; j < size; j++) {
       rgba.set(ink, 4 * (y * tw + x + j));
     }
-    assert.deepEqual(sealedWhitePaperColor(rgba, tw, th, two), n >= 6 ? [255, 255, 255] : null,
+    assert.deepEqual(sealedWhitePaperColor(rgba, tw, th, two), n >= 11 ? [255, 255, 255] : null,
       "global majority cannot overrule a disconnected off-white local field");
   }
 }
 console.log("sealed white paper: 34 two-component boundary cases, including a rejected aggregate-only mutant witness");
+
+const q253 = [253, 253, 253, 255];
+let mixtures = 0;
+for (let exact = 0; exact <= ring.length; exact++) {
+  for (let near = 0; exact + near <= ring.length; near++) {
+    const colors = ring.map((_, i) => i < exact ? wht : i < exact + near ? q253 : gray);
+    const proven = exact >= 7 && exact + near >= 14;
+    assert.deepEqual(sealedWhitePaperColor(fixture(colors), w, h, runs),
+      proven ? [255, 255, 255] : null, "independent modest scanning-fringe tolerance");
+    mixtures++;
+  }
+}
+console.log(`sealed white paper: ${mixtures} exact-white / near-white ring mixtures`);

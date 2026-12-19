@@ -396,7 +396,7 @@ export function sealedWhitePaperColor(rgba, w, h, runs) {
         n <= 0 || x + n >= w) return null;
     for (let p = y * w + x; p < y * w + x + n; p++) marks[p] = 1;
   }
-  let samples = 0, white = 0, stamp = 0;
+  let samples = 0, stamp = 0;
   const queue = new Int32Array(marks.length);
   const donorStamp = new Uint32Array(marks.length);
   for (let seed = 0; seed < marks.length; seed++) {
@@ -404,7 +404,7 @@ export function sealedWhitePaperColor(rgba, w, h, runs) {
     queue[0] = seed;
     marks[seed] = 2;
     stamp++;
-    let tail = 1, localSamples = 0, localWhite = 0;
+    let tail = 1, localSamples = 0, localWhite = 0, localNearWhite = 0;
     for (let i = 0; i < tail; i++) {
       const p = queue[i];
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -424,16 +424,18 @@ export function sealedWhitePaperColor(rgba, w, h, runs) {
         donorStamp[q] = stamp;
         localSamples++;
         if (lo === 255) localWhite++;
-        if (!previous) {
-          samples++;
-          if (lo === 255) white++;
-        }
+        if (lo >= 253) localNearWhite++;
+        if (!previous) samples++;
       }
     }
-    // A white field around another letter cannot authorize this component.
-    if (!localSamples || localWhite * 3 < localSamples) return null;
+    // A neighboring glyph cannot lend donors. For each component, require
+    // at least two thirds within two RGB levels of white, including at
+    // least one third exact-white anchors. Scanned paper need not be 255
+    // everywhere, but a coherent off-white field cannot pass.
+    if (!localSamples || localNearWhite * 3 < localSamples * 2 ||
+        localWhite * 3 < localSamples) return null;
   }
-  return samples >= 16 && white * 2 > samples ? [255, 255, 255] : null;
+  return samples >= 16 ? [255, 255, 255] : null;
 }
 
 function profile(gray, w, y, rows) {
