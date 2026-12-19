@@ -147,7 +147,6 @@ test("fresh Gemini crop replies keep only that bubble's source-backed heart", as
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, options) => {
     const parts = JSON.parse(options.body).contents[0].parts;
-    assert.match(parts[0].text, /blue divider[\s\S]*never use letters or numbers/);
     assert.match(parts[0].text, /own line below the translation/);
     assert.match(parts[0].text, /Do not add hearts/);
     const response = {

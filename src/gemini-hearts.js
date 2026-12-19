@@ -34,20 +34,3 @@ export function reconcileGeminiHearts(source, translation) {
   const translated = preserveTrailingNumber(spoken, hearts(text).length ? strip(text) : text);
   return translated ? [translated, ...suffix].join("\n") : "";
 }
-
-// Admit only a small strip beneath the existing crop, within its own detected
-// balloon. A competing text rectangle can only shorten or veto that strip.
-export function geminiHeartBandEnd(box, bubble, bottom, left, right, imageHeight, neighbors) {
-  const valid = r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0;
-  if (!valid(box) || !valid(bubble) || ![bottom, left, right, imageHeight].every(Number.isFinite) ||
-      right <= left || bubble.x > box.x || bubble.y > box.y ||
-      bubble.x + bubble.w < box.x + box.w || bubble.y + bubble.h < box.y + box.h) return bottom;
-  let end = Math.max(bottom, Math.min(imageHeight, Math.floor(bubble.y + bubble.h - 2),
-    bottom + Math.min(44, Math.ceil(box.h * .4))));
-  for (const other of neighbors) {
-    if (!valid(other) || other.x >= right || other.x + other.w <= left ||
-        other.y >= end || other.y + other.h <= bottom) continue;
-    end = Math.max(bottom, Math.min(end, Math.floor(other.y - 2)));
-  }
-  return end;
-}

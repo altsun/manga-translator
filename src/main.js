@@ -55,7 +55,7 @@ import {
   normalizeGeminiKeyedMap,
   translateGeminiTargets,
 } from "./gemini-batch.js";
-import { geminiHeartBandEnd, sameGeminiHeartMarks } from "./gemini-hearts.js";
+import { sameGeminiHeartMarks } from "./gemini-hearts.js";
 import { automaticMessage, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
@@ -4424,26 +4424,18 @@ async function buildGeminiCropImages(page, targets, keys) {
     const cropY = Math.max(0, Math.floor(b.y - 4));
     const cropW = Math.max(1, Math.min(W, Math.ceil(b.x + b.w + 4)) - cropX);
     const cropH = Math.max(1, Math.min(H, Math.ceil(b.y + b.h + 4)) - cropY);
-    const bottom = cropY + cropH;
-    const bandEnd = r.cls === "text_bubble" && r.bubble
-      ? geminiHeartBandEnd(b, r.bubble, bottom, cropX, cropX + cropW, H,
-        page.regions.filter(other => other !== r).map(regionBounds))
-      : bottom;
-    const bandH = bandEnd - bottom;
     let scale = Math.min(6, Math.max(1, 480 / Math.max(cropW, cropH)));
     if (cropH * scale < 64) scale = Math.min(6, 64 / cropH);
     if (cropW * scale > 800) scale = 800 / cropW;
-    if ((cropH + bandH) * scale > 640) scale = 640 / (cropH + bandH);
+    if (cropH * scale > 640) scale = 640 / cropH;
     scale = Math.max(0.1, scale);
     const bodyW = Math.max(1, Math.round(cropW * scale));
     const bodyH = Math.max(1, Math.round(cropH * scale));
-    const bandDisplayH = bandH ? Math.max(1, Math.round(bandH * scale)) : 0;
-    const divider = bandH ? 3 : 0;
     const margin = 14;
     const headerH = 44;
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(220, bodyW + margin * 2);
-    canvas.height = headerH + bodyH + divider + bandDisplayH + margin * 2;
+    canvas.height = headerH + bodyH + margin * 2;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -4459,15 +4451,9 @@ async function buildGeminiCropImages(page, targets, keys) {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, cropX, cropY, cropW, cropH, bodyX, bodyY, bodyW, bodyH);
-    if (bandH) {
-      ctx.fillStyle = "#2563eb";
-      ctx.fillRect(bodyX, bodyY + bodyH, bodyW, divider);
-      ctx.drawImage(img, cropX, bottom, cropW, bandH,
-        bodyX, bodyY + bodyH + divider, bodyW, bandDisplayH);
-    }
     ctx.strokeStyle = "#7c3aed";
     ctx.lineWidth = 3;
-    ctx.strokeRect(bodyX - 1.5, bodyY - 1.5, bodyW + 3, bodyH + divider + bandDisplayH + 3);
+    ctx.strokeRect(bodyX - 1.5, bodyY - 1.5, bodyW + 3, bodyH + 3);
     return canvas.toDataURL("image/png");
   });
 }
