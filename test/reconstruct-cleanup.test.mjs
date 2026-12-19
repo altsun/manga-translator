@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { balloonInk, balloonLayoutBox, screentoneCleanup } from "../src/reconstruct-cleanup.js";
+
+function raster(w, h, value) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (y * w + x) * 4;
+    out.set([value(x, y), value(x, y), value(x, y), 255], p);
+  }
+  return out;
+}
+const pixel = (a, w, x, y) => a[(y * w + x) * 4];
+
+test("only enclosed dark marks are erased on neutral balloon paper", () => {
+  const w = 56, h = 42;
+  const glyph = (x, y) => x >= 15 && x <= 19 && y >= 12 && y <= 24;
+  const border = (x, y) => x < 3 || y === 35 && x < 26;
+  const original = raster(w, h, (x, y) => glyph(x, y) || border(x, y) ? 15 : 255);
+  const runs = balloonInk(original, w, h, { x: 8, y: 6, w: 32, h: 32 });
+  const mask = new Set(runs.flatMap(([x, y, n]) => Array.from({ length: n }, (_, k) => y * w + x + k)));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    assert.equal(mask.has(y * w + x), glyph(x, y));
+  }
+  const color = original.slice();
+  color.set([255, 192, 192, 255], (16 * w + 16) * 4);
+  assert.equal(balloonInk(color, w, h, { x: 8, y: 6, w: 32, h: 32 }), null);
+});
+
+test("rebuilds a vertically graded stripe without touching outside the text box", () => {
+  const w = 84, h = 84, box = { x: 6, y: 20, w: 72, h: 44 };
+  const underlying = (x, y) => [29, 94, 117, 44][x % 4] + y;
+  const defect = (x, y) => x >= 16 && x < 66 && y > 28 && y < 53 &&
+    ((x % 13) < 4 || (y % 9) < 2);
+  const original = raster(w, h, (x, y) => defect(x, y) ? 255 : underlying(x, y));
+  const patch = screentoneCleanup(original, w, h, box);
+  assert.ok(patch);
+  let repaired = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (defect(x, y)) {
+      assert.equal(pixel(patch, w, x, y), underlying(x, y));
+      repaired++;
+    } else assert.equal(pixel(patch, w, x, y), pixel(original, w, x, y));
+  }
+  assert.ok(repaired > 100);
+  const horizontal = raster(w, h, (x, y) => y % 2 ? 70 : 165);
+  const mismatched = raster(w, h, (x, y) => y < 64 ? underlying(x, y) : underlying(x + 2, y));
+  const opaqueShape = raster(w, h, (x, y) => x >= 6 && x < 78 && y >= 20 && y < 64 ? 230 : underlying(x, y));
+  for (const negative of [horizontal, mismatched, opaqueShape]) {
+    assert.equal(screentoneCleanup(negative, w, h, box), null);
+  }
+  assert.equal(screentoneCleanup(original, w, h, { ...box, y: 1 }), null);
+});
+
+test("bounded layout contract: only automatic, centered balloon text gets a gutter", () => {
+  const variants = [
+    [true,{}], [false,{ cls:"text_free" }], [false,{ shape:"quad" }],
+    [false,{rot:12}], [false,{translationPosition:{x:60,y:60}}],
+    [false,{style:{autoFit:false}}], [false,{style:{autoFit:true,align:"left"}}],
+    [false,{style:{autoFit:true,manualStyleKeys:["size"]}}],
+    [false,{style:{autoFit:true,outline:true}}],
+  ];
+  let count = 0, admissions = 0;
+  for (const [eligible, variation] of variants) {
+    for (const [w, h, bw, shouldTighten] of [
+      [98, 60, 100, true], [72, 60, 100, false], [18, 75, 20, false],
+      [90, 20, 100, false], [120, 98, 110, true],
+    ]) {
+      const r = {cls:"text_bubble",shape:"rect",style:{autoFit:true,align:"center"},bubble:{w:bw},...variation};
+      const actual = balloonLayoutBox(r,w,h);
+      if (eligible && shouldTighten) {
+        assert.ok(actual.w >= 16 && actual.w < w && actual.h < h);
+        admissions++;
+      } else assert.deepEqual(actual,{w,h});
+      count++;
+    }
+  }
+  assert.equal(count,45);
+  assert.equal(admissions,2);
+});

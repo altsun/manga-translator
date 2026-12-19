@@ -1,0 +1,151 @@
+// Deterministic cleanup for locally verified, reconstructible backgrounds.
+// All coordinates below are local to the immutable original-image sample.
+const MAX_PIXELS = 262144;
+const byte = (v) => Math.max(0, Math.min(255, Math.round(v)));
+
+function sampleGray(rgba, w, h) {
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 ||
+      w * h > MAX_PIXELS || rgba?.length !== w * h * 4) return null;
+  const gray = new Uint8Array(w * h);
+  for (let p = 0; p < gray.length; p++) {
+    const k = p * 4, r = rgba[k], g = rgba[k + 1], b = rgba[k + 2];
+    if (rgba[k + 3] !== 255 || Math.max(r, g, b) - Math.min(r, g, b) > 12) return null;
+    gray[p] = (r + g + b + 1) / 3;
+  }
+  return gray;
+}
+
+// Near-white speech balloons may have a dark contour inside the detector crop.
+// Any non-white connected component touching the crop edge remains original.
+export function balloonInk(rgba, w, h, focus) {
+  const gray = sampleGray(rgba, w, h);
+  if (!gray || !focus || gray.reduce((n, x) => n + (x >= 245), 0) * 100 < gray.length * 55) {
+    return null;
+  }
+  const selected = new Uint8Array(gray.length);
+  const seen = new Uint8Array(gray.length);
+  const queue = new Int32Array(gray.length);
+  const fx = focus.x + focus.w, fy = focus.y + focus.h;
+  let pixels = 0;
+  for (let seed = 0; seed < gray.length; seed++) {
+    if (seen[seed] || gray[seed] >= 243) continue;
+    queue[0] = seed;
+    seen[seed] = 1;
+    let tail = 1, boundary = false, dark = false, focusHit = false;
+    let minX = w, maxX = -1, minY = h, maxY = -1;
+    for (let p = 0; p < tail; p++) {
+      const q = queue[p], x = q % w, y = Math.floor(q / w);
+      boundary ||= x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      dark ||= gray[q] <= 175;
+      focusHit ||= x >= focus.x && x < fx && y >= focus.y && y < fy;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(y + 1, h - 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(x + 1, w - 1); xx++) {
+          const k = yy * w + xx;
+          if (!seen[k] && gray[k] < 243) { seen[k] = 1; queue[tail++] = k; }
+        }
+      }
+    }
+    const cw = maxX - minX + 1, ch = maxY - minY + 1;
+    if (boundary || !dark || !focusHit || tail < 3 ||
+        tail * 100 > gray.length * 12 || (cw * 4 >= w * 3 && ch * 2 >= h) ||
+        (cw > ch * 8 && ch <= 3) || (ch > cw * 8 && cw <= 3)) continue;
+    pixels += tail;
+    if (pixels * 100 > gray.length * 32) return null;
+    for (let p = 0; p < tail; p++) selected[queue[p]] = 1;
+  }
+  if (!pixels) return null;
+  const runs = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!selected[y * w + x]) continue;
+      const start = x;
+      while (x + 1 < w && selected[y * w + x + 1]) x++;
+      runs.push([start, y, x - start + 1]);
+    }
+  }
+  return runs;
+}
+
+function profile(gray, w, y, rows) {
+  const result = new Float64Array(w);
+  const entries = new Uint8Array(rows);
+  for (let x = 0; x < w; x++) {
+    for (let k = 0; k < rows; k++) entries[k] = gray[(y + k) * w + x];
+    entries.sort();
+    result[x] = (entries[rows >> 1] + entries[(rows - 1) >> 1]) / 2;
+  }
+  return result;
+}
+
+function textureAgreement(top, bottom, lo, hi) {
+  let aa = 0, bb = 0, ab = 0, oscillations = 0, last = 0;
+  for (let x = lo + 1; x < hi; x++) {
+    const a = top[x] - top[x - 1], b = bottom[x] - bottom[x - 1];
+    aa += a * a; bb += b * b; ab += a * b;
+    const sign = a > 14 ? 1 : a < -14 ? -1 : 0;
+    if (sign && last && sign !== last) oscillations++;
+    if (sign) last = sign;
+  }
+  const n = hi - lo - 1;
+  return aa >= n * 300 && bb >= n * 300 && ab > 0 && ab * ab >= aa * bb * 0.56 &&
+    oscillations * 4 >= n;
+}
+
+// Replace only within the focus rectangle and only in locally verified
+// vertical screentone blocks. Same-column interpolation preserves phase.
+export function screentoneCleanup(rgba, w, h, focus) {
+  const gray = sampleGray(rgba, w, h);
+  if (!gray || !focus) return null;
+  const { x, y, w: ww, h: hh } = focus;
+  const rows = 8, gap = 2, y0 = y - gap - rows, y1 = y + hh + gap;
+  if (![x, y, ww, hh].every(Number.isInteger) || ww < 36 || hh < 24 ||
+      x < 0 || x + ww > w || y0 < 0 || y1 + rows > h) return null;
+  const top = profile(gray, w, y0, rows), bot = profile(gray, w, y1, rows);
+  if (!textureAgreement(top, bot, x, x + ww)) return null;
+  const trusted = new Uint8Array(ww);
+  const block = 16;
+  let cols = 0;
+  for (let k = 0; k < ww; k += block) {
+    const end = Math.min(k + block, ww);
+    if (!textureAgreement(top, bot, Math.max(x, x + k - 4), Math.min(x + ww, x + end + 4))) continue;
+    trusted.fill(1, k, end); cols += end - k;
+  }
+  if (cols * 100 < ww * 85) return null;
+  const output = new Uint8ClampedArray(rgba);
+  let changed = 0, retained = 0;
+  for (let j = 0; j < hh; j++) {
+    const f = (y + j - (y0 + (rows - 1) / 2)) / (y1 - y0);
+    for (let k = 0; k < ww; k++) {
+      if (!trusted[k]) continue;
+      const column = x + k, p = (y + j) * w + column;
+      const estimate = byte(top[column] * (1 - f) + bot[column] * f);
+      const delta = Math.abs(gray[p] - estimate);
+      if (delta <= 12) { retained++; continue; }
+      const edge = Math.min(k + 1, ww - k, j + 1, hh - j);
+      const weight = Math.min(1, edge / 4);
+      for (let q = 0; q < 3; q++) output[p * 4 + q] = byte(rgba[p * 4 + q] * (1 - weight) + estimate * weight);
+      changed++;
+    }
+  }
+  // A whole-box mismatch is not lettering; prefer the original LaMa path.
+  if (!changed || retained * 100 < cols * hh * 25) return null;
+  return output;
+}
+
+
+// Centered automatic lettering near a detected balloon's edges needs an
+// interior gutter. Do not move guides, source masks, or manually moved text.
+export function balloonLayoutBox(region, width, height) {
+  const { style, bubble } = region;
+  const normal = { w: width, h: height };
+  if (region.cls !== "text_bubble" || !bubble || region.shape !== "rect" ||
+      region.rot || region.translationPosition || !style?.autoFit || style.keep ||
+      style.outline || (style.align && style.align !== "center") ||
+      style.manualStyleKeys?.includes("size") ||
+      ![width, height, bubble.w].every(Number.isFinite) ||
+      width < 28 || height < 24 || bubble.w <= 0 || width * 100 < bubble.w * 85) return normal;
+  const w = Math.max(16, Math.min(width, bubble.w) - 2 * Math.max(4, Math.round(bubble.w * 0.08)));
+  return { w, h: height - 4 };
+}

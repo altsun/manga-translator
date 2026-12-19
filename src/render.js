@@ -14,6 +14,7 @@ import {
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 import { planTableTitleLayouts } from "./table-title-layout.js";
 import { cleanupCrop } from "./cleanup-policy.js";
+import { balloonLayoutBox } from "./reconstruct-cleanup.js";
 import { paperNumberRegion, repairPaperGhostPixels } from "./paper-ghost.js";
 
 let measureCtx = null;
@@ -29,7 +30,8 @@ function getMeasureCtx() {
 
 export function computeLayout(region, preferredSize) {
   const ctx = getMeasureCtx();
-  const { w, h } = regionSize(region);
+  const { w: width, h: height } = regionSize(region);
+  const { w, h } = balloonLayoutBox(region, width, height);
   const s = region.style || {};
   const text = `${s.prefix || ""}${region.text || ""}${s.suffix || ""}`;
   const size = effectiveTextSize(region, preferredSize);
