@@ -60,3 +60,8 @@ canonical local file routing, synthetic filesystem aliases, no directory
 listing, and a two-file image-fixture allowlist. The private temporary
 builds must remain immutable during the browser replay. This is not a
 concurrent-filesystem or live-server security proof.
+
+Six additional abstract component-identity controls verify literal case and
+strict descendant semantics; the canonical candidate ancestor must also be
+the same filesystem directory. The different-name native junction control
+ran on Windows; no case-sensitive junction fixture was provisioned.

@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 _COMPONENT = re.compile(r"[A-Za-z0-9_@-][A-Za-z0-9_.@-]*\Z")
 _FIXTURES = {"page.png", "clean.png"}
 
+def exact_descendant(root, target):
+    return len(target) > len(root) and target[:len(root)] == root
+
 def served_file(request, static_root, fixture_root):
     """Admit a real file below its resolved root; never serve a directory."""
     try:
@@ -25,6 +28,12 @@ def served_file(request, static_root, fixture_root):
             root, parts = fixture_root, parts[1:]
         root = Path(root).resolve(strict=True)
         target = root.joinpath(*parts).resolve(strict=True)
-        return target if target.is_relative_to(root) and target.is_file() else None
+        # PureWindowsPath containment folds case. Resolved paths on a
+        # case-sensitive volume must agree literally, and the ancestor
+        # must be the same filesystem directory, not just the same spelling.
+        if not exact_descendant(root.parts, target.parts):
+            return None
+        ancestor = Path(*target.parts[:len(root.parts)])
+        return target if ancestor.samefile(root) and target.is_file() else None
     except (OSError, RuntimeError, ValueError):
         return None

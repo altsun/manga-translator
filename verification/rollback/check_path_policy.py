@@ -3,7 +3,7 @@ import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from path_policy import served_file
+from path_policy import served_file, exact_descendant
 
 with TemporaryDirectory() as directory:
     root = Path(directory).resolve()
@@ -44,3 +44,16 @@ with TemporaryDirectory() as directory:
         assert (alias / 'private.txt').is_file()
         assert served_file('/alias/private.txt', static, fixture) is None
 print('39 routing controls passed across three static roots')
+
+# Abstract resolved components: no special filesystem setup or HTTP.
+component_cases = [
+    (('top', 'Release'), ('top', 'Release', 'index.html'), True),
+    (('top', 'Release'), ('top', 'release', 'index.html'), False),
+    (('top', 'Release'), ('top', 'Release2', 'index.html'), False),
+    (('top', 'Release'), ('top', 'Release'), False),
+    (('top', 'Release'), ('other', 'Release', 'index.html'), False),
+    (('top', 'Release'), ('top', 'Release', 'folder', 'index.html'), True),
+]
+for parent, candidate, expected in component_cases:
+    assert exact_descendant(parent, candidate) == expected
+print('6 abstract component-identity cases passed')
