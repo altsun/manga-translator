@@ -330,8 +330,11 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
     mask.fill(1, y * w + x, y * w + x + n);
   }
   let total = 0, white = 0, fringe = false;
+  const closeTones = new Uint32Array(8);
   for (const [x, y, n] of runs) {
     let samples = 0, near = 0, close = 0, inner = 0, innerLight = 0;
+    let closest = 0;
+    closeTones.fill(0);
     for (let yy = Math.max(0, y - 6); yy <= Math.min(h - 1, y + 6); yy++) {
       for (let xx = Math.max(0, x - 6); xx <= Math.min(w - 1, x + n + 5); xx++) {
         const p = yy * w + xx;
@@ -343,6 +346,13 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
         if (lo >= 247) near++;
         if (lo >= 251) close++;
         if (lo === 255) white++;
+        // Uniformly off-white material immediately surrounding ink is not
+        // scanner fringe. Require that a close donor window is not almost
+        // entirely off-white, even when it passes the wider luminance vote.
+        if (Math.abs(yy - y) <= 2 && xx >= x - 2 && xx < x + n + 2) {
+          closest++;
+          if (lo >= 247 && lo < 255) closeTones[lo - 247]++;
+        }
         // A coherent off-white field touching the glyph vetoes the wider
         // vote. Distant white paper cannot outvote these closest donors.
         if (Math.abs(yy - y) <= 3 && xx >= x - 3 && xx < x + n + 3) {
@@ -364,7 +374,9 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
       }
     }
     if (samples < 16 || near * 10 < samples * 9 || close * 10 < samples * 7 ||
-        inner < 4 || innerLight * 2 <= inner) return null;
+        inner < 4 || innerLight * 2 <= inner ||
+        closest >= 16 && closeTones.some((count, i) =>
+          (count + (closeTones[i + 1] ?? 0)) * 10 >= closest * 9)) return null;
     total += samples;
   }
   // White is observed, never assumed: retain off-white or mixed balloons on

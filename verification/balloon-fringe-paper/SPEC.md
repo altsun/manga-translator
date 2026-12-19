@@ -21,7 +21,7 @@ manga and screenshot are not part of the repository.
   pixels stay outside the mask.
 
 Run `node verification/balloon-fringe-paper/check.mjs`: 1,536 combinations of
-orientation, paper, donor and seed; 96 witnesses where the old paper routes
+orientation, paper, donor and seed; 94 witnesses where the old paper routes
 both reject; four direct invalid-mask or unsafe-donor controls. The fixture's
 ground-truth mask is built from the authored glyph geometry, not from the
 implementation's paper categorization or selector.
@@ -45,6 +45,10 @@ crop used the model. In the approximate text focus there were 1,068 → 14 and
 on the top balloon's right outline. The probe is not native-browser or
 original-project acceptance and does not compare against live LaMa inference.
 
-A review regression adds 27 independently drawn coherent inner-field states.
+A review regression adds 144 independently drawn coherent inner-field states (uniform 247–254, adjacent-tone pairs, and a white control).
 A wide white background cannot authorize white over a locally off-white field;
 the original scanner positives and both private crop routes remain unchanged.
+
+The closest-donor veto also rejects a near-uniform band of two adjacent
+off-white levels even when both are bright enough for the wider vote. Scatter
+remains admissible; this is not a general material classifier.

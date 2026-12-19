@@ -53,12 +53,14 @@ for (const donor of ["colored", "dark", "transparent"]) {
 let coherentStates = 0;
 for (const cx of [21, 38, 63]) for (const cy of [21, 32, 43]) {
   const w = 96, h = 64, expectedRuns = Array.from({ length: 3 }, (_, dy) => [cx - 1, cy - 1 + dy, 3]);
-  for (const paper of [247, 248, 255]) {
+  const tones = [247, 248, 249, 250, 251, 252, 253, 254, 255];
+  const fields = [...tones.map(tone => [tone, tone]), ...tones.slice(0, 7).map(tone => [tone, tone + 1])];
+  for (const [paper, alternate] of fields) {
     const image = new Uint8ClampedArray(4 * w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const radius = Math.max(Math.abs(x - cx), Math.abs(y - cy));
       const value = x < 4 ? 30 : radius <= 1 ? 20 :
-        x === cx - 2 && y === cy ? 246 : radius <= 3 ? paper : 255;
+        x === cx - 2 && y === cy ? 246 : radius <= 3 ? ((x + y) % 2 ? alternate : paper) : 255;
       image.set([value, value, value, 255], 4 * (y * w + x));
     }
     const color = balloonFringePaperColor(image, w, h, expectedRuns);
