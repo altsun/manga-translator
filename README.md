@@ -14,7 +14,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **OCR** (Tesseract.js) theo từng vùng, kèm tiền xử lý ảnh (xám hoá + Otsu) cho chữ truyện sạch hơn.
 - **Xoá chữ AI** bằng LaMa manga (inpainting), giữ nét vẽ/viền bong bóng.
 - **Cọ tẩy trên bản dịch**: có thể tô trực tiếp trên khung bản gốc hoặc bản dịch; nét cọ được đồng bộ ở cả hai khung và luôn áp dụng lên ảnh gốc/nền sạch của trang.
-- **Xoá chữ gốc triệt để**: phân tích nới ngữ cảnh quanh vùng nhận diện để không bỏ sót nét chữ sát mép; AI dùng mask bám nét cho cả chữ tối trên nền sáng lẫn chữ sáng có viền tối trên nền tối/nhiễu, ghép mềm mép 1 px và lấy lại hạt grain từ nền sạch lân cận để không lộ quầng mịn quanh chữ; chỉ rơi về vùng chữ đầy đủ có giới hạn khi không thể tách đáng tin cậy.
+- **Xoá chữ gốc triệt để**: phân tích nới ngữ cảnh quanh vùng nhận diện để không bỏ sót nét chữ sát mép; AI dùng mask bám nét cho cả chữ tối trên nền sáng, chữ sáng có viền tối trên nền tối/nhiễu và chữ tối có viền sáng trên nền hoa văn/screentone, ghép mềm mép 1 px và lấy lại hạt grain từ nền sạch lân cận để không lộ quầng mịn quanh chữ; chỉ rơi về vùng chữ đầy đủ có giới hạn khi không thể tách đáng tin cậy.
 - **Trang mục lục / nhiều hàng**: tự tách vùng chữ ngoài bong bóng bị model gom thành cột thành từng hàng, căn cột và đồng bộ cỡ chữ tiêu đề, đồng thời giữ số trang cuối hàng; Gemini nhận từng crop tách biệt có khóa riêng, chia lô và dịch bù riêng các ô còn thiếu thay vì dừng ở trạng thái dở dang.
 - **Dịch**:
   - Offline miễn phí (Transformers.js — opus-mt Anh↔Việt).
@@ -29,7 +29,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Chuyển từ manga-reader**: nút trong trang quản lý truyện mở translator bằng liên kết một lần, ngắn hạn; không có API catalog công khai. Có thể nhập một chương, khoảng chương hoặc cả truyện, tải bù trang thiếu và giữ snapshot cũ nếu nguồn thay đổi.
 - **Thêm ảnh thủ công**: từ máy, URL ảnh trực tiếp hoặc URL trang chương qua Jina Reader (tuỳ chọn, mặc định tắt, vẫn lưu khóa như cũ). Ảnh thủ công đi vào chương nhập tay, không ghép vào chương reader.
 - **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
-- **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự khớp kiểu chữ theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font, độ đậm, màu chữ, viền và kiểu nghiêng giống ảnh gốc nhất. **Kiểu chữ mặc định của dự án** lưu cùng project và áp dụng theo từng thuộc tính với thứ tự ưu tiên: chỉnh tay > khớp được từ bản gốc > mặc định dự án > mặc định ứng dụng; có nút khôi phục mặc định ứng dụng mà vẫn giữ các phần chỉnh tay/đã khớp. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
+- **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự khớp kiểu chữ theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font, độ đậm, màu chữ, viền (kể cả viền sáng trên nền hoa văn) và kiểu nghiêng giống ảnh gốc nhất. **Kiểu chữ mặc định của dự án** lưu cùng project và áp dụng theo từng thuộc tính với thứ tự ưu tiên: chỉnh tay > khớp được từ bản gốc > mặc định dự án > mặc định ứng dụng; có nút khôi phục mặc định ứng dụng mà vẫn giữ các phần chỉnh tay/đã khớp. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
 
 ## Công nghệ
 

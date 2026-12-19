@@ -146,6 +146,37 @@ export function verifyAdaptiveInkPolicy() {
     "adaptive mode must preserve the ordinary dark-on-light result",
   );
 
+  // Dark SFX lettering with a white halo over vertical screentone: the
+  // paper-brightness gate rejects this crop, so adaptive mode retries the
+  // bounded dark components and dilates over the white outline only.
+  {
+    const w = 72, h = 40;
+    const screen = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const tone = x % 6 < 2 ? 250 : 25;
+      screen.set([tone, tone, tone, 255], (y * w + x) * 4);
+    }
+    for (let y = 10; y < 30; y++) for (let x = 29; x < 43; x++) {
+      screen.set([255, 255, 255, 255], (y * w + x) * 4);
+    }
+    for (let y = 14; y < 26; y++) for (let x = 33; x < 39; x++) {
+      screen.set([0, 0, 0, 255], (y * w + x) * 4);
+    }
+    const focus = { x: 24, y: 6, w: 26, h: 28 };
+    assert.equal(inkMaskRuns(screen, w, h, { inpaintFringe: true, focus }), null,
+      "the paper-brightness gate must still reject the busy screentone crop");
+    const cells = selected(inkMaskRuns(screen, w, h, {
+      inpaintFringe: true, focus, adaptivePolarity: true,
+    }));
+    assert.ok(cells.has(key(35, 20)), "the dark glyph core must be admitted");
+    for (let y = 10; y < 30; y++) for (let x = 29; x < 43; x++) {
+      assert.ok(cells.has(key(x, y)), `white halo pixel ${x},${y} must be dilated over`);
+    }
+    assert.equal(cells.has(key(5, 20)), false, "distant screentone stays untouched");
+    assert.equal(cells.has(key(35, 5)), false, "the crop border stays untouched");
+    assert.ok(cells.size * 100 < w * h * 60, "the halo mask must stay bounded below the full box");
+  }
+
   const inpaint = readFileSync(new URL("../../src/inpaint.js", import.meta.url), "utf8");
   const checkWiring = (source) => {
     assert.match(

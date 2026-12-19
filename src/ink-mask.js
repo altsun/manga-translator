@@ -8,6 +8,17 @@ const MAX_LIGHT_CORE_FRACTION = 30;
 const MAX_LIGHT_MASK_FRACTION = 48;
 const LIGHT_REACH = 2;
 const LIGHT_FRINGE_REACH = 4;
+// Dark lettering on artwork can carry a white outline that hides the linework
+// behind it. Its glyph cores are selected like ordinary dark ink, then one
+// bounded square dilation covers that halo without masking the whole box.
+const OUTLINE_WHITE_MIN = 242;
+const OUTLINE_INNER_RING = 2;
+const OUTLINE_OUTER_RING = 6;
+const OUTLINE_INNER_WHITE_MIN = 0.8;
+const OUTLINE_DROP = 0.25;
+const OUTLINE_MIN_SAMPLES = 24;
+const OUTLINE_REACH = 4;
+const MAX_OUTLINE_MASK_FRACTION = 60;
 
 // LaMa can reconstruct the faint antialias pixels outside the ordinary one-pixel
 // halo, but only when those pixels enter both the model mask and the final clip.
@@ -37,7 +48,9 @@ function neutralFringe(rgba, width, height, selected, dark) {
   return fringe;
 }
 
-function darkInkRuns(rgba, width, height, { inpaintFringe = false, focus = null } = {}) {
+function darkInkRuns(
+  rgba, width, height, { inpaintFringe = false, focus = null, relaxedGate = false } = {},
+) {
   const size = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 5 || height < 5 || size > MAX_PIXELS || rgba?.length !== size * 4) return null;
@@ -60,7 +73,11 @@ function darkInkRuns(rgba, width, height, { inpaintFringe = false, focus = null 
       darker++;
     }
   }
-  if (bright * 100 < size * 65 || darker === 0 || darker * 100 > size * 30) return null;
+  if (darker === 0) return null;
+  // The original gate assumes a nearly white paper crop. Adaptive cleanup also
+  // tries the components when the lettering sits on screentone or artwork;
+  // border-connected, oversized and long-rule components stay rejected below.
+  if (!relaxedGate && (bright * 100 < size * 65 || darker * 100 > size * 30)) return null;
 
   const selected = new Uint8Array(size);
   const pending = new Int32Array(size);
@@ -241,10 +258,119 @@ function lightInkRuns(rgba, width, height, { inpaintFringe = false, focus = null
   return null;
 }
 
+function runPixels(runs) {
+  let count = 0;
+  if (runs) for (const run of runs) count += run[2];
+  return count;
+}
+
+function runsFromMask(mask, width, height) {
+  const runs = [];
+  for (let y = 1; y < height - 1; y++) {
+    let start = -1;
+    for (let x = 1; x < width; x++) {
+      const hasInk = x < width - 1 && mask[y * width + x];
+      if (hasInk) {
+        if (start < 0) start = x;
+      } else if (start >= 0) {
+        runs.push([start, y, x - start]);
+        if (runs.length > MAX_RUNS) return null;
+        start = -1;
+      }
+    }
+  }
+  return runs.length ? runs : null;
+}
+
+function dilateRunsMask(mask, width, height, reach) {
+  const expanded = new Uint8Array(width * height);
+  let count = 0;
+  for (let p = 0; p < mask.length; p++) {
+    if (!mask[p]) continue;
+    const x = p % width;
+    const y = (p - x) / width;
+    for (let yy = Math.max(1, y - reach); yy <= Math.min(height - 2, y + reach); yy++) {
+      const row = yy * width;
+      for (let xx = Math.max(1, x - reach); xx <= Math.min(width - 2, x + reach); xx++) {
+        if (expanded[row + xx]) continue;
+        expanded[row + xx] = 1;
+        count++;
+      }
+    }
+  }
+  return { expanded, count };
+}
+
+// White-outlined dark lettering (a common SFX style over screentone/artwork)
+// has a bright halo around the glyph. Detect it from the ring immediately
+// around the admitted ink and from how quickly that whiteness falls away:
+// ordinary dark text on white paper keeps a white ring much further out and
+// must keep its previous tight glyph mask.
+function outlineExpandedRuns(rgba, width, height, runs) {
+  const size = width * height;
+  const mask = new Uint8Array(size);
+  for (const [x, y, length] of runs) mask.fill(1, y * width + x, y * width + x + length);
+  const within = (reach) => {
+    const field = new Uint8Array(size);
+    for (let p = 0; p < size; p++) {
+      if (!mask[p]) continue;
+      const x = p % width;
+      const y = (p - x) / width;
+      for (let yy = Math.max(0, y - reach); yy <= Math.min(height - 1, y + reach); yy++) {
+        field.fill(1, yy * width + Math.max(0, x - reach),
+          yy * width + Math.min(width - 1, x + reach) + 1);
+      }
+    }
+    return field;
+  };
+  const near = within(OUTLINE_INNER_RING);
+  const middle = within(OUTLINE_OUTER_RING - 2);
+  const far = within(OUTLINE_OUTER_RING);
+  const white = (p) =>
+    rgba[p * 4] * 0.299 + rgba[p * 4 + 1] * 0.587 + rgba[p * 4 + 2] * 0.114 >= OUTLINE_WHITE_MIN;
+  let innerCount = 0;
+  let innerWhite = 0;
+  let outerCount = 0;
+  let outerWhite = 0;
+  for (let p = 0; p < size; p++) {
+    if (mask[p]) continue;
+    if (near[p]) {
+      innerCount++;
+      if (white(p)) innerWhite++;
+    } else if (far[p] && !middle[p]) {
+      outerCount++;
+      if (white(p)) outerWhite++;
+    }
+  }
+  if (innerCount < OUTLINE_MIN_SAMPLES || outerCount < OUTLINE_MIN_SAMPLES) return null;
+  const innerFraction = innerWhite / innerCount;
+  if (innerFraction < OUTLINE_INNER_WHITE_MIN) return null;
+  if (innerFraction - outerWhite / outerCount < OUTLINE_DROP) return null;
+  for (let reach = OUTLINE_REACH; reach >= 1; reach--) {
+    const { expanded, count } = dilateRunsMask(mask, width, height, reach);
+    if (count * 100 > size * MAX_OUTLINE_MASK_FRACTION) continue;
+    const expandedRuns = runsFromMask(expanded, width, height);
+    if (expandedRuns) return expandedRuns;
+  }
+  return null;
+}
+
 export function inkMaskRuns(rgba, width, height, options = {}) {
   const dark = darkInkRuns(rgba, width, height, options);
-  if (dark?.length || !options?.adaptivePolarity) return dark;
-  return lightInkRuns(rgba, width, height, options);
+  if (!options?.adaptivePolarity) return dark;
+  const withOutline = (runs) => outlineExpandedRuns(rgba, width, height, runs) ?? runs;
+  if (dark?.length) return withOutline(dark);
+  // The strict gate rejects saturated or outlined lettering over artwork.
+  // Retry the same bounded component selection without that paper assumption
+  // and keep the broader of the two polarity candidates. A light-outlined
+  // glyph inverts the tones, while outlined dark glyphs are abandoned by the
+  // light route (which only sees the halo), so area decides the useful mask.
+  const wide = darkInkRuns(rgba, width, height, { ...options, relaxedGate: true });
+  const light = lightInkRuns(rgba, width, height, options);
+  if (wide?.length && (!light?.length || runPixels(wide) >= runPixels(light))) {
+    return withOutline(wide);
+  }
+  return light ?? null;
 }
 
 // Binary max projection: mark exactly the model cells with positive-area

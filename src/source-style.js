@@ -204,19 +204,65 @@ function coherent(rgba, pixels, color, tolerance = 40) {
   return matching * 100 >= pixels.length * 80;
 }
 
+const HALO_WHITE_MIN = 242;
+const HALO_INNER_LAYER = 2;
+const HALO_INNER_WHITE_MIN = 0.8;
+const HALO_OUTER_DROP = 0.25;
+
+function layerWhiteFraction(rgba, pixels) {
+  if (!pixels?.length) return null;
+  let white = 0;
+  for (const p of pixels) {
+    const i = p * 4;
+    if (Math.round(rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114) >= HALO_WHITE_MIN) {
+      white++;
+    }
+  }
+  return white / pixels.length;
+}
+
+// Dark manga lettering on artwork is often printed with a white halo that
+// separates it from busy screentone. The ordinary contrast test compares the
+// halo with the surrounding tone, which fails when the art itself is white.
+// Instead, look for a bright ring that falls away again a few pixels out:
+// plain dark text on white paper keeps that ring all the way to the outer
+// layers and is not mistaken for an outline.
+function haloOutline(rgba, layers) {
+  const inner = layerWhiteFraction(rgba, layers[HALO_INNER_LAYER]);
+  if (inner === null || inner < HALO_INNER_WHITE_MIN) return null;
+  const outerPixels = layers[5].concat(layers[6]);
+  const outer = layerWhiteFraction(rgba, outerPixels);
+  if (outer === null || inner - outer < HALO_OUTER_DROP) return null;
+  let visibleWidth = 0;
+  for (let depth = HALO_INNER_LAYER; depth <= 4; depth++) {
+    const fraction = layerWhiteFraction(rgba, layers[depth]);
+    if (fraction === null || fraction < 0.55) break;
+    visibleWidth = depth - HALO_INNER_LAYER + 1;
+  }
+  if (!visibleWidth) return null;
+  const outlineColor = modeColor(rgba, layers[HALO_INNER_LAYER]) || [255, 255, 255];
+  return {
+    outline: true,
+    outlineColor: rgbToHex(outlineColor),
+    outlineWidth: clamp(Math.round(visibleWidth * 2), 2, 8),
+  };
+}
+
 function inferOutline(rgba, layers) {
+  const halo = haloOutline(rgba, layers);
+  const noOutline = halo ?? { outline: false, outlineWidth: 0 };
   const colors = layers.map((pixels) => medianColor(rgba, pixels));
   const backgroundPixels = layers[4].concat(layers[5], layers[6]);
-  if (backgroundPixels.length < 8) return { outline: false, outlineWidth: 0 };
+  if (backgroundPixels.length < 8) return noOutline;
   const background = medianColor(rgba, backgroundPixels);
   const first = colors[1];
   const second = colors[2];
-  if (!first) return { outline: false, outlineWidth: 0 };
+  if (!first) return noOutline;
   const d1 = channelDistance(first, background);
   const d2 = second ? channelDistance(second, background) : 0;
   const paired = layers[1].length >= 4 && layers[2].length >= 4 && d1 >= 36 && d2 >= 24;
   const crispSingle = layers[1].length >= 8 && d1 >= 52 && coherent(rgba, layers[1], first);
-  if (!paired && !crispSingle) return { outline: false, outlineWidth: 0 };
+  if (!paired && !crispSingle) return noOutline;
 
   let visibleWidth = 1;
   for (let depth = 2; depth <= 4; depth++) {

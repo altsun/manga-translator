@@ -287,3 +287,98 @@ test("adaptive polarity preserves the ordinary dark-on-light mask priority", () 
   assert.ok(ordinary);
   assert.deepEqual(adaptive, ordinary);
 });
+
+function screentoneOutlineFixture(width = 120, height = 60) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const tone = x % 6 < 2 ? 250 : 25;
+    rgba.set([tone, tone, tone, 255], (y * width + x) * 4);
+  }
+  const glyphs = [[30, 14, 12, 32], [66, 18, 16, 26]];
+  for (const [gx, gy, gw, gh] of glyphs) {
+    for (let y = gy - 4; y < gy + gh + 4; y++) for (let x = gx - 4; x < gx + gw + 4; x++) {
+      if (x >= 0 && y >= 0 && x < width && y < height) {
+        rgba.set([255, 255, 255, 255], (y * width + x) * 4);
+      }
+    }
+    for (let y = gy; y < gy + gh; y++) for (let x = gx; x < gx + gw; x++) {
+      rgba.set([0, 0, 0, 255], (y * width + x) * 4);
+    }
+  }
+  return { rgba, glyphs, width, height };
+}
+
+test("adaptive cleanup covers dark outlined SFX over screentone with its white halo", () => {
+  const { rgba, glyphs, width, height } = screentoneOutlineFixture();
+  const focus = { x: 20, y: 5, w: 76, h: 50 };
+  assert.equal(inkMaskRuns(rgba, width, height, { inpaintFringe: true, focus }), null,
+    "the legacy paper-brightness gate alone must still miss this busy crop");
+  const runs = inkMaskRuns(rgba, width, height, {
+    inpaintFringe: true,
+    focus,
+    adaptivePolarity: true,
+  });
+  assert.ok(runs);
+  let pixels = 0;
+  for (const [, , length] of runs) pixels += length;
+  for (const [gx, gy, gw, gh] of glyphs) {
+    for (let y = gy; y < gy + gh; y++) for (let x = gx; x < gx + gw; x++) {
+      assert.ok(selected(runs, x, y), "the dark glyph core must be erased");
+    }
+    // Every white halo pixel up to the four-pixel outline reach is masked.
+    for (let y = gy - 4; y < gy + gh + 4; y++) for (let x = gx - 4; x < gx + gw + 4; x++) {
+      if (y >= gy && y < gy + gh && x >= gx && x < gx + gw) continue;
+      assert.ok(selected(runs, x, y), "the white outline must be erased with the glyph");
+    }
+  }
+  assert.equal(selected(runs, 5, 30), false, "distant screentone artwork must stay untouched");
+  assert.equal(selected(runs, 35, 5), false, "the crop border stays untouched");
+  assert.ok(pixels * 100 < width * height * 60, "the outline mask stays bounded below the full box");
+});
+
+test("adaptive cleanup keeps a tight mask for plain dark text on a mid-tone background", () => {
+  const width = 60;
+  const height = 30;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) rgba.set([190, 180, 150, 255], i * 4);
+  for (let y = 10; y < 20; y++) for (let x = 20; x < 40; x++) {
+    rgba.set([0, 0, 0, 255], (y * width + x) * 4);
+  }
+  const runs = inkMaskRuns(rgba, width, height, {
+    inpaintFringe: true,
+    focus: { x: 15, y: 5, w: 30, h: 20 },
+    adaptivePolarity: true,
+  });
+  assert.ok(runs, "the relaxed component gate admits the lettering");
+  assert.equal(selected(runs, 30, 15), true);
+  assert.equal(selected(runs, 19, 15), true, "the ordinary one-pixel halo stays in the mask");
+  assert.equal(selected(runs, 18, 15), false, "there is no white outline to dilate over");
+  assert.equal(selected(runs, 30, 30), false, "unrelated background stays untouched");
+});
+
+test("adaptive cleanup prefers the broader light-lettering route when both polarities match", () => {
+  const width = 64;
+  const height = 30;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) rgba.set([185, 185, 185, 255], i * 4);
+  const gx = 24, gy = 8, gw = 6, gh = 14, outline = 2;
+  for (let y = gy - outline; y < gy + gh + outline; y++) {
+    for (let x = gx - outline; x < gx + gw + outline; x++) {
+      rgba.set([0, 0, 0, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = gy; y < gy + gh; y++) for (let x = gx; x < gx + gw; x++) {
+    rgba.set([255, 255, 255, 255], (y * width + x) * 4);
+  }
+  const runs = inkMaskRuns(rgba, width, height, {
+    inpaintFringe: true,
+    focus: { x: 16, y: 4, w: 40, h: 24 },
+    adaptivePolarity: true,
+  });
+  assert.ok(runs);
+  assert.equal(selected(runs, gx + 2, gy + 4), true, "white glyph interior is erased");
+  assert.equal(selected(runs, gx - 1, gy + 4), true, "the light route's dilation covers the dark outline");
+  let pixels = 0;
+  for (const [, , length] of runs) pixels += length;
+  assert.equal(pixels, 308, "the broader light-lettering mask wins over the thin dark outline");
+});

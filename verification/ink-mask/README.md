@@ -26,6 +26,17 @@ full-box mask instead of silently leaving the original lettering. Disabled,
 kept and untranslated preview regions never paint. Manual/rotated regions and
 explicit non-text erase modes keep their existing paths.
 
+When the conservative paper-brightness gate rejects a busy crop, adaptive
+cleanup also retries the bounded dark-component selection with that gate
+relaxed and keeps whichever polarity candidate covers more ink. If the dark
+ink is surrounded by a white halo (the inner ring is almost entirely
+near-white and drops by at least 25 percentage points by the outer rings), a
+bounded square dilation of up to four pixels, capped at 60% of the crop, covers
+the outline as well; the legacy tight path and plain-white-paper masks stay
+byte-identical. This handles black SFX lettering with a white border over
+vertical screentone or artwork. Unit regressions cover the outlined-screentone,
+mid-tone-without-halo and broader-light-candidate cases.
+
 For sparse runs, the fixed 512×512 LaMa result is upscaled back to the native
 window and then finished by `src/inpaint-texture.js`: the crop-relative runs
 become a native mask, high-frequency grain is sampled from clean surrounding

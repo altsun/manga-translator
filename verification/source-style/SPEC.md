@@ -41,6 +41,16 @@ failed invariant or mutation control.
 | `keyNormalization` | `normalizeManualStyleKeys` | All 64 subsets of five valid keys plus `bogus` normalize to the sorted unique valid subset; malformed non-array values normalize to an empty list. |
 | `wiring` | `src/main.js`, `src/font-match-browser.js`, `src/project.js` | Five source-style controls mark their exact key as manual; global reset clears locks; preset application locks preset-owned style fields; automatic application defaults `forceStyle=false`; only the explicit button re-match path forces style, while automatic source-change matching passes `forceStyle:false`; readable crops return style even without an accepted font; shared archive normalization sanitizes manual locks and detected ownership. Removing the color-lock call is rejected. |
 
+The white-halo fallback in `inferOutline` covers dark lettering printed with a
+white border over screentone or artwork, where the surrounding tone itself is
+white and the layer-contrast test cannot see an outline. The ring at glyph
+distance 2 must be at least 80% near-white and fall by at least 25 percentage
+points in rings 5–6; the outline width follows the consecutive white layers.
+The source-mask ink-fraction ceiling admits dark screentone crops up to 50%
+before the isolated-glyph pass rejects the border-connected background. Unit
+regressions cover the screentone halo and the plain-white-paper negative
+control.
+
 ## Method, tool and result
 
 - Tool: `node verification/source-style/check.mjs` on Node.js `v26.13.0`.

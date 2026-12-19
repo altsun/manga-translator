@@ -131,3 +131,44 @@ test("manual style-key normalization ignores unknown or malformed values", () =>
   assert.deepEqual(normalizeManualStyleKeys(null), []);
   assert.deepEqual(normalizeManualStyleKeys("color"), []);
 });
+
+function screentoneHaloFixture() {
+  const width = 90;
+  const height = 40;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const tone = x % 8 < 3 ? 25 : 250;
+    rgba.set([tone, tone, tone, 255], (y * width + x) * 4);
+  }
+  for (const left of [20, 40, 60]) {
+    for (let y = 7; y < 33; y++) for (let x = left - 3; x < left + 8; x++) {
+      rgba.set([255, 255, 255, 255], (y * width + x) * 4);
+    }
+    for (let y = 10; y < 30; y++) for (let x = left; x < left + 5; x++) {
+      rgba.set([0, 0, 0, 255], (y * width + x) * 4);
+    }
+  }
+  return { rgba, width, height };
+}
+
+test("halo style inference finds the white outline over screentone", () => {
+  const { rgba, width, height } = screentoneHaloFixture();
+  const mask = sourceMaskFromRgba(rgba, width, height);
+  assert.equal(mask.ok, true, mask.reason);
+  assert.equal(mask.style.color, "#000000");
+  assert.equal(mask.style.outline, true);
+  assert.equal(mask.style.outlineColor, "#ffffff");
+  assert.equal(mask.style.outlineWidth, 4);
+});
+
+test("a white outline is not inferred when white paper continues past the glyph ring", () => {
+  const { rgba, foreground, width, height } = styledFixture({
+    background: [250, 250, 250],
+    fill: [24, 24, 24],
+    outlineWidth: 0,
+    grain: false,
+  });
+  const style = inferSourceStyle(rgba, width, height, foreground);
+  assert.equal(style.outline, false);
+  assert.equal(style.outlineWidth, 0);
+});

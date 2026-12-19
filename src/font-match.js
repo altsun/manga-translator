@@ -14,7 +14,9 @@ export const MAX_MATCH_PIXELS = 262144;
 export const MATCH_ACCEPT_SCORE = 0.72;
 
 const MIN_INK_FRACTION = 0.003;
-const MAX_INK_FRACTION = 0.45;
+// Dark vertical screentone can push the initial Otsu foreground just past
+// 45% before the isolated-glyph pass rejects the connected background.
+const MAX_INK_FRACTION = 0.5;
 const MIN_DENSITY = 0.025;
 const MAX_DENSITY = 0.88;
 const MIN_CONTRAST_GAP = 32;
