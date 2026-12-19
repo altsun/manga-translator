@@ -61,3 +61,26 @@ export function edgeFixture({edge="left",overhang=3,phase=0,ink=255}={}) {
   const original=raster(w,h,(x,y)=>stroke(x,y)?ink:art(x));
   return {w,h,original,truth:raster(w,h,art),stroke};
 }
+
+export function reportedDashFixture(y=23) {
+  const f=punctuationFixture();
+  for(let x=10;x<=23;x++) f.original.fill(15,4*(y*f.w+x),4*(y*f.w+x)+3);
+  return f;
+}
+
+export function dashFixture({length=14, thickness=1, mode="aligned", transpose=false, span=44}={}) {
+  const w=56,h=56;
+  const turn=fn=>transpose ? (x,y)=>fn(y,x) : fn;
+  const focus=transpose ? {x:6,y:6,w:44,h:span} : {x:6,y:6,w:span,h:44};
+  const start=mode==="outside" ? 4 : mode==="inline" || mode==="oneEnd" ? 16 : 11;
+  const row=mode==="inline" || mode==="oneEnd" ? 17 : 23;
+  const art=turn((x,y)=>x<3?18:mode==="rim" && x<start && y===row?220:247);
+  const primary=turn((x,y)=>{
+    if (mode==="inline" || mode==="oneEnd") return y>=14 && y<=20 &&
+      (x>=8 && x<=12 || mode==="inline" && x>=start+length+2 && x<=start+length+6);
+    return x>=10 && x<=25 && (mode==="remote" ? y>=8 && y<=12 : y>=14 && y<=18);
+  });
+  const dash=turn((x,y)=>x>=start && x<start+length && y>=row && y<row+thickness &&
+    (mode!=="sparse" || y===row || x===start));
+  return {w,h,focus,art,primary,dash,original:raster(w,h,(x,y)=>primary(x,y)||dash(x,y)?15:art(x,y))};
+}

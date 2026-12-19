@@ -1,5 +1,5 @@
 import { inpaintImage } from "../../src/inpaint.js";
-import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox } from "./fixtures.mjs";
+import { stripe, stripeBox, balloon, balloonBox, punctuationFixture, punctuationBox, edgeFixture, edgeBox, reportedDashFixture } from "./fixtures.mjs";
 
 export async function probe() {
   // Isolated throwaway browser context; the ORT stub proves fallback routing,
@@ -26,7 +26,11 @@ export async function probe() {
     return {flat:result.flat, reconstructed:result.reconstructed || 0, processed:result.processed,
       wrong, calls:calls-before, fallback:result.fallback, glyph:bytes[4*(f.w*17+14)], stripeHole:bytes[4*(f.w*32+67)]};
   };
+  const unrelated = reportedDashFixture(27);
+  for (let x=10;x<=23;x++) unrelated.truth.fill(15,4*(27*unrelated.w+x),4*(27*unrelated.w+x)+3);
   return {
+    dash:await run(reportedDashFixture(),punctuationBox,"text_bubble"),
+    unrelatedLine:await run(unrelated,punctuationBox,"text_bubble"),
     white:await run(balloon(255),balloonBox,"text_bubble"),
     offwhite:await run(balloon(247),balloonBox,"text_bubble"),
     split:await run(balloon(247,255,255),balloonBox,"text_bubble"),

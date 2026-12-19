@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as app from "../../src/reconstruct-cleanup.js";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -151,8 +151,51 @@ function checkEdgeConfidence(subject) {
   return {kept,thresholdWitnesses};
 }
 
+
+function checkDashes(subject) {
+  let erased=0, preserved=0;
+  function run(options, expected) {
+    const f=dashFixture(options), {w,h,focus,art,dash,primary,original}=f;
+    const runs=subject.balloonInk(original,w,h,focus);
+    assert.ok(runs?.length,"fixture's primary lettering must stay selected");
+    const marked=new Uint8Array(w*h);
+    for(const [x,y,n] of runs) marked.fill(1,y*w+x,y*w+x+n);
+    const paper=subject.balloonPaperColor(original,w,h,runs);
+    assert.deepEqual(paper,[247,247,247],"surrounding independent paper witness");
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      const p=y*w+x;
+      assert.equal(marked[p], Number(primary(x,y) || expected && dash(x,y)),
+        "line-like punctuation or artwork boundary");
+      assert.equal(marked[p]?paper[0]:original[4*p], !expected&&dash(x,y)?15:art(x,y));
+    }
+    if(expected) erased++;
+    else preserved++;
+  }
+  for(const transpose of [false,true]) {
+    for(const [length, thickness] of [[9,1],[14,1],[17,2],[24,1],[24,2],[25,1],[28,2]]) {
+      for(const mode of ["aligned","inline","oneEnd","remote","outside","rim"]) {
+        // An annotation from the generated geometry, not the implementation:
+        // only aligned or bracketed strokes here represent intended text.
+        const knownText=mode==="aligned"||mode==="inline";
+        run({length,thickness,mode,transpose},knownText&&length<=24);
+      }
+    }
+    run({length:16,span:24,transpose},true);
+    run({length:17,span:24,transpose},false);
+    run({length:20,thickness:2,mode:"sparse",transpose},false);
+  }
+  // Reported exact geometry and a chain of separated dashes below it:
+  // only the first is within range of the primary glyph.
+  const f=reportedDashFixture();
+  for(let x=10;x<=23;x++) f.original.fill(15,4*(27*f.w+x),4*(27*f.w+x)+3);
+  const runs=subject.balloonInk(f.original,f.w,f.h,punctuationBox);
+  assert.ok(runs.some(([x,y,n])=>y===23 && x===10 && n===14),"reported thin dash must erase");
+  assert.ok(runs.every(([,y])=>y!==27),"one added dash must not corroborate another");
+  return {erased,preserved,reportedAndChain:2};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -172,4 +215,8 @@ await rejectMutation("if (sparse && hasInkOverhang", "if (false && sparse && has
   checkOverhang, "confirmed ink overhang");
 await rejectMutation("const minEvidence = 32;", "const minEvidence = 31;",
   checkEdgeConfidence, "strong paired residual boundary");
-console.log({...actual, mutantsRejected: 6});
+await rejectMutation("line ? lineHasPrimaryInk(selected, w, h, line)", "line ? false",
+  checkDashes, "line-like punctuation");
+await rejectMutation("line ? lineHasPrimaryInk(selected, w, h, line)", "line ? true",
+  checkDashes, "line-like punctuation");
+console.log({...actual, mutantsRejected: 8});

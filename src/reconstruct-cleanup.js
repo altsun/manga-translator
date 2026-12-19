@@ -52,7 +52,7 @@ export function balloonInk(rgba, w, h, focus) {
   const queue = new Int32Array(gray.length);
   const fx = focus.x + focus.w, fy = focus.y + focus.h;
   let pixels = 0;
-  const smallMarks = [];
+  const punctuation = [];
   for (let seed = 0; seed < gray.length; seed++) {
     if (seen[seed] || gray[seed] >= coreCutoff) continue;
     queue[0] = seed;
@@ -76,20 +76,32 @@ export function balloonInk(rgba, w, h, focus) {
       }
     }
     const cw = maxX - minX + 1, ch = maxY - minY + 1;
-    if (!boundary && dark && withinFocus && tail < 3) smallMarks.push(queue.slice(0, tail));
-    if (boundary || !dark || !focusHit || tail < 3 ||
-        tail * 100 > gray.length * 12 || (cw * 4 >= w * 3 && ch * 2 >= h) ||
-        (cw > ch * 8 && ch <= 3) || (ch > cw * 8 && cw <= 3)) continue;
+    if (boundary || !dark || !focusHit || tail * 100 > gray.length * 12 ||
+        (cw * 4 >= w * 3 && ch * 2 >= h)) continue;
+    const lineLike = cw > ch * 8 && ch <= 3 || ch > cw * 8 && cw <= 3;
+    if (tail < 3 || lineLike) {
+      const horizontal = cw >= ch;
+      const major = Math.max(cw, ch);
+      const span = horizontal ? focus.w : focus.h;
+      if (withinFocus && (!lineLike ||
+          major <= 24 && major * 3 <= span * 2 && tail * 3 >= cw * ch * 2)) {
+        punctuation.push({
+          mark: queue.slice(0, tail),
+          line: lineLike ? { horizontal, minX, maxX, minY, maxY } : null,
+        });
+      }
+      continue;
+    }
     pixels += tail;
     if (pixels * 100 > gray.length * 32) return null;
     for (let p = 0; p < tail; p++) selected[queue[p]] = 1;
   }
   if (!pixels) return null;
-  // Small detached marks can be punctuation. Only admit dark marks close to
-  // a primary stroke, never at the crop rim or outside the detector focus.
-  // Value 2 cannot corroborate another mark (no chain toward the border).
-  for (const mark of smallMarks) {
-    const nearPrimary = mark.some(p => {
+  // Appearance alone cannot distinguish punctuation from artwork. Only admit
+  // bounded detached marks corroborated by primary ink. Value 2 cannot
+  // corroborate another mark (no chain toward the border).
+  for (const { mark, line } of punctuation) {
+    const nearPrimary = line ? lineHasPrimaryInk(selected, w, h, line) : mark.some(p => {
       const x = p % w, y = Math.floor(p / w);
       for (let yy = Math.max(0, y - 4); yy <= Math.min(h - 1, y + 4); yy++)
         for (let xx = Math.max(0, x - 4); xx <= Math.min(w - 1, x + 4); xx++)
@@ -124,6 +136,30 @@ export function balloonInk(rgba, w, h, focus) {
     }
   }
   return runs;
+}
+
+// Short detached dash-like components may belong to the same text line or
+// sit beneath/alongside it. Require parallel overlap with real letter strokes
+// or, for an inline dash, actual letters on both ends.
+function lineHasPrimaryInk(selected, w, h, { horizontal, minX, maxX, minY, maxY }) {
+  const [start, end, lo, hi] = horizontal ? [minX, maxX, minY, maxY] : [minY, maxY, minX, maxX];
+  const along = horizontal ? w : h, across = horizontal ? h : w;
+  const has = (u, v) => u >= 0 && u < along && v >= 0 && v < across &&
+    selected[horizontal ? v * w + u : u * w + v] === 1;
+  let overlap = 0;
+  for (let u = start; u <= end; u++) {
+    for (let v = lo - 5; v <= hi + 5; v++) {
+      if (has(u, v)) { overlap++; break; }
+    }
+  }
+  if (overlap * 2 >= end - start + 1) return true;
+  const endHasInk = (u0, u1) => {
+    for (let u = u0; u <= u1; u++)
+      for (let v = lo - 1; v <= hi + 1; v++)
+        if (has(u, v)) return true;
+    return false;
+  };
+  return endHasInk(start - 4, start - 1) && endHasInk(end + 1, end + 4);
 }
 
 // A contour may legitimately disqualify the whole crop as flat paper. Estimate

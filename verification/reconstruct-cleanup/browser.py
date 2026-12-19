@@ -41,4 +41,6 @@ if __name__ == "__main__":
         assert result["overhang"]["fallback"] == 0 and result["overhang"]["processed"] == 1
         assert result["halo"]["reconstructed"] == 1 and result["halo"]["wrong"] == 0
         assert result["halo"]["calls"] == 0
+        assert all(result[k]["wrong"] == 0 and result[k]["flat"] == 1 and result[k]["calls"] == 0
+                   for k in ["dash", "unrelatedLine"])
         browser.close()

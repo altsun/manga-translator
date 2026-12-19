@@ -168,3 +168,41 @@ by this path. The exterior check relies on the legacy sparse mask and a
 material, consistent donor discrepancy; it does not promise that native OCR
 detects every stroke outside the supplied focus. No real project is required
 to reproduce this evidence.
+
+## Short line-like punctuation on verified paper (0.14.17)
+
+**Contract.** A dark thin component previously rejected purely on its aspect
+ratio can enter the established flat-paper route only when detached from the
+crop rim, wholly inside focus, compact (at least two thirds of its box filled),
+and short (at most 24 source pixels and at most two thirds of the parallel
+focus extent). It also needs independent primary ink: half its parallel
+projection must be supported by primary strokes within five source pixels,
+or actual primary strokes must bracket both ends within four pixels. Added
+punctuation cannot corroborate another mark. Existing local RGB and topology
+checks still gate painting; this rule does not broaden any geometric fill.
+
+**Baseline and bounded executable evidence.** The published 0.14.16 mask
+omits the isolated synthetic 14×1 dark stroke resting five pixels below the
+primary glyph; that target nonetheless samples paper RGB [247, 247, 247] and
+uses the flat fill. The fork-main baseline declines its sparse mask on this
+rim-heavy crop, but verifies the tighter geometric fallback box at the same
+paper RGB, which covers the dash. Run
+`node verification/reconstruct-cleanup/check.mjs` (also in `npm run verify:formal`).
+The fixture generates the known dash and letter coordinates independently.
+Its ninety enumerated cases cross horizontal/vertical geometry, length,
+thickness, contextual marks (parallel support, double-ended support, one end,
+remote, focus overflow and rim linkage), plus relative extent and compactness
+boundaries. The pixel oracle expects 22 cases to erase and 68 to preserve the
+line, without touching other source pixels. The exact 14×1 report and a
+no-chaining witness also pass. Under-erasing (always reject a candidate dash)
+and over-erasing (skip ink corroboration) both fail the oracle; the earlier
+punctuation, color and screentone controls still run (eight rejected mutants
+total). The offline Chromium Canvas probe also runs the original synthetic
+dash report through actual inpainting and compares its whole raster to the
+pre-ink source; an unrelated line is preserved.
+
+**Limits.** This does not identify punctuation from meaning or prove removal
+of all original text. Long, poorly corroborated, contour-related, or
+out-of-focus linework remains out of scope for this flat-paper addition; it
+could be illustration. The proven geometry uses known drawn strokes and light
+opaque paper, not arbitrary images, OCR or the quality of fallback inpainting.
