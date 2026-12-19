@@ -316,6 +316,55 @@ export function balloonPaperColor(rgba, w, h, runs) {
   return paper;
 }
 
+
+// A tightly packed letter can leave too few trustworthy donors within three
+// pixels. Use a wider, still local white-paper witness only for faint scanning
+// fringes; this never widens the contour-aware paint mask.
+export function balloonFringePaperColor(rgba, w, h, runs) {
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 ||
+      w * h > MAX_PIXELS || rgba?.length !== 4 * w * h || !runs?.length) return null;
+  const mask = new Uint8Array(w * h);
+  for (const [x, y, n] of runs) {
+    if (![x, y, n].every(Number.isInteger) || x < 0 || y < 0 || y >= h ||
+        n <= 0 || x + n > w) return null;
+    mask.fill(1, y * w + x, y * w + x + n);
+  }
+  let total = 0, white = 0, fringe = false;
+  for (const [x, y, n] of runs) {
+    let samples = 0, near = 0, close = 0;
+    for (let yy = Math.max(0, y - 6); yy <= Math.min(h - 1, y + 6); yy++) {
+      for (let xx = Math.max(0, x - 6); xx <= Math.min(w - 1, x + n + 5); xx++) {
+        const p = yy * w + xx;
+        if (mask[p]) continue;
+        const k = p * 4, r = rgba[k], g = rgba[k + 1], b = rgba[k + 2];
+        const lo = Math.min(r, g, b);
+        if (rgba[k + 3] !== 255 || lo < 230 || Math.max(r, g, b) - lo > 4) return null;
+        samples++;
+        if (lo >= 247) near++;
+        if (lo >= 251) close++;
+        if (lo === 255) white++;
+        // Check faint antialias evidence adjacent to positively selected ink,
+        // not arbitrary gray pixels far away in the donor window.
+        if (lo < 247) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const ay = yy + dy;
+            if (ay < 0 || ay >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const ax = xx + dx;
+              if (ax >= 0 && ax < w && mask[ay * w + ax]) fringe = true;
+            }
+          }
+        }
+      }
+    }
+    if (samples < 16 || near * 10 < samples * 9 || close * 10 < samples * 7) return null;
+    total += samples;
+  }
+  // White is observed, never assumed: retain off-white or mixed balloons on
+  // their existing path even if they happen to have a few white pixels.
+  return fringe && white * 2 > total ? [255, 255, 255] : null;
+}
+
 function profile(gray, w, y, rows) {
   const result = new Float64Array(w);
   const entries = new Uint8Array(rows);
