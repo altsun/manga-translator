@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { reconcileGeminiHearts } from "../../src/gemini-hearts.js";
+import { reconcileGeminiHearts, sameGeminiHeartMarks } from "../../src/gemini-hearts.js";
 import { mergeGeminiResults, normalizeGeminiKeyedMap } from "../../src/gemini-batch.js";
 import { fitText, regionBounds } from "../../src/regions.js";
 
@@ -76,3 +76,55 @@ assert.notDeepEqual(await observeCrops(extendedCrop, { regions: [own, other] }),
 assert.notEqual(reconcileGeminiHearts("Cute.", "Hay! ♡"), "Hay! ♡");
 assert.notEqual(reconcileGeminiHearts("Cute.\n♡", "Hay! ♡"), "Hay! ♡");
 console.log("PASS: " + geometry + " crop states, " + translations + " text states, caller and renderer, three counterexamples.");
+
+// Enumerate separators from the source grammar, with fixed known-answer output.
+let separatorCases = 0;
+for (const lineBreak of ["\n", "\r\n"]) {
+  for (const gap of ["", lineBreak, lineBreak + " \t" + lineBreak]) {
+    for (const [first, last] of [["♡", "♥"], ["❤️", "♡"], ["♥", "♥"]]) {
+      const source = "Cute." + lineBreak + first + lineBreak + gap + last;
+      const expected = "Hay!\n" + first + "\n" + last;
+      assert.equal(reconcileGeminiHearts(source, "Hay!"), expected);
+      assert.equal(reconcileGeminiHearts(source, expected), expected);
+      separatorCases++;
+    }
+  }
+}
+assert.equal(reconcileGeminiHearts("Cute♡.\n\n♥", "Vẫn giữ ♡ và ♥"), "Vẫn giữ ♡ và ♥");
+const tmStart = main.indexOf("function settlePendingTm(");
+const tmEnd = main.indexOf("\nconst flushTm =", tmStart);
+assert.ok(tmStart >= 0 && tmEnd > tmStart);
+const makeSettle = (program, src, dst, active, owner) => {
+  const writes = [];
+  let cancels = 0;
+  const execute = new Function("state", "tmPending", "flushTm", "tmRemember",
+    "sameGeminiHeartMarks", program + "\nreturn (m) => [settlePendingTm(m), tmPending];")(
+      active, { model: owner, src, dst }, { cancel() { cancels++; } },
+      (...entry) => writes.push(entry), sameGeminiHeartMarks);
+  const [saved, pending] = execute(active);
+  return { saved, pending, writes, cancels };
+};
+const tmProgram = main.slice(tmStart, tmEnd);
+const marks = ["", "♡", "♥", "♡♥", "❤️"];
+const current = {}, obsolete = {};
+let tmCases = 0;
+for (let i = 0; i < marks.length; i++) {
+  for (let j = 0; j < marks.length; j++) {
+    for (const owner of [current, obsolete]) {
+      const src = "Cute! " + marks[i], dst = "Hay! " + marks[j];
+      const actual = makeSettle(tmProgram, src, dst, current, owner);
+      // Independent oracle: each fixture index defines a unique decoration.
+      const allowed = owner === current && i === j;
+      assert.deepEqual(actual.writes, allowed ? [[src, dst]] : []);
+      assert.equal(actual.saved, allowed);
+      assert.equal(actual.cancels, owner === current ? 1 : 0);
+      assert.equal(actual.pending === null, owner === current);
+      tmCases++;
+    }
+  }
+}
+const naiveWriter = tmProgram.replace("  if (!sameGeminiHeartMarks(src, dst)) return false;\n", "");
+assert.notEqual(naiveWriter, tmProgram);
+assert.deepEqual(makeSettle(naiveWriter, "Cute!", "Hay! ♡", current, current).writes,
+  [["Cute!", "Hay! ♡"]], "removing the guard reproduces the rejected cross-key write");
+console.log("PASS: " + separatorCases + " separator states; " + tmCases + " delayed TM states and one guard-removal counterexample.");

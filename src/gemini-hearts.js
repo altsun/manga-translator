@@ -26,7 +26,12 @@ export function reconcileGeminiHearts(source, translation) {
   }
   const lines = splitLines(source.trim());
   const suffix = [];
-  while (lines.length && heartLine(lines.at(-1))) suffix.unshift(hearts(lines.pop()).join(""));
+  while (lines.length) {
+    const last = lines.at(-1);
+    if (heartLine(last)) suffix.unshift(hearts(lines.pop()).join(""));
+    else if (!last.trim()) lines.pop();
+    else break;
+  }
   const spoken = lines.join("\n");
   if (!suffix.length || !spoken.trim() || hearts(spoken).length) {
     return preserveTrailingNumber(source, text);

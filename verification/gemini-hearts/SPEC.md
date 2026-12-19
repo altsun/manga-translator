@@ -41,3 +41,16 @@ missing source transcription cannot be recovered by the output normalizer.
 An already-compatible translation-memory hit does not make a new vision request.
 No real provider call, private image, project archive, or credential is
 needed. Glyphs handled here: ♡, ♥, ❤ and their presentation selectors.
+
+### Follow-up: blank separators and delayed memory writes
+
+The same executable checker enumerates 18 standalone-suffix cases with LF and
+CRLF, whitespace-only separators, and distinct/repeated source hearts. Spoken
+inline hearts stay on the existing fallback. For delayed manual TM commits it
+runs the actual writer with 50 combinations of fixture decorations and active
+versus obsolete project, using fixture indices as the independent oracle. The
+positive witnesses cache matching decorators and plain edits; the deliberate
+guard-removal control reproduces the rejected plain-to-heart cache write.
+The edit itself is still retained and saved by the ordinary editor; only the
+cache entry is filtered. The model tests the actual writer with doubles, not
+browser timing or persistence machinery.

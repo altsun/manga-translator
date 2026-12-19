@@ -150,7 +150,7 @@ test("fresh Gemini crop replies keep only that bubble's source-backed heart", as
     assert.match(parts[0].text, /own line below the translation/);
     assert.match(parts[0].text, /Do not add hearts/);
     const response = {
-      K1: { src: "So cute!\n♡", vi: "Dễ thương quá!" },
+      K1: { src: "So cute!\n♡\n\n♥", vi: "Dễ thương quá!" },
       K2: { src: "See you soon.", vi: "Hẹn gặp lại. ♡" },
       K3: { src: "♡", vi: "" },
     };
@@ -166,7 +166,7 @@ test("fresh Gemini crop replies keep only that bubble's source-backed heart", as
     const targets = keys.map(id => ({ id, text: "", style: {} }));
     const { updates, missing } = mergeGeminiResults(targets, normalizeGeminiKeyedMap(map, keys));
     assert.deepEqual(updates.map(u => [u.target.id, u.text, !!u.preserveOriginal]), [
-      ["K1", "Dễ thương quá!\n♡", false],
+      ["K1", "Dễ thương quá!\n♡\n♥", false],
       ["K2", "Hẹn gặp lại.", false],
       ["K3", "", true],
     ]);

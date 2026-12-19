@@ -4131,6 +4131,9 @@ function settlePendingTm(model) {
   const { src, dst } = tmPending;
   tmPending = null;
   flushTm.cancel();
+  // Manual edits still persist on the region. Do not teach a plain OCR key
+  // to insert a heart that only the Gemini crop observed (or vice versa).
+  if (!sameGeminiHeartMarks(src, dst)) return false;
   tmRemember(src, dst);
   return true;
 }
