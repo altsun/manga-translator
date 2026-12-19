@@ -2,9 +2,9 @@
 
 ## Mandatory rules
 
-### Bump the version on every change
+### Bump the version only for code or test changes
 
-- Every change to any file in this repository (source code, documentation, configuration, or tests) must include a version bump in the same commit.
-- Increase the PATCH version by default (for example, `0.13.1` -> `0.13.2`). Increase MINOR or MAJOR only when the change or the user's request warrants it.
+- A commit that changes code or tests must include a version bump in the same commit, even if it also changes documentation or agent instructions.
+- Do not bump the version for documentation-only or agent-instructions-only changes. This includes changes to this file.
+- Increase the PATCH version by default (for example, `0.14.24` → `0.14.25`). Increase MINOR or MAJOR only when the change or the user's request warrants it.
 - Keep `package.json` (`version`) and `src/version.js` (`APP_VERSION`) synchronized to the same SemVer value.
-- Never commit a change without a version bump.
