@@ -4,6 +4,10 @@
 
 Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự phát hiện bong bóng/ô chữ, OCR, xoá chữ bằng AI (inpainting), dịch, gõ lại bản dịch và xuất ảnh. Ảnh không rời khỏi máy bạn (trừ khi bạn bật dịch bằng Gemini).
 
+## Giao diện
+
+![Manga Translator hiển thị bản gốc bên trái, bản dịch tiếng Việt bên phải và danh sách vùng chữ.](./docs/images/workspace-preview.webp)
+
 ## Tính năng
 
 - **Nhận diện bong bóng & ô chữ** bằng model RT-DETR v2 (ONNX, chạy client-side).
