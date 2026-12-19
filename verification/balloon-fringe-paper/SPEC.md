@@ -13,9 +13,9 @@ manga and screenshot are not part of the repository.
 - Every selected run must have a locally witnessed paper tone. The donor
   window expands, but the paint mask does not. An opaque, neutral donor
   window with a strong bright majority, actual majority pure-white donors,
-  and an adjacent faint printing fringe can witness white. Dark, colored,
-  off-white or translucent donor cases in the bounded model cannot authorize
-  new white paint.
+  and an adjacent faint printing fringe can witness white. The bounded cases
+  with dark, colored or translucent donors, uniformly off-white paper, or a
+  coherent off-white inner band do not authorize this white fill.
 - In admitted procedural cases, the painted mask equals an independently
   generated glyph map. The procedural art, scanner variation, and border
   pixels stay outside the mask.
@@ -50,5 +50,10 @@ A wide white background cannot authorize white over a locally off-white field;
 the original scanner positives and both private crop routes remain unchanged.
 
 The closest-donor veto also rejects a near-uniform band of two adjacent
-off-white levels even when both are bright enough for the wider vote. Scatter
-remains admissible; this is not a general material classifier.
+off-white levels even when both are bright enough for the wider vote. Scattered
+247–250 readings across several levels near the ink can still pass as printing
+variation if the wider samples independently support white. In that ambiguous
+case the selected glyph footprint may become lighter than the immediate paper;
+no fill is added outside the contour-selected mask. Tightening the closest
+vote to reject all such scatter also rejected the reported screenshot crops.
+This heuristic is not a material classifier.
