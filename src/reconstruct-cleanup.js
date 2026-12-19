@@ -384,6 +384,60 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
   return fringe && white * 2 > total ? [255, 255, 255] : null;
 }
 
+// A contour can enter the old radius-three donor window without touching
+// the glyph. The complete one-pixel ring is a separate white-paper witness.
+// Use this only with a nonconflicting, contour-checked mask.
+export function sealedWhitePaperColor(rgba, w, h, runs) {
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 ||
+      w * h > MAX_PIXELS || rgba?.length !== w * h * 4 || !runs?.length) return null;
+  const marks = new Uint8Array(w * h);
+  for (const [x, y, n] of runs) {
+    if (![x, y, n].every(Number.isInteger) || x < 1 || y < 1 || y + 1 >= h ||
+        n <= 0 || x + n >= w) return null;
+    for (let p = y * w + x; p < y * w + x + n; p++) marks[p] = 1;
+  }
+  let samples = 0, stamp = 0;
+  const queue = new Int32Array(marks.length);
+  const donorStamp = new Uint32Array(marks.length);
+  for (let seed = 0; seed < marks.length; seed++) {
+    if (marks[seed] !== 1) continue;
+    queue[0] = seed;
+    marks[seed] = 2;
+    stamp++;
+    let tail = 1, localSamples = 0, localWhite = 0, localNearWhite = 0;
+    for (let i = 0; i < tail; i++) {
+      const p = queue[i];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const q = p + dy * w + dx;
+        if (marks[q]) {
+          if (marks[q] === 1) {
+            marks[q] = 2;
+            queue[tail++] = q;
+          }
+          continue;
+        }
+        const previous = donorStamp[q];
+        if (previous === stamp) continue;
+        const k = q * 4, lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
+        const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
+        if (rgba[k + 3] !== 255 || lo < 245 || hi - lo > 2) return null;
+        donorStamp[q] = stamp;
+        localSamples++;
+        if (lo === 255) localWhite++;
+        if (lo >= 253) localNearWhite++;
+        if (!previous) samples++;
+      }
+    }
+    // A neighboring glyph cannot lend donors. For each component, require
+    // at least two thirds within two RGB levels of white, including at
+    // least one third exact-white anchors. Scanned paper need not be 255
+    // everywhere, but a coherent off-white field cannot pass.
+    if (!localSamples || localNearWhite * 3 < localSamples * 2 ||
+        localWhite * 3 < localSamples) return null;
+  }
+  return samples >= 16 ? [255, 255, 255] : null;
+}
+
 function profile(gray, w, y, rows) {
   const result = new Float64Array(w);
   const entries = new Uint8Array(rows);
