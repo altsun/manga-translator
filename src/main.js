@@ -55,6 +55,7 @@ import {
   normalizeGeminiKeyedMap,
   translateGeminiTargets,
 } from "./gemini-batch.js";
+import { sameGeminiHeartMarks } from "./gemini-hearts.js";
 import { automaticMessage, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
@@ -4130,6 +4131,9 @@ function settlePendingTm(model) {
   const { src, dst } = tmPending;
   tmPending = null;
   flushTm.cancel();
+  // Manual edits still persist on the region. Do not teach a plain OCR key
+  // to insert a heart that only the Gemini crop observed (or vice versa).
+  if (!sameGeminiHeartMarks(src, dst)) return false;
   tmRemember(src, dst);
   return true;
 }
@@ -4145,7 +4149,7 @@ function tmRememberSoon(src, dst) {
 }
 // Collect translation-memory matches without publishing them while a provider
 // is running. Manual translation can still apply them immediately.
-function translationMemoryMatches(page) {
+function translationMemoryMatches(page, { checkGeminiHearts = false } = {}) {
   const matches = new Map();
   if (state.settings.useTM === false) return matches;
   for (const r of page.regions) {
@@ -4153,7 +4157,7 @@ function translationMemoryMatches(page) {
     const src = (r.source || "").trim();
     if (!src) continue;
     const t = tmLookup(src);
-    if (typeof t === "string" && t.trim()) matches.set(r, t);
+    if (typeof t === "string" && t.trim() && (!checkGeminiHearts || sameGeminiHeartMarks(src, t))) matches.set(r, t);
   }
   return matches;
 }
@@ -4530,7 +4534,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     setStatus("Chưa có vùng nào. Bấm “Nhận diện” trước.");
     return;
   }
-  const matches = translationMemoryMatches(page);
+  const matches = translationMemoryMatches(page, { checkGeminiHearts: true });
   if (!canPublish) applyTranslationMemory(matches);
   const targets = geminiTargets(page.regions).filter(r => !matches.has(r));
   if (!targets.length) {
@@ -4587,7 +4591,11 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
         region: r,
         chapterNumber: chapterNumberForPage(page),
       });
-      if (r.source) tmRemember(r.source, update.text);
+      // Do not attach a newly observed heart to an older OCR-only memory key.
+      const memorySource = [r.source, update.source].find(
+        (source) => source && sameGeminiHeartMarks(source, update.text),
+      );
+      if (memorySource) tmRemember(memorySource, update.text);
       completed++;
     }
     opUI();

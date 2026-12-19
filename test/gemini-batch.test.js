@@ -129,6 +129,19 @@ test("Gemini entries preserve structured speaker and pronoun metadata without ch
   assert.deepEqual(merged.updates[0].meta, { speaker: "hung", listener: "lan" });
 });
 
+test("standalone Gemini hearts preserve variants and placement without duplicating", () => {
+  assert.deepEqual(parseGeminiEntry({ src: "Cute!\n♡\n♥", vi: "Dễ thương! ❤\n♡" }), {
+    source: "Cute!\n♡\n♥", text: "Dễ thương!\n♡\n♥",
+  });
+  assert.deepEqual(parseGeminiEntry({ src: "Chapter 4 42\n♡", vi: "Chương 4" }), {
+    source: "Chapter 4 42\n♡", text: "Chương 4 42\n♡",
+  });
+  assert.equal(parseGeminiEntry({ src: "Maybe?", vi: "♡" }), null);
+  assert.deepEqual(parseGeminiEntry({ src: "I ♥ it", vi: "Tớ ♥ nó" }), {
+    source: "I ♥ it", text: "Tớ ♥ nó",
+  });
+});
+
 test("missing Gemini entries are retried alone until the page is complete", async () => {
   const regions = [target("a"), target("b"), target("c")];
   const calls = [];

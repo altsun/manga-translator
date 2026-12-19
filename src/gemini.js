@@ -101,6 +101,7 @@ export function buildGeminiPrompt({
     ];
   return [
     ...instructions,
+    "Transcribe a visible heart that belongs to the dialogue inside this crop as ♡ (outline) or ♥ (filled) in src and carry it into vi. A heart on its own line below the dialogue stays on its own line below the translation. Do not add hearts if none are visible or if uncertain. If a region contains only a heart and no dialogue, return skip=true so the original artwork stays.",
     srcLang && srcLang !== "auto" ? `The source language is ${srcLang}.` : "",
     context ? `Context/series: ${context}` : "",
     lockedGloss ? `LOCKED glossary — use these EXACT translations when the term appears:\n${lockedGloss}` : "",
