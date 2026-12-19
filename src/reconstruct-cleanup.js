@@ -331,7 +331,7 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
   }
   let total = 0, white = 0, fringe = false;
   for (const [x, y, n] of runs) {
-    let samples = 0, near = 0, close = 0;
+    let samples = 0, near = 0, close = 0, inner = 0, innerLight = 0;
     for (let yy = Math.max(0, y - 6); yy <= Math.min(h - 1, y + 6); yy++) {
       for (let xx = Math.max(0, x - 6); xx <= Math.min(w - 1, x + n + 5); xx++) {
         const p = yy * w + xx;
@@ -343,6 +343,12 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
         if (lo >= 247) near++;
         if (lo >= 251) close++;
         if (lo === 255) white++;
+        // A coherent off-white field touching the glyph vetoes the wider
+        // vote. Distant white paper cannot outvote these closest donors.
+        if (Math.abs(yy - y) <= 3 && xx >= x - 3 && xx < x + n + 3) {
+          inner++;
+          if (lo >= 249) innerLight++;
+        }
         // Check faint antialias evidence adjacent to positively selected ink,
         // not arbitrary gray pixels far away in the donor window.
         if (lo < 247) {
@@ -357,7 +363,8 @@ export function balloonFringePaperColor(rgba, w, h, runs) {
         }
       }
     }
-    if (samples < 16 || near * 10 < samples * 9 || close * 10 < samples * 7) return null;
+    if (samples < 16 || near * 10 < samples * 9 || close * 10 < samples * 7 ||
+        inner < 4 || innerLight * 2 <= inner) return null;
     total += samples;
   }
   // White is observed, never assumed: retain off-white or mixed balloons on

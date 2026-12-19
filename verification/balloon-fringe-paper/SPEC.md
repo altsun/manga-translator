@@ -44,3 +44,7 @@ crop used the model. In the approximate text focus there were 1,068 → 14 and
 840 → 0 pixels below luminance 180; the 14 remaining pixels lie together
 on the top balloon's right outline. The probe is not native-browser or
 original-project acceptance and does not compare against live LaMa inference.
+
+A review regression adds 27 independently drawn coherent inner-field states.
+A wide white background cannot authorize white over a locally off-white field;
+the original scanner positives and both private crop routes remain unchanged.

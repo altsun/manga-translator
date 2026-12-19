@@ -47,5 +47,25 @@ for (const donor of ["colored", "dark", "transparent"]) {
   assert.equal(balloonFringePaperColor(f.original, f.w, f.h, runs), null,
     "a fixed valid mask may not disguise an unsafe donor");
 }
+
+// Independently author a coherent 7×7 inner field and a 3×3 glyph.
+// Extending the donor radius must not trade that real paper tone for white.
+let coherentStates = 0;
+for (const cx of [21, 38, 63]) for (const cy of [21, 32, 43]) {
+  const w = 96, h = 64, expectedRuns = Array.from({ length: 3 }, (_, dy) => [cx - 1, cy - 1 + dy, 3]);
+  for (const paper of [247, 248, 255]) {
+    const image = new Uint8ClampedArray(4 * w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const radius = Math.max(Math.abs(x - cx), Math.abs(y - cy));
+      const value = x < 4 ? 30 : radius <= 1 ? 20 :
+        x === cx - 2 && y === cy ? 246 : radius <= 3 ? paper : 255;
+      image.set([value, value, value, 255], 4 * (y * w + x));
+    }
+    const color = balloonFringePaperColor(image, w, h, expectedRuns);
+    assert.deepEqual(color, paper === 255 ? [255,255,255] : null,
+      "distant white must not erase coherent off-white paper");
+    coherentStates++;
+  }
+}
 assert.ok(witnesses >= 2);
-console.log(`Balloon fringe paper: ${states} bounded states, ${witnesses} new-route witnesses, and 4 direct negative controls.`);
+console.log(`Balloon fringe paper: ${states} bounded states, ${witnesses} new-route witnesses, 4 direct negative controls, and ${coherentStates} inner-field states.`);
