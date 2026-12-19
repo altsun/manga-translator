@@ -2,7 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
-import { balloonInk, screentoneCleanup } from "./reconstruct-cleanup.js";
+import { applyReconstructedTexture, balloonInk, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
 import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
@@ -271,16 +271,15 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   let flat = 0;
   let sess;
   let reconstructed = 0;
+  let textureOwnership;
+  const ordered = orderCleanupTargets(targets);
 
-  for (let i = 0; i < targets.length; i++) {
-    const { shape, bb, preserveBorder, paper, sample, original, texture } = targets[i];
+  for (let i = 0; i < ordered.length; i++) {
+    const { shape, bb, preserveBorder, paper, sample, original, texture } = ordered[i];
     if (texture) {
       const current = octx.getImageData(sample.x, sample.y, sample.w, sample.h);
-      for (let p = 0; p < original.length; p += 4) {
-        if (texture[p] === original[p] && texture[p + 1] === original[p + 1] &&
-            texture[p + 2] === original[p + 2]) continue;
-        current.data.set(texture.subarray(p, p + 4), p);
-      }
+      textureOwnership ??= new Uint8Array(W * H);
+      applyReconstructedTexture(current.data, original, texture, textureOwnership, sample, W);
       octx.putImageData(current, sample.x, sample.y);
       reconstructed++;
       processed++;

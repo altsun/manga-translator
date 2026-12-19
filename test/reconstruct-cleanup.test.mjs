@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { balloonInk, balloonLayoutBox, screentoneCleanup } from "../src/reconstruct-cleanup.js";
+import { applyReconstructedTexture, balloonInk, balloonLayoutBox, orderCleanupTargets, screentoneCleanup } from "../src/reconstruct-cleanup.js";
 
 function raster(w, h, value) {
   const out = new Uint8ClampedArray(w * h * 4);
@@ -77,4 +77,93 @@ test("bounded layout contract: only automatic, centered balloon text gets a gutt
   }
   assert.equal(count,45);
   assert.equal(admissions,2);
+});
+
+
+test("keeps attached 243/244 fringe without reconnecting to the contour", () => {
+  const w = 56, h = 42;
+  const p = raster(w,h,(x,y) => {
+    if (x <= 2 || (x === 4 && y > 9 && y < 25)) return 18;
+    if (x === 3 && y > 9 && y < 25) return 244;
+    if (x >= 15 && x <= 19 && y >= 12 && y <= 24) return 15;
+    if (y === 16 && x === 20) return 243;
+    if (y === 17 && x === 20) return 244;
+    if (y === 18 && x === 20) return 245;
+    return 255;
+  });
+  const runs = balloonInk(p,w,h,{x:3,y:6,w:35,h:32});
+  const mask = new Set(runs.flatMap(([x,y,n]) => Array.from({length:n},(_,i)=>y*w+x+i)));
+  assert.ok(mask.has(16*w+20));
+  assert.ok(mask.has(17*w+20));
+  assert.equal(mask.has(18*w+20),false);
+  assert.equal(mask.has(16*w+3),false);
+});
+
+test("fully replaces a bright glyph at the left detector boundary", () => {
+  const w = 84, h = 84, focus = {x:6,y:20,w:72,h:44};
+  const truth = (x,y) => [29,94,117,44][x%4]+y;
+  const image = raster(w,h,(x,y) => x >= 6 && x <= 9 && y >= 30 && y <= 39 ? 255 : truth(x,y));
+  const patch = screentoneCleanup(image,w,h,focus);
+  assert.ok(patch);
+  for (let x=6;x<=9;x++) assert.equal(pixel(patch,w,x,34),truth(x,34));
+  assert.equal(pixel(patch,w,5,34),truth(5,34));
+});
+
+test("first actual repair wins across bounded two-tile histories", () => {
+  const vals = [32,96,128,255];
+  const rgba=v=>new Uint8ClampedArray([v,v,v,255]);
+  let states=0;
+  for (const initial of vals) for (const first of vals) for (const second of vals) {
+    const original=rgba(initial), current=rgba(initial);
+    const ownership=new Uint8Array(1), tile={x:0,y:0,w:1};
+    applyReconstructedTexture(current,original,rgba(first),ownership,tile,1);
+    applyReconstructedTexture(current,original,rgba(second),ownership,tile,1);
+    const expected=[first,second].filter(x=>x!==initial)[0] ?? initial;
+    assert.deepEqual(current,rgba(expected));
+    states++;
+  }
+  assert.equal(states,64);
+});
+
+
+test("inset retries the full measured balloon box rather than clipping fitting text", async () => {
+  const { computeLayout } = await import("../src/render.js");
+  const { defaultStyle, fitText } = await import("../src/regions.js");
+  const metrics = () => ({
+    font: "",
+    measureText(text) { return { width: [...text].length * Number(this.font.match(/(\d+)px/)[1]) / 2 }; },
+  });
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: () => ({ getContext: metrics }) },
+  });
+  try {
+    const r = { cls:"text_bubble", shape:"rect", w:28, h:24, bubble:{w:30},
+      text:"ab ab ab ab", style:defaultStyle(8) };
+    const inset = balloonLayoutBox(r,28,24);
+    assert.equal(fitText(metrics(),r.text,inset.w,inset.h,r.style).overflow,true);
+    const expected = fitText(metrics(),r.text,28,24,r.style);
+    assert.equal(expected.overflow,undefined);
+    assert.deepEqual(computeLayout(r),expected);
+  } finally {
+    if (prior) Object.defineProperty(globalThis,"document",prior);
+    else delete globalThis.document;
+  }
+});
+
+
+test("a full stripe repair wins over a partial model pixel in both target orders", () => {
+  const rgba = v => new Uint8ClampedArray([v,v,v,255]);
+  const original = rgba(255), full = {texture:rgba(32)}, partial = {modeled:rgba(199)};
+  for (const targets of [[full,partial],[partial,full]]) {
+    const current = rgba(255), ownership = new Uint8Array(1);
+    for (const action of orderCleanupTargets(targets)) {
+      if (action.modeled) current.set(action.modeled);
+      else applyReconstructedTexture(current,original,action.texture,ownership,{x:0,y:0,w:1},1);
+    }
+    assert.deepEqual(current,rgba(32));
+  }
+  const flat={paper:[255,255,255]};
+  assert.deepEqual(orderCleanupTargets([flat,full,partial]),[partial,full,flat]);
 });

@@ -22,13 +22,14 @@ export function balloonInk(rgba, w, h, focus) {
   if (!gray || !focus || gray.reduce((n, x) => n + (x >= 245), 0) * 100 < gray.length * 55) {
     return null;
   }
+  const coreCutoff = 210;
   const selected = new Uint8Array(gray.length);
   const seen = new Uint8Array(gray.length);
   const queue = new Int32Array(gray.length);
   const fx = focus.x + focus.w, fy = focus.y + focus.h;
   let pixels = 0;
   for (let seed = 0; seed < gray.length; seed++) {
-    if (seen[seed] || gray[seed] >= 243) continue;
+    if (seen[seed] || gray[seed] >= coreCutoff) continue;
     queue[0] = seed;
     seen[seed] = 1;
     let tail = 1, boundary = false, dark = false, focusHit = false;
@@ -43,7 +44,7 @@ export function balloonInk(rgba, w, h, focus) {
       for (let yy = Math.max(0, y - 1); yy <= Math.min(y + 1, h - 1); yy++) {
         for (let xx = Math.max(0, x - 1); xx <= Math.min(x + 1, w - 1); xx++) {
           const k = yy * w + xx;
-          if (!seen[k] && gray[k] < 243) { seen[k] = 1; queue[tail++] = k; }
+          if (!seen[k] && gray[k] < coreCutoff) { seen[k] = 1; queue[tail++] = k; }
         }
       }
     }
@@ -56,12 +57,24 @@ export function balloonInk(rgba, w, h, focus) {
     for (let p = 0; p < tail; p++) selected[queue[p]] = 1;
   }
   if (!pixels) return null;
+  let fringe = selected;
+  for (let radius = 0; radius < 2; radius++) {
+    const next = fringe.slice();
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const p = y * w + x;
+      if (gray[p] < coreCutoff || gray[p] >= 245) continue;
+      const around = [p - 1, p + 1, p - w, p + w];
+      if (around.some(q => fringe[q]) &&
+          !around.some(q => gray[q] < coreCutoff && !selected[q])) next[p] = 1;
+    }
+    fringe = next;
+  }
   const runs = [];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (!selected[y * w + x]) continue;
+      if (!fringe[y * w + x]) continue;
       const start = x;
-      while (x + 1 < w && selected[y * w + x + 1]) x++;
+      while (x + 1 < w && fringe[y * w + x + 1]) x++;
       runs.push([start, y, x - start + 1]);
     }
   }
@@ -123,9 +136,9 @@ export function screentoneCleanup(rgba, w, h, focus) {
       const estimate = byte(top[column] * (1 - f) + bot[column] * f);
       const delta = Math.abs(gray[p] - estimate);
       if (delta <= 12) { retained++; continue; }
-      const edge = Math.min(k + 1, ww - k, j + 1, hh - j);
-      const weight = Math.min(1, edge / 4);
-      for (let q = 0; q < 3; q++) output[p * 4 + q] = byte(rgba[p * 4 + q] * (1 - weight) + estimate * weight);
+      // These pixels differ materially from a verified same-column estimate.
+      // Feathering back to source here would reintroduce edge-touching glyphs.
+      output.fill(estimate, p * 4, p * 4 + 3);
       changed++;
     }
   }
@@ -148,4 +161,25 @@ export function balloonLayoutBox(region, width, height) {
       width < 28 || height < 24 || bubble.w <= 0 || width * 100 < bubble.w * 85) return normal;
   const w = Math.max(16, Math.min(width, bubble.w) - 2 * Math.max(4, Math.round(bubble.w * 0.08)));
   return { w, h: height - 4 };
+}
+
+// Final authority order: model guesses, then fully reconstructed pixels,
+// then verified flat fills. Array.sort is stable, preserving same-tier order.
+export function orderCleanupTargets(targets) {
+  const priority = target => target.paper ? 2 : target.texture ? 1 : 0;
+  return [...targets].sort((a, b) => priority(a) - priority(b));
+}
+
+export function applyReconstructedTexture(current, original, texture, ownership, tile, pageWidth) {
+  for (let p = 0; p < original.length; p += 4) {
+    const local = p / 4;
+    const global = (tile.y + Math.floor(local / tile.w)) * pageWidth + tile.x + local % tile.w;
+    if (ownership[global]) continue;
+    let changed = false;
+    for (let q = 0; q < 4; q++) changed ||= texture[p + q] !== original[p + q];
+    if (changed) {
+      current.set(texture.subarray(p, p + 4), p);
+      ownership[global] = 1;
+    }
+  }
 }

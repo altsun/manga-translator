@@ -37,7 +37,10 @@ export function computeLayout(region, preferredSize) {
   const size = effectiveTextSize(region, preferredSize);
   const textTransform = regionTextTransform(region);
   const style = { ...s, textTransform, ...(size === s.size ? {} : { size }) };
-  return fitText(ctx, text, w, h, style);
+  const inset = fitText(ctx, text, w, h, style);
+  return inset.overflow && (w !== width || h !== height)
+    ? fitText(ctx, text, width, height, style)
+    : inset;
 }
 
 export function tableTitleLayouts(regions, page, preferredSize) {
