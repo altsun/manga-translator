@@ -2,6 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
+import { applyReconstructedTexture, balloonMaskPlan, balloonPaperColor, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
 import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
@@ -170,6 +171,10 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   let skipped = 0;
   let fallback = 0;
   const targets = [];
+  const kept = regions.filter(r => r.style?.keep).map(r => shapeBounds(shapeFor(r)));
+  const intersectsKept = ({ x, y, w, h }) => kept.some(k =>
+    ![k.x, k.y, k.w, k.h].every(Number.isFinite) ||
+    x < k.x + k.w && x + w > k.x && y < k.y + k.h && y + h > k.y);
   for (const r of regions) {
     if (r.style?.keep || r.style?.eraseMode === "none") continue;
     const shape = shapeFor(r);
@@ -186,6 +191,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     const cropBox = r.shape === "rect" && !r.rot ? cleanupCrop(r, W, H) : null;
     let runs = null;
     let paper = null;
+    let requireSparseModel = false;
     if (cropBox && cropBox.w >= 5 && cropBox.h >= 5 && cropBox.w * cropBox.h <= 262144) {
       try {
         // Analyse beyond the tight detector edge so clipped glyph strokes are
@@ -197,8 +203,37 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           adaptivePolarity: true,
         });
         if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
+        if (!paper && r.cls === "text_bubble" && r.bubble && !intersectsKept(cropBox)) {
+          const plan = balloonMaskPlan(pixels, cropBox.w, cropBox.h, cropBox.focus, runs);
+          if (plan?.needsLegacy) {
+            // Never publish a known partial cleanup, or trade missing text
+            // for artwork damage to obtain a successful region count.
+            if (plan.legacyConflict) { skipped++; continue; }
+            requireSparseModel = true;
+          } else if (plan?.runs) {
+            runs = plan.runs;
+            paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, runs);
+          }
+        }
       } catch {
         // An unreadable sparse-mask sample still has a bounded geometric fallback.
+      }
+    }
+
+    if (!paper && !requireSparseModel && cropBox) {
+      const sample = cleanupCrop(r, W, H, 12);
+      if (sample && sample.w * sample.h <= 262144 && !intersectsKept(sample)) {
+        try {
+          const original = octx.getImageData(sample.x, sample.y, sample.w, sample.h).data;
+          const sparse = runs && { x: cropBox.x - sample.x, y: cropBox.y - sample.y, runs };
+          const texture = screentoneCleanup(original, sample.w, sample.h, sample.focus, sparse);
+          if (texture) {
+            targets.push({ sample, original, texture });
+            continue;
+          }
+        } catch {
+          // Ambiguous or unreadable screentone remains on the existing path.
+        }
       }
     }
 
@@ -242,9 +277,22 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   let processed = 0;
   let flat = 0;
   let sess;
+  let reconstructed = 0;
+  let textureOwnership;
+  const ordered = orderCleanupTargets(targets);
 
-  for (let i = 0; i < targets.length; i++) {
-    const { shape, bb, preserveBorder, paper } = targets[i];
+  for (let i = 0; i < ordered.length; i++) {
+    const { shape, bb, preserveBorder, paper, sample, original, texture } = ordered[i];
+    if (texture) {
+      const current = octx.getImageData(sample.x, sample.y, sample.w, sample.h);
+      textureOwnership ??= new Uint8Array(W * H);
+      applyReconstructedTexture(current.data, original, texture, textureOwnership, sample, W);
+      octx.putImageData(current, sample.x, sample.y);
+      reconstructed++;
+      processed++;
+      onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
+      continue;
+    }
     if (paper) {
       octx.save();
       try {
@@ -369,7 +417,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return { canvas: output, processed, skipped, flat, fallback };
+  return { canvas: output, processed, skipped, flat, fallback, reconstructed };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.
