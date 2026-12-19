@@ -23,7 +23,7 @@ export function balloonInk(rgba, w, h, focus) {
     return null;
   }
   const coreCutoff = 210;
-  // The contour can contain medium gray links. Trace side-connected contour
+  // The contour can contain medium gray links. Trace eight-connected contour
   // topology separately, while keeping the darker core and diagonal glyph fringe.
   const contour = new Uint8Array(gray.length);
   const rimQueue = new Int32Array(gray.length);
@@ -42,6 +42,10 @@ export function balloonInk(rgba, w, h, focus) {
     if (x + 1 < w) queueRim(p + 1);
     if (y) queueRim(p - w);
     if (y + 1 < h) queueRim(p + w);
+    if (x && y) queueRim(p - w - 1);
+    if (x + 1 < w && y) queueRim(p - w + 1);
+    if (x && y + 1 < h) queueRim(p + w - 1);
+    if (x + 1 < w && y + 1 < h) queueRim(p + w + 1);
   }
   const selected = new Uint8Array(gray.length);
   const seen = new Uint8Array(gray.length);

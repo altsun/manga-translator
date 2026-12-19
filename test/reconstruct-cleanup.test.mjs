@@ -178,12 +178,15 @@ test("rim topology can use gray links while the glyph fringe admits diagonal sam
     const bridge = raster(w,h,(x,y) => x<=3 || x>=7 && x<=11 && y>=12 && y<=24 ?
       15 : x>=4 && x<=6 && y===18 ? intensity : 255);
     assert.equal(picked(balloonInk(bridge,w,h,focus),8,16),!blocked);
+    const diagonalBridge = raster(w,h,(x,y) => x<=3 || x>=7 && x<=11 && y>=12 && y<=24 ?
+      15 : x>=4 && x<=6 && y===x+11 ? intensity : 255);
+    assert.equal(picked(balloonInk(diagonalBridge,w,h,focus),8,16),!blocked);
     const diagonal = raster(w,h,(x,y) => x<=3 || x>=15 && x<=19 && y>=12 && y<=24 ?
       15 : x===20 && y===25 ? intensity : 255);
     const runs=balloonInk(diagonal,w,h,focus);
     assert.ok(picked(runs,17,18));
     assert.equal(picked(runs,20,25),intensity<245);
-    states+=2;
+    states+=3;
   }
-  assert.equal(states,18);
+  assert.equal(states,27);
 });
