@@ -1,0 +1,37 @@
+import { inpaintImage } from "../../src/inpaint.js";
+import { stripe, stripeBox, balloon, balloonBox } from "./fixtures.mjs";
+
+export async function probe() {
+  // Isolated throwaway browser context; the ORT stub proves fallback routing,
+  // not LaMa's perceptual quality. A network call is a test failure.
+  let calls = 0;
+  const response = new Response(new Uint8Array([0]));
+  Object.defineProperty(globalThis, "caches", {configurable: true,
+    value: {open: async () => ({match: async () => response.clone()})}});
+  globalThis.fetch = () => { throw new Error("unexpected external fetch"); };
+  globalThis.ort = {env: {wasm: {}}, Tensor: class {},
+    InferenceSession: {create: async () => ({inputNames:["input"],outputNames:["out"],
+      run: async () => { calls++; return {out:{data:new Float32Array(512*512*3).fill(0.4)}}; }})}};
+  const run = async (f, box, cls, keep = false) => {
+    const canvas = document.createElement("canvas");
+    canvas.width=f.w; canvas.height=f.h;
+    canvas.getContext("2d").putImageData(new ImageData(f.original, f.w, f.h), 0, 0);
+    const before = calls;
+    const result = await inpaintImage(canvas, [{...box, cls, shape:"rect", style:{eraseMode:"text",keep},
+      bubble:cls==="text_bubble"?{...box}:null}]);
+    const bytes = result.canvas.getContext("2d").getImageData(0,0,f.w,f.h).data;
+    let wrong = 0;
+    for (let k=0;k<bytes.length;k+=4)
+      if ([0,1,2,3].some(c => bytes[k+c] !== (keep ? f.original : f.truth)[k+c])) wrong++;
+    return {flat:result.flat, reconstructed:result.reconstructed || 0, processed:result.processed,
+      wrong, calls:calls-before, glyph:bytes[4*(f.w*17+14)], stripeHole:bytes[4*(f.w*32+67)]};
+  };
+  return {
+    white:await run(balloon(255),balloonBox,"text_bubble"),
+    offwhite:await run(balloon(247),balloonBox,"text_bubble"),
+    split:await run(balloon(247,255,255),balloonBox,"text_bubble"),
+    stripe:await run(stripe(0),stripeBox,"text_free"),
+    hole:await run(stripe(8),stripeBox,"text_free"),
+    keep:await run(balloon(247),balloonBox,"text_bubble",true),
+  };
+}

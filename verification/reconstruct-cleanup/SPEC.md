@@ -77,3 +77,43 @@ needed for the regression page.
   topologies: side-connected and diagonally connected links to the rim, and a
   diagonal isolated glyph fringe (27 cases). The oracle expects a robust rim link only below 231; the isolated
   glyph's diagonal fringe is eligible below 245 and white paper is retained. Faint 231–244 samples alone do not establish rim topology; treating them as a bridge reattached legitimate ink to the contour on the reported page.
+
+## Complete donor coverage and local paper swatches (0.14.15)
+
+Given a focus and its immutable source sample, a **completed** stripe repair must
+have a verified donor in *every* focus block. A single incompatible block
+declines the *entire* plan before any output is published; the normal mask/model
+path remains available. A contour-aware flat fill must use an observed RGB,
+rather than a default white. Only unmasked, opaque, neutral, light neighbors of
+the selected strokes vote. A strict majority must support one exact RGB overall;
+then every stroke run needs local evidence for that paper. JPEG variants may
+differ by up to four RGB levels; if and only if all three modal channels are at
+least 253 the outer band widens to eight, and at least half of each run's light
+donors must still be within four. Different local papers or insufficient evidence
+decline flat painting; a usable sparse glyph mask is still available for LaMa.
+
+**Executable bounded model and oracle**:
+`node verification/reconstruct-cleanup/check.mjs` (also in `npm run verify:formal`).
+`fixtures.mjs` constructs undamaged art **before** drawing glyphs; its analytic
+stripe phase and paper RGB are independent of the detector, mask, color sampler
+and reconstruction. The model enumerates all 256 good/bad donor vectors across
+eight 16-column blocks, including a defect placed in each block, plus 16
+one-bad-block cases with lettering inside/outside that block. The known-valid
+stripe must reproduce the complete expected image, not merely return a texture.
+All 121 pairs of the 11 neutral paper intensities 245–255 under two equal
+disconnected glyphs are crossed, with a distant white distractor; all eleven
+uniform witnesses must restore every RGBA byte, and conflicting pairs must
+decline. A separate RGB-tint witness must preserve its channels. Three
+production-source mutants must fail for the stated property: continuing on a
+bad block, hardcoding white, or disabling the paper path altogether. These
+conclusions concern this finite generated image family, not arbitrary artwork,
+all possible region geometries, or the quality of the learned inpainting model.
+
+**Offline integration**: `python verification/reconstruct-cleanup/browser.py
+--chromium /path/to/chromium` (optional Python Playwright; in one command).
+This runs the actual `inpaintImage` on native Canvas and locally intercepted
+modules. Acceptable white/off-white and complete-stripe fixtures must match the
+oracle byte-for-byte. Conflicting paper and incomplete donors must reach the
+model path; the ORT double counts runs and returns a synthetic constant, not a
+claim about actual LaMa output. A kept region must remain byte-identical. No
+screenshots, project files, model downloads or network services are required.

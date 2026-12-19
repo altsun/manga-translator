@@ -190,3 +190,47 @@ test("rim topology can use gray links while the glyph fringe admits diagonal sam
   }
   assert.equal(states,27);
 });
+
+
+test("paper near glyphs outweighs distant white, while incompatible local shades are not flattened", async () => {
+  const { balloonPaperColor } = await import("../src/reconstruct-cleanup.js");
+  const { balloon, balloonBox } = await import("../verification/reconstruct-cleanup/fixtures.mjs");
+  const sample = f => balloonPaperColor(f.original, f.w, f.h,
+    balloonInk(f.original, f.w, f.h, balloonBox));
+
+  // Authentic neutral color, not projected luminance, despite another tone
+  // occupying much more of the unmasked image.
+  assert.deepEqual(sample(balloon([246,249,247], [246,249,247], 255)), [246,249,247]);
+  const f = balloon(247,247,255);
+  // JPEG-like quantization: >= 3 in 5 nearby paper pixels still retain the
+  // original swatch (the independent generative parameter). No mask pixel
+  // changes in this fixture mutation.
+  for (let y=0;y<f.h;y++) for (let x=0;x<f.w;x++) {
+    const i=4*(y*f.w+x);
+    if (f.original[i]===247 && (x+y)%5<2) f.original.set([248,249,247], i);
+  }
+  assert.deepEqual(sample(f), [247,247,247]);
+  assert.equal(sample(balloon(247,255,255)), null);
+});
+
+test("a partially verified screentone never consumes the remaining text mask", async () => {
+  const { stripe, stripeBox } = await import("../verification/reconstruct-cleanup/fixtures.mjs");
+  for (const ink of [0xf7, 0x18]) {
+    const f = stripe(0x08, ink);
+    assert.equal(screentoneCleanup(f.original,f.w,f.h,stripeBox), null);
+  }
+});
+
+test("a larger white stroke cannot outvote a separate stroke on darker 247 paper", async () => {
+  const { balloonPaperColor } = await import("../src/reconstruct-cleanup.js");
+  const { raster } = await import("../verification/reconstruct-cleanup/fixtures.mjs");
+  const w = 80, h = 48;
+  const image = raster(w, h, (x, y) => {
+    if (x <= 4 || (x >= 11 && x <= 17 && y >= 9 && y <= 36) ||
+        (x >= 59 && x <= 61 && y >= 21 && y <= 23)) return 15;
+    return x >= 52 && x <= 67 && y >= 14 && y <= 30 ? 247 : 255;
+  });
+  const runs = balloonInk(image, w, h, {x:6, y:6, w:68, h:36});
+  assert.ok(runs.some(([x]) => x === 11) && runs.some(([x]) => x === 59));
+  assert.equal(balloonPaperColor(image, w, h, runs), null);
+});

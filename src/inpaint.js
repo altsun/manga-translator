@@ -2,7 +2,7 @@ import { getOrt, fetchCached, createOrtSession } from "./detector.js";
 import { pathShape, rectCorners } from "./regions.js";
 import { inkMaskRuns, projectInkRuns } from "./ink-mask.js";
 import { flatBackgroundColor, flatPaperColor } from "./flat-paper.js";
-import { applyReconstructedTexture, balloonInk, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
+import { applyReconstructedTexture, balloonInk, balloonPaperColor, orderCleanupTargets, screentoneCleanup } from "./reconstruct-cleanup.js";
 import { compositeFeathered, restoreInpaintGrain, runsWindowMask } from "./inpaint-texture.js";
 import {
   cleanupCrop,
@@ -206,7 +206,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           const precise = balloonInk(pixels, cropBox.w, cropBox.h, cropBox.focus);
           if (precise) {
             runs = precise;
-            paper = [255, 255, 255];
+            paper = balloonPaperColor(pixels, cropBox.w, cropBox.h, precise);
           }
         }
       } catch {

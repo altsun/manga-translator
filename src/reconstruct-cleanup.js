@@ -106,6 +106,58 @@ export function balloonInk(rgba, w, h, focus) {
   return runs;
 }
 
+// A contour may legitimately disqualify the whole crop as flat paper. Estimate
+// paper from unmasked pixels around the actual strokes instead, not the global
+// crop mode. Every run must support the same local swatch before a flat fill.
+export function balloonPaperColor(rgba, w, h, runs) {
+  if (!runs?.length) return null;
+  const mask = new Uint8Array(w * h);
+  for (const [x, y, n] of runs) mask.fill(1, y * w + x, y * w + x + n);
+  function neighbors([x, y, n], visit) {
+    let sampled = 0;
+    for (let yy = Math.max(0, y - 3); yy < Math.min(h, y + 4); yy++) {
+      for (let xx = Math.max(0, x - 3); xx < Math.min(w, x + n + 3); xx++) {
+        const p = yy * w + xx;
+        if (mask[p]) continue;
+        const i = p * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+        sampled++;
+        if (rgba[i + 3] === 255 && Math.min(r, g, b) >= 245 &&
+            Math.max(r, g, b) - Math.min(r, g, b) <= 8) visit(r, g, b);
+      }
+    }
+    return sampled;
+  }
+  // Overlapping run windows weight the samples near the actual strokes.
+  // Choose an observed RGB, not a mean or a hard-coded white. Compression
+  // can make a local run's exact mode differ from the surrounding paper.
+  const bins = new Uint32Array(11 ** 3);
+  let total = 0, best = 0, mode = 0;
+  const vote = (r, g, b) => {
+    const bin = (r - 245) * 121 + (g - 245) * 11 + b - 245;
+    const count = ++bins[bin];
+    total++;
+    if (count > best) { mode = bin; best = count; }
+  };
+  for (const run of runs) neighbors(run, vote);
+  if (!total || best * 2 <= total) return null;
+  const paper = [245 + Math.floor(mode / 121), 245 + Math.floor(mode / 11) % 11, 245 + mode % 11];
+  // Only a verified near-white majority gets the wider JPEG fringe band.
+  // At least half of each local run's eligible donors must still be within
+  // four levels, so a distant white majority cannot bleach actual 247 paper.
+  const fringeBand = Math.min(...paper) >= 253 ? 8 : 4;
+  for (const run of runs) {
+    let light = 0, close = 0, agree = 0;
+    const sampled = neighbors(run, (r, g, b) => {
+      light++;
+      const distance = Math.max(Math.abs(r - paper[0]), Math.abs(g - paper[1]), Math.abs(b - paper[2]));
+      if (distance <= 4) close++;
+      if (distance <= fringeBand) agree++;
+    });
+    if (light < 4 || light * 2 < sampled || close * 2 < light || agree * 3 < light * 2) return null;
+  }
+  return paper;
+}
+
 function profile(gray, w, y, rows) {
   const result = new Float64Array(w);
   const entries = new Uint8Array(rows);
@@ -142,21 +194,18 @@ export function screentoneCleanup(rgba, w, h, focus) {
       x < 0 || x + ww > w || y0 < 0 || y1 + rows > h) return null;
   const top = profile(gray, w, y0, rows), bot = profile(gray, w, y1, rows);
   if (!textureAgreement(top, bot, x, x + ww)) return null;
-  const trusted = new Uint8Array(ww);
   const block = 16;
-  let cols = 0;
   for (let k = 0; k < ww; k += block) {
     const end = Math.min(k + block, ww);
-    if (!textureAgreement(top, bot, Math.max(x, x + k - 4), Math.min(x + ww, x + end + 4))) continue;
-    trusted.fill(1, k, end); cols += end - k;
+    // A returned texture completes the entire target. Unverified columns
+    // must never hide leftover lettering behind a successful partial repair.
+    if (!textureAgreement(top, bot, Math.max(x, x + k - 4), Math.min(x + ww, x + end + 4))) return null;
   }
-  if (cols * 100 < ww * 85) return null;
   const output = new Uint8ClampedArray(rgba);
   let changed = 0, retained = 0;
   for (let j = 0; j < hh; j++) {
     const f = (y + j - (y0 + (rows - 1) / 2)) / (y1 - y0);
     for (let k = 0; k < ww; k++) {
-      if (!trusted[k]) continue;
       const column = x + k, p = (y + j) * w + column;
       const estimate = byte(top[column] * (1 - f) + bot[column] * f);
       const delta = Math.abs(gray[p] - estimate);
@@ -168,7 +217,7 @@ export function screentoneCleanup(rgba, w, h, focus) {
     }
   }
   // A whole-box mismatch is not lettering; prefer the original LaMa path.
-  if (!changed || retained * 100 < cols * hh * 25) return null;
+  if (!changed || retained * 100 < ww * hh * 25) return null;
   return output;
 }
 
