@@ -396,20 +396,42 @@ export function sealedWhitePaperColor(rgba, w, h, runs) {
         n <= 0 || x + n >= w) return null;
     for (let p = y * w + x; p < y * w + x + n; p++) marks[p] = 1;
   }
-  let samples = 0, white = 0;
-  for (let p = 0; p < marks.length; p++) {
-    if (marks[p] !== 1) continue;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const q = p + dy * w + dx;
-      if (marks[q] === 1) continue;
-      const k = q * 4, lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
-      const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
-      if (rgba[k + 3] !== 255 || lo < 245 || hi - lo > 2) return null;
-      if (marks[q] === 2) continue;
-      marks[q] = 2;
-      samples++;
-      if (lo === 255) white++;
+  let samples = 0, white = 0, stamp = 0;
+  const queue = new Int32Array(marks.length);
+  const donorStamp = new Uint32Array(marks.length);
+  for (let seed = 0; seed < marks.length; seed++) {
+    if (marks[seed] !== 1) continue;
+    queue[0] = seed;
+    marks[seed] = 2;
+    stamp++;
+    let tail = 1, localSamples = 0, localWhite = 0;
+    for (let i = 0; i < tail; i++) {
+      const p = queue[i];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const q = p + dy * w + dx;
+        if (marks[q]) {
+          if (marks[q] === 1) {
+            marks[q] = 2;
+            queue[tail++] = q;
+          }
+          continue;
+        }
+        const previous = donorStamp[q];
+        if (previous === stamp) continue;
+        const k = q * 4, lo = Math.min(rgba[k], rgba[k + 1], rgba[k + 2]);
+        const hi = Math.max(rgba[k], rgba[k + 1], rgba[k + 2]);
+        if (rgba[k + 3] !== 255 || lo < 245 || hi - lo > 2) return null;
+        donorStamp[q] = stamp;
+        localSamples++;
+        if (lo === 255) localWhite++;
+        if (!previous) {
+          samples++;
+          if (lo === 255) white++;
+        }
+      }
     }
+    // A white field around another letter cannot authorize this component.
+    if (!localSamples || localWhite * 3 < localSamples) return null;
   }
   return samples >= 16 && white * 2 > samples ? [255, 255, 255] : null;
 }
