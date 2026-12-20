@@ -17,7 +17,11 @@ The last command needs a matching installed Chrome and ChromeDriver (optional
 restrictive CSP and an owned deny proxy, with no model bytes or project data.
 The JSON reports mask selections separately from changed PNG pixels. It counts
 accepted, missed (would publish incorrect output), and flagged (not published)
-results separately, with their denominators. Exact source-pixel residue is not
+results separately, with their denominators. New rows retain each side’s
+inpaint counters and reason, so a model boundary, a pipeline skip, a quiet
+no-output receipt, and a selector abstention are not mislabeled. Six
+known-answer cases and three reporting controls test that distinction in
+`check-line-mask.mjs`. Earlier logs predate these added fields. Exact source-pixel residue is not
 a measure of legibility; `glyphNotClean` reports a separate cleaned-pixel oracle.
 
 ## Method and evidence

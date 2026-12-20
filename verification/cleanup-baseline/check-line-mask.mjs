@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { lineMask } from "./line-mask.mjs";
 import { createCorpus } from "./corpus.mjs";
+import { describeSide } from "./line-receipt.mjs";
 
 const w = 28, h = 18;
 const box = { x: 0, y: 0, width: w, height: h };
@@ -75,3 +76,38 @@ for (const f of createCorpus({ split: "dev" })) {
 assert.deepEqual({ crops, maskSelected, protectedSelected, missedGlyph },
   { crops: 16, maskSelected: 16, protectedSelected: 0, missedGlyph: 0 });
 console.log({ states, allowed, denied, crops, maskSelected, protectedSelected, missedGlyph });
+
+// Independent witnesses for the JSON side receipt, not a second image oracle.
+const comparablePixels = { glyph: 200, residual: 1, damage: 0 };
+const dropped = { processed: 1, skipped: 1, flat: 1, fallback: 0, reconstructed: 0 };
+const empty = { processed: 0, skipped: 0, flat: 0, fallback: 0, reconstructed: 0 };
+const complete = { ...dropped, skipped: 0 };
+const models = [
+  [null, null, "model-required", "flagged", "model-required"],
+  [null, null, "multi-region-not-supported", "flagged", "multi-region-not-supported"],
+  [dropped, null, "model-required", "flagged", "pipeline-skipped"],
+  [empty, null, "model-required", "flagged", "pipeline-no-output"],
+  [complete, comparablePixels, "wrong", "accepted", null],
+  [complete, { ...comparablePixels, damage: 1 }, "wrong", "missed", null],
+];
+function verifySide(fn) {
+  for (const [receipt, pixels, absent, outcome, expectedReason] of models) {
+    const actual = fn(receipt, pixels, null, absent);
+    assert.deepEqual(actual, { receipt, reason: expectedReason, outcome, pixels, mask: null });
+  }
+}
+verifySide(describeSide);
+for (const corrupt of [
+  (r, p, m, a) => ({ ...describeSide(r, p, m, a), receipt: null }),
+  (r, p, m, a) => {
+    const side = describeSide(r, p, m, a);
+    return { ...side, reason: side.outcome === "flagged" ? "model-required" : side.reason };
+  },
+  (r, p, m, a) => {
+    const side = describeSide(r, p, m, a);
+    return { ...side, outcome: side.reason === "pipeline-skipped" ? "missed" : side.outcome };
+  },
+]) {
+  assert.throws(() => verifySide(corrupt), { code: "ERR_ASSERTION" });
+}
+console.log("Comparison labels: 6 known-answer receipts, 3 rejected reporting controls.");

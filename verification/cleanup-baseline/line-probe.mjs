@@ -2,7 +2,8 @@ import { inpaintImage as originalInpaint } from '../../src/inpaint.js';
 import { pathShape } from '../../src/regions.js';
 import { createCorpus } from './corpus.mjs';
 import { lineMask } from './line-mask.mjs';
-import { measure, verdict, wouldPublish } from './score.mjs';
+import { measure, wouldPublish } from './score.mjs';
+import { describeSide } from './line-receipt.mjs';
 
 function canvas(width, height) {
   const out = document.createElement('canvas');
@@ -153,8 +154,8 @@ export async function runLineBenchmark(split) {
       if (!same(read(src), f.source)) throw new Error('input source mutated');
       const baseMetrics = base && measure(f, base), candidateMetrics = candidate && measure(f, candidate);
       rows.push({ id: f.id, category: f.category, regionCount: f.regions.length, selectorMs, reason,
-        baseline: { mask: scoreMask(f, baselineMask), pixels: baseMetrics, outcome: verdict(receipt(original), baseMetrics) },
-        candidate: { mask: scoreMask(f, selection.mask), pixels: candidateMetrics, outcome: verdict(candidateReceipt, candidateMetrics) },
+        baseline: describeSide(receipt(original), baseMetrics, scoreMask(f, baselineMask), 'model-required'),
+        candidate: describeSide(candidateReceipt, candidateMetrics, scoreMask(f, selection.mask), reason),
       });
     }
   } finally {
