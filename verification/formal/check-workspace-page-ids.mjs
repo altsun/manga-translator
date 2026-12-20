@@ -5,6 +5,8 @@ import {createHash} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import {deflateSync} from "node:zlib";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import JSZip from "jszip";
 
 const model = await import("../../src/workspace-model.js");
@@ -12,7 +14,7 @@ const currentURL=new URL("../../src/workspace.js",import.meta.url);
 const referencePath=process.env.MANGA_PAGE_ID_REFERENCE;
 const baselineURL=referencePath?pathToFileURL(resolve(referencePath,"src/workspace.js")):null;
 const current=await import(currentURL);
-const {prepareSavedProject}=await import("../../src/project-open.js");
+const {createProjectOpenGate,prepareSavedProject}=await import("../../src/project-open.js");
 const DUP="workspace-duplicate-page-id";
 assert.equal(JSZip.version,"3.10.2");
 globalThis.JSZip=JSZip;
@@ -221,14 +223,59 @@ try {
 const noMutation={...before,opens:before.opens+1};
 assert.deepEqual(await dbSnapshot(),noMutation);
 
-let checkpoints=0,candidateWrites=0,committed=false;
-const beforeAttemptDecodes=decodes;
-await rejected(prepareSavedProject(duplicate,
- f=>current.importWorkspaceProject(f,decode,{forLocalStorage:true}),
- q=>{candidateWrites++;return current.persistProject(q);},
- ()=>{checkpoints++;return current.persistProject(p);}
-).then(()=>{committed=true;}));
-assert.deepEqual([checkpoints,candidateWrites,committed,decodes],[0,0,false,beforeAttemptDecodes]);
+// Execute the actual editor opener, rather than reconstructing its import
+// callback. Only UI and persistence are doubled. The real JSZip importer
+// receives exactly the options supplied by loadProjectFile.
+const mainSource=readFileSync(new URL("../../src/main.js",import.meta.url),"utf8");
+const openerStart=mainSource.indexOf("async function loadProjectFile(");
+const openerEnd=mainSource.indexOf("/* ---------------- UI wiring",openerStart);
+assert.ok(openerStart>=0&&openerEnd>openerStart,"missing editor opener source");
+const openerSource=mainSource.slice(openerStart,openerEnd);
+const localStorageLine=/^[ \t]+forLocalStorage: true,\r?\n/gm;
+assert.equal([...openerSource.matchAll(localStorageLine)].length,1,"target only the editor opt-in");
+const fixtureStop="fixture-stop-before-publication";
+async function observeEditorOpen(archiveFile,source=openerSource){
+ const outgoing={id:"outgoing"};
+ const gate=createProjectOpenGate();
+ const calls={options:[],checkpoints:0,saves:0,decodes:0,errors:[]};
+ const ctx={
+  state:outgoing,bootReady:Promise.resolve(),busy:false,drag:null,currentStroke:null,drawStart:null,
+  projectOpen:gate,prepareSavedProject,document:{body:{inert:false}},
+  setBusy:()=>{},setStatus:()=>{},defaultStyle:()=>({}),settlePendingTm:()=>{},
+  console:{error:(err)=>calls.errors.push(err.code??err.message)},
+  async importWorkspaceProject(file,_decoder,options){
+   assert.equal(file,archiveFile,"editor must forward the selected file");
+   calls.options.push(options?.forLocalStorage);
+   return current.importWorkspaceProject(file,(...args)=>{calls.decodes++;return decode(...args);},options);
+  },
+  async persistProject(project){
+   if(project===outgoing){calls.checkpoints++;return;}
+   calls.saves++;
+   throw Error(fixtureStop);
+  },
+ };
+ runInNewContext(source,ctx);
+ await ctx.loadProjectFile(archiveFile);
+ assert.equal(ctx.state,outgoing,"fixture never publishes a replacement");
+ assert.equal(ctx.document.body.inert,false,"editor releases the interaction lock");
+ assert.equal(gate.active,false,"open gate returns to idle");
+ return calls;
+}
+const expectedRejection={options:[true],checkpoints:0,saves:0,decodes:0,errors:[DUP]};
+const refused=await observeEditorOpen(duplicate);
+assert.deepEqual(refused,expectedRejection,"duplicate editor open rejects before checkpoint, save or decode");
+const accepted=await observeEditorOpen(unique);
+assert.deepEqual(accepted,{options:[true],checkpoints:1,saves:1,decodes:3,errors:[fixtureStop]},
+ "valid editor open decodes originals and clean sidecar before checkpoint and candidate save");
+// Remove exactly the real editor opt-in. The otherwise identical path then
+// decodes the duplicate and reaches the checkpoint; unrelated failures must
+// not count as a killed mutant. The sentinel prevents actual publication.
+const withoutOptIn=openerSource.replace(localStorageLine,"");
+assert.notEqual(withoutOptIn,openerSource);
+const regressed=await observeEditorOpen(duplicate,withoutOptIn);
+assert.deepEqual(regressed,{...accepted,options:[undefined]},
+ "mutation must reach the exact unsafe work that the editor guard prevents");
+assert.throws(()=>assert.deepEqual(regressed,expectedRejection),{code:"ERR_ASSERTION"});
 assert.deepEqual(await dbSnapshot(),noMutation);
 
 const draft=await current.loadProjectById(p.id);
@@ -254,4 +301,4 @@ const resumed=await current.loadProjectById(p.id);
 assert.deepEqual(resumed.chapters[1].pages.slice(1).map(r=>r.id),[undefined,null,""]);
 await checkPortable(await current.exportWorkspaceProject(resumed),["a","b"]);
 assert.deepEqual(resumed.chapters[1].pages.slice(1).map(r=>r.id),[undefined,null,""]);
-console.log(`PASS ${pairs} bounded explicit-ID arrays, ${allowed} admits, ${blocked} rejects, chapter-only guard killed in ${mutants} states; distinct/duplicate storage, editor checkpoints, portable backups and legacy placeholders verified with test double.`);
+console.log(`PASS ${pairs} bounded explicit-ID arrays, ${allowed} admits, ${blocked} rejects, chapter-only guard killed in ${mutants} states; distinct/duplicate storage, editor checkpoints, portable backups and legacy placeholders verified. Editor entry-point positive and duplicate witnesses passed; removing only the live opt-in reproduced the unsafe path and was rejected.`);

@@ -88,11 +88,13 @@ export async function runWorkspacePageIdProbe() {
   await checkProject(raw,["a","a"],expected);
   await checkProject(await importWorkspaceProject(await exportWorkspaceProject(raw)),["a","a"],expected);
 
+  // Native storage/import pipeline probe. The exact editor call site and the
+  // mutation dropping its real opt-in are exercised by check-workspace-page-ids.mjs.
   let checkpoint=0,write=0,decode=0;
   await rejectDuplicate(()=>prepareSavedProject(bad, file=>importWorkspaceProject(file,async()=>{
     decode++; throw new Error("unexpected decode");
   },{forLocalStorage:true}), async p=>{write++;await persistProject(p);},
-  async()=>{checkpoint++;await persistProject(project);}),"duplicate UI open");
+  async()=>{checkpoint++;await persistProject(project);}),"duplicate local-storage import pipeline");
   same([checkpoint,write,decode],[0,0,0],"duplicate open stops before checkpoint, save or decode");
   await rejectDuplicate(()=>persistProject(raw),"duplicate persist");
   const updated=await loadProjectById(project.id);

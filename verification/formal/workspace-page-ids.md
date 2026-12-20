@@ -61,8 +61,15 @@ operations leave the prior project, revision, asset bytes and last
 pointer unchanged when refused; both before-open and in-flight open
 controls are checked. Positive controls exercise two distinct originals,
 valid historical round trips through the unchanged reader, raw portable
-same-ID round trips, and three ID-less pending forms. This is not a
-machine-checked proof of browser transactions or malformed arbitrary ZIPs.
+same-ID round trips, and three ID-less pending forms. A Node VM runs the exact `loadProjectFile` body with the real project-open
+gate, the pinned JSZip importer, and isolated UI/persistence stubs. A valid ZIP
+forwards `forLocalStorage: true`, decodes all three assets and enters checkpoint
+and candidate save. A duplicate ZIP forwards the same option but rejects with
+the specific duplicate-ID error before any of those operations. Removing only
+the actual option (not replacing a callback) is a targeted mutant: it decodes
+and reaches both storage callbacks. A deliberate save sentinel prevents any
+publication in both reachable control paths. This is not a machine-checked
+proof of arbitrary ZIPs or a browser execution of the editor UI.
 
 On a machine with Chrome and ChromeDriver installed and before a merge,
 run the existing CI launcher in its isolated workspace mode:
@@ -77,7 +84,7 @@ new installation step for a browser, GitHub dispatch, hidden fixture, or
 remote service is used. The runner serves only local code and the pinned
 JSZip script; the positive controls include raw IndexedDB SHA-256 and
 sibling-only clean updates, actual Chrome navigation reload and a valid
-ZIP round-trip. The negatives cover duplicate editor import before any
+ZIP round-trip. The negatives cover the storage-admission import pipeline before any
 checkpoint, duplicate persistence, pending/complete collisions, and a
 seeded formerly ambiguous record before read hydration. This native
 step was **NOT RUN locally** because the Chromium wrapper's executable
