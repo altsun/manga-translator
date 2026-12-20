@@ -160,7 +160,8 @@ export function blendInpaintRegion(ctx, tile, win, shape, preserveBorder) {
 
 /**
  * Xoá chữ bằng LaMa manga int8 (input 512 cố định), theo từng cửa sổ quanh mỗi vùng.
- * Returns the original-size canvas plus processed/skipped region counts.
+ * Returns the original-size canvas, aggregate counts, and one reviewable
+ * outcome per input region. Outcome shapes use absolute page coordinates.
  */
 export async function inpaintImage(image, regions, { onProgress, contextPad = CONTEXT_PAD } = {}) {
   const W = image.naturalWidth || image.width;
@@ -173,11 +174,12 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   let skipped = 0;
   let fallback = 0;
   const targets = [];
+  const outcomes = regions.map(() => ({ status: "ignored", review: false }));
   const kept = regions.filter(r => r.style?.keep).map(r => shapeBounds(shapeFor(r)));
   const intersectsKept = ({ x, y, w, h }) => kept.some(k =>
     ![k.x, k.y, k.w, k.h].every(Number.isFinite) ||
     x < k.x + k.w && x + w > k.x && y < k.y + k.h && y + h > k.y);
-  for (const r of regions) {
+  for (const [regionIndex, r] of regions.entries()) {
     if (r.style?.keep || r.style?.eraseMode === "none") continue;
     const shape = shapeFor(r);
     const bb = shapeBounds(shape);
@@ -185,7 +187,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     const detectedText = r.cls === "text_bubble" || r.cls === "text_free";
     const preserveBorder = detectedText && r.style?.eraseMode === "text";
     if (!preserveBorder || !detectedEraseEligible(r)) {
-      targets.push({ shape, bb, preserveBorder });
+      targets.push({ shape, bb, preserveBorder, regionIndex });
+      outcomes[regionIndex] = { status: "pending", review: false, shape };
       continue;
     }
 
@@ -213,7 +216,11 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           if (balloon && plan?.needsLegacy) {
             // Never publish a known partial cleanup, or trade missing text
             // for artwork damage to obtain a successful region count.
-            if (plan.legacyConflict) { skipped++; continue; }
+            if (plan.legacyConflict) {
+              skipped++;
+              outcomes[regionIndex] = { status: "skipped", review: true, reason: "legacy-conflict" };
+              continue;
+            }
             requireSparseModel = true;
           } else if (plan?.runs && (balloon || sealed)) {
             runs = plan.runs;
@@ -239,7 +246,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
           const sparse = runs && { x: cropBox.x - sample.x, y: cropBox.y - sample.y, runs };
           const texture = screentoneCleanup(original, sample.w, sample.h, sample.focus, sparse);
           if (texture) {
-            targets.push({ sample, original, texture });
+            targets.push({ sample, original, texture, regionIndex });
+            outcomes[regionIndex] = { status: "pending", review: false };
             continue;
           }
         } catch {
@@ -256,7 +264,9 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         bb: sparseBox,
         preserveBorder: true,
         paper,
+        regionIndex,
       });
+      outcomes[regionIndex] = { status: "pending", review: false, shape: targets.at(-1).shape };
     } else if (choice.kind === "fallback") {
       let fallbackPaper = null;
       if (choice.shape.kind === "rect" && !choice.shape.rot) {
@@ -278,13 +288,18 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         preserveBorder: true,
         paper: fallbackPaper,
         fallback: true,
+        regionIndex,
       });
+      outcomes[regionIndex] = {
+        status: "pending", review: true, reason: "fallback-mask", shape: choice.shape,
+      };
       fallback++;
     } else {
       skipped++;
+      outcomes[regionIndex] = { status: "skipped", review: true, reason: "no-supported-mask" };
     }
   }
-  if (!targets.length) return { canvas: output, processed: 0, skipped, flat: 0, fallback };
+  if (!targets.length) return { canvas: output, processed: 0, skipped, flat: 0, fallback, outcomes };
   let processed = 0;
   let flat = 0;
   let sess;
@@ -293,7 +308,11 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   const ordered = orderCleanupTargets(targets);
 
   for (let i = 0; i < ordered.length; i++) {
-    const { shape, bb, preserveBorder, paper, sample, original, texture } = ordered[i];
+    const {
+      shape, bb, preserveBorder, paper, sample, original, texture,
+      regionIndex, fallback: isFallback,
+    } = ordered[i];
+    const outcome = outcomes[regionIndex];
     if (texture) {
       const current = octx.getImageData(sample.x, sample.y, sample.w, sample.h);
       textureOwnership ??= new Uint8Array(W * H);
@@ -301,6 +320,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       octx.putImageData(current, sample.x, sample.y);
       reconstructed++;
       processed++;
+      if (outcome) outcome.status = "texture";
       onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
       continue;
     }
@@ -315,12 +335,14 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       }
       flat++;
       processed++;
+      if (outcome) outcome.status = isFallback ? "fallback" : "flat";
       onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
       continue;
     }
     const win = clampRect(expand(bb, contextPad), W, H);
     if (win.w <= 0 || win.h <= 0) {
       skipped++;
+      if (outcome) Object.assign(outcome, { status: "skipped", review: true, reason: "invalid-window" });
       continue;
     }
     const S = Math.max(64, Math.max(win.w, win.h));
@@ -340,6 +362,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     }
     if (!mask) {
       skipped++;
+      if (outcome) Object.assign(outcome, { status: "skipped", review: true, reason: "empty-model-mask" });
       continue;
     }
 
@@ -399,6 +422,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       );
       if (!composite) {
         skipped++;
+        if (outcome) Object.assign(outcome, { status: "skipped", review: true, reason: "composite-failed" });
         continue;
       }
       modeled.data.set(composite);
@@ -424,11 +448,12 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
 
     blendInpaintRegion(octx, winRes, win, shape, preserveBorder);
     processed++;
+    if (outcome) outcome.status = isFallback ? "fallback" : "model";
     onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
   }
 
   onProgress?.({ phase: "done", ratio: 1 });
-  return { canvas: output, processed, skipped, flat, fallback, reconstructed };
+  return { canvas: output, processed, skipped, flat, fallback, reconstructed, outcomes };
 }
 
 // Inpaint theo mask raster (cọ tẩy): xoá đúng vùng đã tô.
