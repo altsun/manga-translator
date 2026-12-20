@@ -154,3 +154,7 @@ across chapters are outside this allocation fix; the storage schema uses
 project-wide page-ID keys and would need a separate compatibility assessment.
 No guarantees for external readers, all browser engines, corrupt archives,
 quota failures, or arbitrary-size workspaces follow from these bounded checks.
+
+For the separate IndexedDB collision and editor-open admission invariant, see
+[Workspace page identity at the local storage boundary](workspace-page-ids.md).
+The portable ZIP codec itself still preserves distinct files in nested chapters.

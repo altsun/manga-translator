@@ -11,15 +11,18 @@ import { fileURLToPath } from "node:url";
 import { instrumentInpaint } from "./instrument-inpaint.mjs";
 
 const args = process.argv.slice(2);
+const workspace = args.length === 1 && args[0] === "--workspace-page-ids";
 const candidate = args.length === 1 && ["--line-mask", "--line-mask-holdout"].includes(args[0]);
 const split = candidate ? (args[0] === "--line-mask" ? "dev" : "holdout") : (args[1] ?? "dev");
-if ((!candidate && args.length !== 0 && (args.length !== 2 || args[0] !== "--split")) ||
+if ((!workspace && !candidate && args.length !== 0 && (args.length !== 2 || args[0] !== "--split")) ||
     !["dev", "holdout", "all"].includes(split)) {
-  throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all|--line-mask|--line-mask-holdout]");
+  throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all|--line-mask|--line-mask-holdout|--workspace-page-ids]");
 }
 const repo = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
 const roots = [resolve(repo, "src"), resolve(repo, "verification", "cleanup-baseline")];
-const probe = candidate ? "/verification/cleanup-baseline/line-probe.mjs"
+const workspaceProbe = "/verification/formal/workspace-page-id-probe.mjs";
+const zipAsset = "/vendor/jszip-3.10.2-jszip.min.js";
+const probe = workspace ? workspaceProbe : candidate ? "/verification/cleanup-baseline/line-probe.mjs"
   : "/verification/cleanup-baseline/browser-probe.mjs";
 const candidateSource = candidate && instrumentInpaint(await readFile(resolve(repo, "src/inpaint.js"), "utf8"));
 const selectorSha = candidate &&
@@ -36,7 +39,7 @@ const server = createServer(async (req, res) => {
   if (url === "/") {
     return res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "Content-Security-Policy": `default-src 'none'; script-src 'self';${workspace ? " img-src blob:;" : ""} base-uri 'none'; frame-ancestors 'none'`,
       "X-Content-Type-Options": "nosniff",
     }).end("<!doctype html><meta charset=utf-8><title>Cleanup baseline</title>");
   }
@@ -44,6 +47,17 @@ const server = createServer(async (req, res) => {
     if (!candidate) return reject();
     return res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
       "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(candidateSource);
+  }
+  if (workspace && (url === workspaceProbe || url === zipAsset)) {
+    try {
+      const local = url === workspaceProbe ? "." + workspaceProbe : "node_modules/jszip/dist/jszip.min.js";
+      const file = await realpath(resolve(repo, local));
+      if (!file.startsWith(repo + sep)) return reject();
+      return res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(await readFile(file));
+    } catch {
+      return reject();
+    }
   }
   if (!/^\/(?:src|verification\/cleanup-baseline)(?:\/[a-zA-Z0-9_-]+)*\/[a-zA-Z0-9_-]+\.m?js$/.test(url)) {
     return reject();
@@ -132,53 +146,72 @@ try {
   assert.equal(page, origin + "/", "unexpected navigation");
   const result = await command("POST", s + "/execute/async", {
     script: `
-      const [probe, split, candidate, done] = arguments;
+      const [probe, split, candidate, workspace, done] = arguments;
       const violations = [];
       document.addEventListener("securitypolicyviolation", e => violations.push(e.violatedDirective));
-      import(probe).then(m => (candidate ? m.runLineBenchmark(split) : m.runBenchmark(split))).then(
+      import(probe).then(m => (workspace ? m.runWorkspacePageIdProbe()
+        : candidate ? m.runLineBenchmark(split) : m.runBenchmark(split))).then(
         value => done({ value, violations }),
         error => done({ error: String(error), violations })
       );`,
-    args: [probe, split, candidate],
+    args: [probe, split, candidate, workspace],
   }, 125000);
   assert.deepEqual(rejected, [], "unexpected asset requests");
   assert.deepEqual(result.violations, [], "unexpected CSP violation");
   if (result.error) throw new Error(result.error);
   const r = result.value;
-  const expected = { dev: 80, holdout: 20, all: 100 }[split];
-  assert.equal(r.rows.length, expected);
-  assert.equal(Object.keys(r.byCategory).length, 5);
-  assert.equal(new Set(r.rows.map(row => row.id)).size, expected, "duplicate output fixture IDs");
-  if (candidate) {
-    assert.equal(r.experiment, "flat-line-mask-v1");
-    assert.equal(r.split, split);
-    assert.ok(r.rows.every(row => row.id.includes(`-${split}-`)), "case entered wrong comparison split");
-    r.environment.selectorSha256 = selectorSha;
-    for (const outcomes of Object.values(r.byCategory)) for (const key of ["baseline", "candidate"]) {
-      const { accepted, missed, flagged } = outcomes[key];
-      assert.equal(accepted + missed + flagged, expected / 5);
-    }
-    assert.ok(r.byCategory["adjacent-art"].baseline.pixels?.measured > 0,
-      "no adjacent-art baseline composites measured");
-    assert.ok(r.byCategory["adjacent-art"].candidate.pixels?.measured > 0,
-      "no adjacent-art candidate composites measured");
+  if (workspace) {
+    assert.equal(r.positives.length, 4);
+    assert.equal(r.negatives.length, 4);
+    assert.equal(r.unchanged, true);
+    await command("POST", s + "/refresh", {});
+    const reload = await command("POST", s + "/execute/async", {
+      script: `const [probe, done] = arguments;
+        import(probe).then(m => m.verifyWorkspacePageIdReload())
+          .then(value => done({ value }), error => done({ error: String(error) }));`,
+      args: [probe],
+    });
+    if (reload.error) throw new Error(reload.error);
+    assert.equal(reload.value, "restored both original images after actual page reload");
+    assert.deepEqual(rejected, [], "unexpected asset requests after reload");
+    console.log(JSON.stringify({ ...r, reload: reload.value,
+      chromiumVersion: session.capabilities?.browserVersion ?? null }, null, 2));
   } else {
-    for (const category of Object.values(r.byCategory)) {
-      assert.equal(category.accepted + category.flagged + category.missed, expected / 5);
+    const expected = { dev: 80, holdout: 20, all: 100 }[split];
+    assert.equal(r.rows.length, expected);
+    assert.equal(Object.keys(r.byCategory).length, 5);
+    assert.equal(new Set(r.rows.map(row => row.id)).size, expected, "duplicate output fixture IDs");
+    if (candidate) {
+      assert.equal(r.experiment, "flat-line-mask-v1");
+      assert.equal(r.split, split);
+      assert.ok(r.rows.every(row => row.id.includes(`-${split}-`)), "case entered wrong comparison split");
+      r.environment.selectorSha256 = selectorSha;
+      for (const outcomes of Object.values(r.byCategory)) for (const key of ["baseline", "candidate"]) {
+        const { accepted, missed, flagged } = outcomes[key];
+        assert.equal(accepted + missed + flagged, expected / 5);
+      }
+      assert.ok(r.byCategory["adjacent-art"].baseline.pixels?.measured > 0,
+        "no adjacent-art baseline composites measured");
+      assert.ok(r.byCategory["adjacent-art"].candidate.pixels?.measured > 0,
+        "no adjacent-art candidate composites measured");
+    } else {
+      for (const category of Object.values(r.byCategory)) {
+        assert.equal(category.accepted + category.flagged + category.missed, expected / 5);
+      }
+      assert.ok(r.rows.some(row => row.metrics?.glyph > 0), "no real Canvas results reached the measurement oracle");
+      const overlap = r.rows.filter(row => row.regionCount > 1);
+      assert.equal(overlap.length, expected / 5, "wrong number of overlapping-region cases");
+      assert.ok(overlap.every(row => row.reverse !== null && Number.isFinite(row.reverse.pipelineMs)),
+        "an overlapping case did not attempt reversed order");
     }
-    assert.ok(r.rows.some(row => row.metrics?.glyph > 0), "no real Canvas results reached the measurement oracle");
-    const overlap = r.rows.filter(row => row.regionCount > 1);
-    assert.equal(overlap.length, expected / 5, "wrong number of overlapping-region cases");
-    assert.ok(overlap.every(row => row.reverse !== null && Number.isFinite(row.reverse.pipelineMs)),
-      "an overlapping case did not attempt reversed order");
+    r.environment.os = os.platform();
+    r.environment.machineArchitecture = os.arch();
+    r.environment.chromiumVersion = session.capabilities?.browserVersion ?? null;
+    const git = (args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    r.environment.sourceHead = git(["rev-parse", "HEAD"]);
+    r.environment.sourceDiff = git(["status", "--porcelain", "--", "src"]);
+    console.log(JSON.stringify(r, null, 2));
   }
-  r.environment.os = os.platform();
-  r.environment.machineArchitecture = os.arch();
-  r.environment.chromiumVersion = session.capabilities?.browserVersion ?? null;
-  const git = (args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
-  r.environment.sourceHead = git(["rev-parse", "HEAD"]);
-  r.environment.sourceDiff = git(["status", "--porcelain", "--", "src"]);
-  console.log(JSON.stringify(r, null, 2));
 } catch (error) {
   if (driverLog) console.error(driverLog);
   throw error;

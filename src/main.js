@@ -6229,6 +6229,7 @@ async function loadProjectFile(file) {
   try {
     const next = await prepareSavedProject(file, async (archive) => {
       const candidate = await importWorkspaceProject(archive, undefined, {
+        forLocalStorage: true,
         onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
       });
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
