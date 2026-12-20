@@ -4,7 +4,33 @@ function stop(code){throw new Error(code);}
 function range(b, p, n){if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||p<0||n<0||p+n>b.length)stop("zip-structure");}
 function u16(b,p){range(b,p,2);return b[p]+256*b[p+1];}
 function u32(b,p){range(b,p,4);return (b[p]+256*b[p+1]+65536*b[p+2]+16777216*b[p+3])>>>0;}
-function ascii(b,p,n){range(b,p,n);if(n>128)stop("zip-path");let s="";for(let i=0;i<n;i++){if(b[p+i]<32||b[p+i]>126)stop("zip-path");s+=String.fromCharCode(b[p+i]);}return s;}
+const IMAGE_PATH=/^images\/([\p{L}\p{N}_-](?:[\p{L}\p{M}\p{N}_. -]{0,98}[\p{L}\p{M}\p{N}_-])?)\.(png|jpg|webp)$/u;
+function imagePath(name,original=false){
+ if(typeof name!=="string"||name!==name.normalize("NFC")||/[\r\n]/.test(name))return false;
+ const match=IMAGE_PATH.exec(name);
+ return !!match&&match[0]===name&&(!original||!match[1].toLowerCase().endsWith(".clean"));
+}
+function nameKey(name){return name.toUpperCase().normalize("NFC");}
+function pathHeader(b,p,len,extra,flags){
+ if(len<1||len>408)stop("zip-name-grammar");
+ range(b,p,len+extra);
+ const raw=b.subarray(p,p+len);
+ const unicode=raw.some(byte=>byte>127);
+ if(unicode&&!(flags&0x800))stop("zip-name-encoding");
+ let name;
+ try{name=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);}
+ catch{stop("zip-name-encoding");}
+ if(!(name==="project.json"||name==="images/"||imagePath(name)))stop("zip-name-grammar");
+ // The sole newly supported extension is JSZip's native Unicode Path
+ // extra field (0x7075, version 1, CRC32 of raw filename, identical UTF-8).
+ if(!unicode&&extra!==0)stop("zip-extra-unsupported");
+ if(unicode){
+  const q=p+len;
+  if(extra!==len+9||u16(b,q)!==0x7075||u16(b,q+2)!==len+5||b[q+4]!==1||
+    u32(b,q+5)!==crc32(raw)||raw.some((byte,i)=>b[q+9+i]!==byte))stop("zip-extra-unsupported");
+ }
+ return name;
+}
 function indexZip(b){
  if(!(b instanceof Uint8Array)||b.length<22||b.length>ARCHIVE_CAP)stop("archive-limit");
  if(u32(b,0)!==0x04034b50)stop("zip-prefix");
@@ -17,18 +43,19 @@ function indexZip(b){
   if(p+46>end||u32(b,p)!==0x02014b50)stop("zip-directory");
   const f=u16(b,p+8),m=u16(b,p+10),crc=u32(b,p+16),packed=u32(b,p+20),plain=u32(b,p+24),
     len=u16(b,p+28),extra=u16(b,p+30),comment=u16(b,p+32),disk=u16(b,p+34),local=u32(b,p+42);
-  if((f&~0x800)||![0,8].includes(m)||disk||extra||comment||p+46+len>end||packed>ARCHIVE_CAP||plain>IMAGE_CAP||(m===0&&packed!==plain))stop("zip-entry");
-  const name=ascii(b,p+46,len), key=name.toLowerCase();
-  if(!(name==="project.json"||name==="images/"||/^images\/[A-Za-z0-9_-]{1,100}(?:\.clean)?\.(?:png|jpg|webp)$/.test(name))||alias.has(key))stop("zip-path");
+  if((f&~0x800)||![0,8].includes(m)||disk||comment)stop("zip-entry-flags");
+  if(p+46+len+extra>end||packed>ARCHIVE_CAP||plain>IMAGE_CAP||(m===0&&packed!==plain))stop("zip-entry-size");
+  const name=pathHeader(b,p+46,len,extra,f), key=nameKey(name);
+  if(alias.has(key))stop("zip-name-alias");
   if(name==="images/"&&(m||plain||packed||crc))stop("zip-entry");
   if(local+30>start||u32(b,local)!==0x04034b50)stop("zip-local");
   if(u16(b,local+6)!==f||u16(b,local+8)!==m||u32(b,local+14)!==crc||
     u32(b,local+18)!==packed||u32(b,local+22)!==plain||u16(b,local+26)!==len||
-    u16(b,local+28)!==0||ascii(b,local+30,len)!==name)stop("zip-local");
-  const offset=local+30+len, last=offset+packed;
+    u16(b,local+28)!==extra||local+30+len+extra>start||pathHeader(b,local+30,len,extra,f)!==name)stop("zip-local");
+  const offset=local+30+len+extra, last=offset+packed;
   if(last>start)stop("zip-local");
   const e={m,crc,packed,plain,offset};
-  alias.add(key);entries.set(name,e);positions.push([local,last]);p+=46+len;
+  alias.add(key);entries.set(name,e);positions.push([local,last]);p+=46+len+extra;
  }
  if(p!==end||!entries.has("project.json"))stop("zip-directory");
  let covered=0;for(const [first,last] of positions.sort((a,b)=>a[0]-b[0])){if(first!==covered)stop("zip-entry-overlap-or-gap");covered=last;}
@@ -82,7 +109,7 @@ function chosenPages(meta){
  if(meta?.version!==1||meta.app!=="manga-translator"||!Array.isArray(meta.pages)||meta.pages.length<14||meta.pages.length>5000)stop("unsupported-project");
  const pages=[13,14].map(page=>{
   const p=meta.pages[page-1];
-  if(!p||typeof p.imageFile!=="string"||!/^images\/[A-Za-z0-9_-]{1,100}\.(png|jpg|webp)$/.test(p.imageFile)||
+  if(!p||!imagePath(p.imageFile,true)||
     ![p.width,p.height].every(v=>Number.isSafeInteger(v)&&v>0&&v<=8192)||p.width*p.height>8000000||
     !Array.isArray(p.regions)||p.regions.length>2000||(p.keepOriginal!=null&&typeof p.keepOriginal!=="boolean"))stop("unsupported-target-page");
   const n=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
@@ -93,6 +120,6 @@ function chosenPages(meta){
     style:{keep:r?.style?.keep===true,eraseMode:["text","none"].includes(r?.style?.eraseMode)?r.style.eraseMode:null,fill:r?.style?.fill!==false}
   }))};
  });
- if(pages[0].path.toLowerCase()===pages[1].path.toLowerCase())stop("duplicate-target-entry");
+ if(nameKey(pages[0].path)===nameKey(pages[1].path))stop("duplicate-target-entry");
  return pages;
 }

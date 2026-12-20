@@ -32,12 +32,15 @@ function regionOK(r,w,h){
  return ["text_bubble","text_free"].includes(r.cls)&&r.shape==="rect"&&r.rot===0&&r.style.eraseMode==="text"&&r.style.fill&&
   [r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>=3&&r.h>=3&&r.x+r.w<=w&&r.y+r.h<=h;
 }
+const archiveDetails=new Set(["zip-prefix","zip-directory","zip-structure","zip-entry","zip-entry-flags","zip-entry-size",
+ "zip-name-grammar","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
+ "entry-size","entry-checksum","duplicate-target-entry"]);
+function archiveDetail(e){return archiveDetails.has(e?.message)?e.message:null;}
 // Never display raw exceptions: parsers and browser decoders may include private text.
 function diagnosticFailure(e){
  const key=e?.message;
  if(["archive-limit","entry-limit","entry-decompressed-limit"].includes(key))return "size-limit";
- if(["zip-prefix","zip-directory","zip-structure","zip-entry","zip-path","zip-local","zip-entry-overlap-or-gap",
-     "entry-size","entry-checksum","duplicate-target-entry"].includes(key))return "archive-unsupported";
+ if(archiveDetail(e))return "archive-unsupported";
  if(["unsupported-project","unsupported-target-page","png-unsupported","png-dimensions","png-structure"].includes(key))return "page-format";
  if(["browser-no-deflate","browser-image-decode","png-roundtrip"].includes(key))return "browser-decoder";
  return "validation-failed";
@@ -151,6 +154,6 @@ chooser.addEventListener("change",async()=>{
  if(!file)return;
  chooser.disabled=true;status.textContent="Đang kiểm tra trong bộ nhớ…";
  try{status.textContent=JSON.stringify(await diagnostic(file,await frozenModules()),null,2);}
- catch(error){const reason=diagnosticFailure(error);status.textContent="Không đo được: "+failureLabels[reason]+" ("+reason+"). Không có dữ liệu gửi đi.";}
+ catch(error){const reason=diagnosticFailure(error);const detail=archiveDetail(error);status.textContent="Không đo được: "+failureLabels[reason]+" ("+reason+(detail?": "+detail:"")+"). Không có dữ liệu gửi đi.";}
  finally{chooser.disabled=false;}
 });

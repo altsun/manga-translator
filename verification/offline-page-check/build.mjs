@@ -22,7 +22,14 @@ const paths=[
   "src/text-case.js",
   "src/typography-policy.js"
 ];
-const sources=Object.fromEntries(paths.map(name=>[name,execFileSync("git",["-C",root,"show",sha+":"+name],{encoding:"utf8",maxBuffer:1024*1024})]));
+const pinnedFile=name=>execFileSync("git",["-C",root,"show",sha+":"+name],{encoding:"utf8",maxBuffer:1024*1024});
+const sources=Object.fromEntries(paths.map(name=>[name,pinnedFile(name)]));
+// Separate source receipt used only by the synthetic native exporter test.
+// It is not bundled into, imported by, or visible to the diagnostic HTML.
+write("synthetic-native-export-source.json",JSON.stringify({
+ sha, project:pinnedFile("src/project.js"), keep:pinnedFile("src/page-policy.js"),
+ profile:pinnedFile("src/translation-profile.js"),
+}));
 const instrumentKey="verification/cleanup-baseline/instrument-inpaint.mjs";
 const {instrumentInpaint}=await import("data:text/javascript,"+encodeURIComponent(sources[instrumentKey]));
 delete sources[instrumentKey];

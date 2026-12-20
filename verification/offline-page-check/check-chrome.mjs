@@ -7,7 +7,7 @@ import {readFile,stat} from "node:fs/promises";
 import {createServer} from "node:http";
 import {fileURLToPath} from "node:url";
 const local = name => new URL("./"+name,import.meta.url);
-const sampleNames=["synthetic-known-safe.mtproj","synthetic-duplicate.mtproj","synthetic-selector-budget.mtproj"];
+const sampleNames=["synthetic-known-safe.mtproj","synthetic-duplicate.mtproj","synthetic-selector-budget.mtproj","synthetic-native-export.mtproj"];
 const stamps=()=>Promise.all(sampleNames.map(async name=>{
  const f=local(name), content=await readFile(f);
  return [name,(await stat(f)).mtimeMs,createHash("sha256").update(content).digest("hex")];
@@ -87,7 +87,7 @@ try{
  await input(sampleNames[1]);
  const bad=await wait("bad");
  assert.ok(bad.t,bad.failure);
- assert.ok(bad.t.includes("(archive-unsupported)"));
+ assert.ok(bad.t.includes("(archive-unsupported: zip-name-alias)"));
  assert.ok(!/secret|images\//.test(bad.t));
  assert.equal(await execute("return document.getElementById('project').value;"),"");
  await input(sampleNames[2]);
@@ -104,6 +104,12 @@ try{
  assert.equal(stress[1].comparedFlat,1,"budget must reset before the second page");
  assert.equal(stress[1].selectorBudgetAbstained,0);
  assert.equal(await execute("return document.getElementById('project').value;"),"");
+ await input(sampleNames[3]);
+ const nativeArchive=await wait("good");
+ assert.ok(nativeArchive.t,nativeArchive.failure);
+ const nativeRows=JSON.parse(nativeArchive.t);
+ assert.deepEqual(nativeRows,rows,"native filename variations must retain the original synthetic comparison");
+ assert.equal(await execute("return document.getElementById('project').value;"),"");
  const safety=await command("POST",path("/execute/async"),{script:[
    "const done=arguments[0], get=f=>{try{return f();}catch{return 0;}};",
    "Promise.resolve(globalThis.indexedDB?.databases?.()??[]).catch(()=>[]).then(db=>done({",
@@ -114,7 +120,7 @@ try{
  assert.deepEqual(await stamps(),before);
  assert.equal((await command("GET",path("/window/handles"))).length,1);
  // Chrome may try its own startup services; deny proxy blocked all non-loopback HTTP.
- console.log(JSON.stringify({rows,stress,safety,unchangedInputs:true,blockedProxyAttemptsIncludingChromeStartup:denied}));
+ console.log(JSON.stringify({rows,stress,nativeRows,safety,unchangedInputs:true,blockedProxyAttemptsIncludingChromeStartup:denied}));
 } catch(error){ if(log) console.error(log);throw error; }
 finally{
  if(session)try{await command("DELETE","/session/"+session,undefined,4000);}catch{/* child termination below */}

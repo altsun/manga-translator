@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import {readFileSync, statSync} from "node:fs";
 import {createHash} from "node:crypto";
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
 import {deflateRawSync,deflateSync} from "node:zlib";
 import vm from "node:vm";
 const html=readFileSync("manga-origins-local-check.html","utf8");
@@ -12,8 +14,8 @@ assert.equal((html.match(/<script>/g)||[]).length,1);
 for(const forbidden of ["connect-src","img-src","object-src","worker-src","form-action","frame-src"])assert.ok(html.includes(forbidden+" 'none'"));
 assert.ok(!/<(form|img|iframe|a)(\s|>)/i.test(html));
 assert.equal((html.match(/<input\b/g)||[]).length,1);
-const core=readFileSync("core.js","utf8"), c={Uint8Array,Uint32Array,DataView,Blob,DecompressionStream};
-vm.createContext(c);vm.runInContext(core+"\n globalThis.api={crc32,indexZip,unpack,pngBounds,chosenPages};",c);
+const core=readFileSync("core.js","utf8"), c={Uint8Array,Uint32Array,DataView,Blob,DecompressionStream,TextDecoder};
+vm.createContext(c);vm.runInContext(core+"\n globalThis.api={crc32,indexZip,unpack,pngBounds,chosenPages,imagePath,pathHeader};",c);
 // Independent bounded state model and executable negative control for selection budgets.
 const diag=readFileSync("diagnostic.js","utf8");
 function budgetImplementation(source){
@@ -42,15 +44,17 @@ assert.equal(diag.split(gate).length,2,"negative-control anchor drift");
 assert.throws(()=>verifyBudget(budgetImplementation(diag.replace(gate,"budget.regions--"))),{code:"ERR_ASSERTION"});
 console.log("12,000 bounded selector admissions; ungated pixel-spend mutant rejected");
 const display={document:{getElementById:()=>({addEventListener(){}})}};
-vm.runInNewContext(diag+"\nglobalThis.reason=diagnosticFailure;",display);
+vm.runInNewContext(diag+"\nglobalThis.reason=diagnosticFailure;globalThis.archiveDetailReason=archiveDetail;",display);
 for(const [input,category] of [
  ["archive-limit","size-limit"],["entry-decompressed-limit","size-limit"],
- ["zip-path","archive-unsupported"],["entry-checksum","archive-unsupported"],
+ ["zip-name-grammar","archive-unsupported"],["entry-checksum","archive-unsupported"],
  ["unsupported-target-page","page-format"],["png-dimensions","page-format"],
  ["browser-image-decode","browser-decoder"],["browser-no-deflate","browser-decoder"],
  ["secret-page-text path C:/Users/private", "validation-failed"],
 ])assert.equal(display.reason(Error(input)),category);
 assert.equal(display.reason(null),"validation-failed");
+assert.equal(display.archiveDetailReason(Error("zip-extra-unsupported")),"zip-extra-unsupported");
+assert.equal(display.archiveDetailReason(Error("contains private path C:/Users/ad")),null);
 const api=c.api, u16=(n)=>Buffer.from([n,n>>>8]),u32=(n)=>Buffer.from([n,n>>>8,n>>>16,n>>>24]);
 function zip(items){
  const l=[], d=[];let shift=0;
@@ -106,7 +110,7 @@ const malformed=Buffer.from(clean);malformed.writeUInt32LE(0,14); // first local
 malformed.writeUInt16LE(8,8);assert.throws(()=>api.indexZip(malformed),/zip-local/);
 for(const extra of [["images/p13.png",pix],["images/P13.png",pix],["images/private/../p13.png",pix],
  ["https://should-not-contact.invalid/x.png",pix]]){
- assert.throws(()=>api.indexZip(zip([...files,extra])),/zip-path/);
+ assert.throws(()=>api.indexZip(zip([...files,extra])),/zip-name-(alias|grammar)/);
 }
 const crcFault=Buffer.from(clean);
 const e=index.get("images/p13.png");crcFault[e.offset+e.packed-3]^=2;
@@ -115,9 +119,74 @@ const badLength=zip(files);const at=index.get("images/p13.png").offset;const loc
 const eocd=badLength.length-22;let central=badLength.readUInt32LE(eocd+16);while(badLength.readUInt32LE(central+42)!==local){central+=46+badLength.readUInt16LE(central+28);}
 badLength.writeUInt32LE(32,local+22);badLength.writeUInt32LE(32,central+24);
 await assert.rejects(()=>api.unpack(badLength,api.indexZip(badLength),"images/p13.png",1e6),/entry-decompressed-limit/);
+// Corpus-independent finite filename cases. "original" excludes .clean
+// sidecars, even when they are legal elsewhere in the same native archive.
+let pathCases=0;
+for(const id of ["p_plain","p.has.dot","p has space","p_việt","p_Đã","x","1","-","_","a\u0301","../x","a/b","a\\b","a:b","a\u2028","a\tb","a\u202eb",".leading","trailing."," trailing","trailing ","a.clean"]){
+ const legal=["p_plain","p.has.dot","p has space","p_việt","p_Đã","x","1","-","_","a.clean"].includes(id);
+ for(const ext of ["png","jpg","webp","PNG","svg"])for(const original of [false,true]){
+  assert.equal(api.imagePath("images/"+id+"."+ext,original),legal&&["png","jpg","webp"].includes(ext)&&(!original||id!=="a.clean"));
+  pathCases++;
+ }
+}
+assert.equal(pathCases,220);
+async function nativeExportFixture(pngBytes){
+ const src=JSON.parse(readFileSync("synthetic-native-export-source.json","utf8"));
+ assert.equal(src.sha,"ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba");
+ const root=process.env.MANGA_DIAGNOSTIC_REPO;
+ assert.ok(root,"set MANGA_DIAGNOSTIC_REPO to the npm-installed repository worktree");
+ const JSZip=createRequire(resolve(root,"package.json"))("jszip");
+ assert.equal(JSZip.version,"3.10.2");
+ const moduleOf=body=>import("data:text/javascript,"+encodeURIComponent(body));
+ const {normalizeKeepOriginal}=await moduleOf(src.keep);
+ const {normalizeTranslationProfile}=await moduleOf(src.profile);
+ const start=src.project.indexOf("const zipExt =");
+ const end=src.project.indexOf("const ARCHIVE_DECODE_LIMIT_MS");
+ const code=src.project.slice(start,end);
+ assert.ok(start>=0&&end>start&&code.includes("export async function exportProject(state)"));
+ // Provide only the browser FileReader capability in Node. The exporter and
+ // JSZip writer, compression, metadata, local records and directory are real.
+ const before=globalThis.FileReader;
+ globalThis.FileReader=class {readAsArrayBuffer(blob){
+   blob.arrayBuffer().then(result=>this.onload({target:{result}}),error=>this.onerror(error));
+ }};
+ try{
+  const {exportProject}=await moduleOf("export const make=(loadJSZip,normalizeKeepOriginal,normalizeTranslationProfile)=>{"+
+    code.replace("export async function exportProject","async function exportProject")+"\nreturn exportProject;};")
+    .then(m=>({exportProject:m.make(async()=>JSZip,normalizeKeepOriginal,normalizeTranslationProfile)}));
+  const template=JSON.parse(manifest);
+  const pages=template.pages.map((p,i)=>({...p,id:i===12?"p_việt test":i===13?"p.chapter 14":"p_other_"+i,
+    mime:"image/png",imageBlob:new Blob([pngBytes],{type:"image/png"}),cleanBlob:i%2?new Blob([pngBytes],{type:"image/png"}):null,
+  }));
+  const output=new Uint8Array(await (await exportProject({...template,version:undefined,app:undefined,pages})).arrayBuffer());
+  const valid=await JSZip.loadAsync(output,{checkCRC32:true});
+  assert.equal(Object.keys(valid.files).length,23); // 14 originals + 7 clean + directory + manifest.
+  assert.deepEqual(Object.keys(valid.files).slice(-1),["project.json"]);
+  const table=api.indexZip(output);
+  const actual=api.chosenPages(JSON.parse(new TextDecoder().decode(await api.unpack(output,table,"project.json",8*1024*1024))));
+  assert.equal(actual.map(p=>p.path).join(","),"images/p_việt test.png,images/p.chapter 14.png");
+  for(const p of actual)assert.deepEqual(await api.unpack(output,table,p.path,32*1024*1024),new Uint8Array(pngBytes));
+  // Independent ZIP reader verifies extra records before two targeted mutations
+  // exercise the actual preflight. Neither mutation is used as a normal fixture.
+  const local=Buffer.from(output);
+  const entry=table.get(actual[0].path);
+  const len=Buffer.byteLength(actual[0].path);
+  const extraLength=len+9;
+  const localExtra=entry.offset-extraLength;
+  const unknown=Buffer.from(local);unknown[localExtra]^=1;
+  assert.throws(()=>api.indexZip(unknown),/zip-extra-unsupported/);
+  const badUnicodeCRC=Buffer.from(local);badUnicodeCRC[localExtra+5]^=1;
+  assert.throws(()=>api.indexZip(badUnicodeCRC),/zip-extra-unsupported/);
+  return output;
+ }finally{
+  if(before===undefined)delete globalThis.FileReader;else globalThis.FileReader=before;
+ }
+}
 if(process.argv.includes("--write-synthetic-only")){
  const {writeFileSync}=await import("node:fs");
  writeFileSync("synthetic-known-safe.mtproj",clean);
+ writeFileSync("synthetic-native-export.mtproj",await nativeExportFixture(pix));
+ console.log("Pinned real Manga/JSZip export verified, including Unicode checksums and byte-exact targets");
  writeFileSync("synthetic-duplicate.mtproj",zip([...files,["images/P13.png",pix]]));
  const stress=JSON.parse(manifest), region={...stress.pages[12].regions[0],x:6,y:6,w:500,h:500};
  stress.pages[12]={...stress.pages[12],width:512,height:512,regions:Array(2000).fill(region)};

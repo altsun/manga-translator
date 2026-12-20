@@ -18,7 +18,7 @@ The 42-state positional model exhausts all single-page changes to the 14-page fi
 
 ChromeDriver and Chrome must be installed (optional `CHROMEDRIVER` / `CHROME_BINARY` paths). No JavaScript dependency or model is downloaded. The synthetic browser gate compares known-safe data and rejection of a duplicate filename; it verifies unchanged synthetic source files, exact two-page scope, CSP violations, no observed external page resources, and zero observed storage. Every request reaching the local deny proxy is blocked (Chrome's background startup may try connecting even without a website). The versioned Node check validates the CSP SHA-256, strict ZIP headers/path/range/CRC/actual expansion limits, and PNG/APNG safety gates separately. The browser gate requires a real executable; unit/model evidence cannot stand in for it.
 
-After the gate passes, open the standalone HTML file in a fresh Chrome profile with connectivity off, choose the existing project through the local file chooser, and read the displayed counts. No edited project, download, screenshot, or model inference is produced. Only version-1 app ZIPs with simple STORE/DEFLATE entries and exact safe paths are accepted; aliases/ZIP64/encryption/extra fields and unsupported headers abstain. The compressed archive is held locally in memory (max 256 MiB); only the manifest and eligible original PNGs at indices 12 and 13 are decompressed. PNG dimensions are checked prior to browser decoding, and animated/other formats abstain. Keep/brush pages, overlapping geometry, nonflat cleanup, and nonlocal model paths are not compared.
+After the gate passes, open the standalone HTML file in a fresh Chrome profile with connectivity off, choose the existing project through the local file chooser, and read the displayed counts. No edited project, download, screenshot, or model inference is produced. Only version-1 app ZIPs with simple STORE/DEFLATE entries and exact safe paths are accepted; aliases/ZIP64/encryption/unsupported headers abstain. The compressed archive is held locally in memory (max 256 MiB); only the manifest and eligible original PNGs at indices 12 and 13 are decompressed. PNG dimensions are checked prior to browser decoding, and animated/other formats abstain. Keep/brush pages, overlapping geometry, nonflat cleanup, and nonlocal model paths are not compared.
 
 The experimental selector and unchanged flat-RGB compositor produce separate mask and PNG change counts on eligible isolated regions. It does not compare full multi-region replay, read a saved cleaned image or infer protected art without independent labels. No quality conclusion follows from a smaller mask or from abstaining. This is not a safe intake for arbitrary untrusted ZIP families.
 
@@ -32,4 +32,16 @@ page and an unaffected second page.
 
 A refusal displays only one allowlisted reason category (size limit,
 unsupported ZIP, page format, browser decoder, or validation). It does not
-print paths, file names, archive text, or raw error strings.
+print paths, file names, archive text, or raw error strings. For a ZIP
+refusal it adds only a fixed bookkeeping code, such as `zip-name-alias` or
+`zip-extra-unsupported`. A report of that code does not require sharing the file.
+
+The reader accepts the native exporter's flat, NFC page IDs with benign
+interior spaces, dots and Unicode letters. The only accepted extra field
+is JSZip's own version-1 UTF-8 path copy with matching CRC and bytes in both
+headers; a different extra, normalized/case alias, path component outside
+`images/`, or `.clean` chosen as the original is rejected. Node tests cover
+220 finite path cases and mutate the native Unicode extra kind/CRC; the
+hosted Chrome gate reads a freshly generated synthetic Manga project using
+the exact pinned `exportProject` function and installed JSZip 3.10.2. Real
+unsupported project variants still abstain, without identifying any entry.
