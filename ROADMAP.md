@@ -56,3 +56,5 @@ Review code, model and dataset licenses separately before reuse. Keep private pa
 Start with the [P0 cleanup benchmark](verification/cleanup-baseline/README.md). Record the baseline commit, fixture manifest, independent labels, browser and hardware, raw counts by category and failure examples. Include a known-good clean composite and deliberate defects such as a residual stroke, a damaged border and an overwritten manual edit. Verify that each defect fails its intended check. Pair finite invariant checks with real browser exports and human review.
 
 After each experiment, link the evidence here and record **adopt**, **revise** or **defer**. Reorder the next milestone using measured editing time and review errors.
+
+- [Frozen flat line mask, Chrome development and reserve receipts](verification/cleanup-baseline/LINE-MASK.md): advance to read-only real-page validation; **defer** use in the app until real artwork and unchanged fallback are verified.
