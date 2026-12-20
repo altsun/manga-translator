@@ -53,6 +53,6 @@ Review code, model and dataset licenses separately before reuse. Keep private pa
 
 ## Evidence and decisions
 
-Start with a benchmark-only PR. Record the baseline commit, fixture manifest, independent labels, browser and hardware, raw counts by category and failure examples. Include a known-good clean composite and deliberate defects such as a residual stroke, a damaged border and an overwritten manual edit. Verify that each defect fails its intended check. Pair finite invariant checks with real browser exports and human review.
+Start with the [P0 cleanup benchmark](verification/cleanup-baseline/README.md). Record the baseline commit, fixture manifest, independent labels, browser and hardware, raw counts by category and failure examples. Include a known-good clean composite and deliberate defects such as a residual stroke, a damaged border and an overwritten manual edit. Verify that each defect fails its intended check. Pair finite invariant checks with real browser exports and human review.
 
 After each experiment, link the evidence here and record **adopt**, **revise** or **defer**. Reorder the next milestone using measured editing time and review errors.

@@ -2,10 +2,11 @@
 
 The CI workflow runs one Ubuntu 24.04 job on Node 24 for pull requests
 targeting `fork-main` and pushes to `fork-main`. Replaced runs on a ref
-are canceled. It runs unit tests, the ink-mask, translation-display and
-hosting verifiers, then stages the actual static site. It neither uploads
-nor deploys that output. It uses read-only repository permissions, no
-persisted checkout token, no dependency install, and no OCR/API keys.
+are canceled. It runs unit tests, formal verifiers, a synthetic cleanup
+baseline in the runner’s Chrome, and stages the static site. It does not
+upload or deploy the site. It installs the pinned npm lock without
+lifecycle scripts and uses read-only permissions and no persisted checkout
+token or OCR/API keys.
 The fork's existing Cloudflare production integration is independent:
 merging into `fork-main` may still trigger Cloudflare. Keep `main` for
 upstream synchronization.
@@ -15,12 +16,12 @@ upstream synchronization.
 Run `python3 verification/ci-policy/check.py` with PyYAML 6 installed.
 The checker parses the committed YAML, exhausts 80 event/base/head
 combinations against the intended event policy, and asserts the exact
-read-only job and ordered command allowlist. Six negative controls reject
+read-only job and ordered command allowlist. Seven negative controls reject
 a wider target branch, `pull_request_target`, write permissions, retained
-credentials, a missing verifier, and a publish step.
+credentials, a missing verifier, a narrowed browser corpus and a publish step.
 
-All 80 states and six negative controls passed offline with Python/PyYAML.
-The five product commands also passed locally on Node 24.24.0.
+Run the checker offline with Python/PyYAML to reproduce all 80 states and
+seven negative controls.
 
 This is a bounded configuration check, not a model of GitHub's event
 delivery or Cloudflare. It does not establish browser rendering, actual

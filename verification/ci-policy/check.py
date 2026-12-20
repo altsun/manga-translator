@@ -11,6 +11,7 @@ EXPECTED_RUNS = [
     "npm ci --ignore-scripts --no-audit --no-fund",
     "npm test",
     "npm run verify:formal",
+    "npm run verify:cleanup-browser -- --split all",
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
     "node verification/translation-display/check.mjs",
@@ -93,6 +94,7 @@ def main():
         lambda w: w["permissions"].update({"contents": "write"}),
         lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"persist-credentials": True}),
         lambda w: w["jobs"]["verify"]["steps"].pop(3),
+        lambda w: w["jobs"]["verify"]["steps"][5].update({"run": "npm run verify:cleanup-browser -- --split dev"}),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
     ]
     for mutate in mutants:

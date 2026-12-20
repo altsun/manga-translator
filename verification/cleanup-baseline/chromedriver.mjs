@@ -1,0 +1,171 @@
+// Optional CI entry point using installed Chrome + ChromeDriver (no npm/browser downloads).
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFile, realpath } from "node:fs/promises";
+import { createServer } from "node:http";
+import os from "node:os";
+import { dirname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+const split = args.length === 0 ? "dev" : args[1];
+if ((args.length !== 0 && (args.length !== 2 || args[0] !== "--split")) ||
+    !["dev", "holdout", "all"].includes(split)) {
+  throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all]");
+}
+const repo = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
+const roots = [resolve(repo, "src"), resolve(repo, "verification", "cleanup-baseline")];
+const probe = "/verification/cleanup-baseline/browser-probe.mjs";
+const rejected = [];
+const server = createServer(async (req, res) => {
+  const url = req.url ?? "";
+  const reject = () => {
+    rejected.push(`${req.method} ${url.split("?")[0]}`);
+    res.writeHead(404).end();
+  };
+  if (req.method !== "GET") return reject();
+  if (url === "/favicon.ico") return res.writeHead(204).end();
+  if (url === "/") {
+    return res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
+    }).end("<!doctype html><meta charset=utf-8><title>Cleanup baseline</title>");
+  }
+  if (!/^\/(?:src|verification\/cleanup-baseline)(?:\/[a-zA-Z0-9_-]+)*\/[a-zA-Z0-9_-]+\.m?js$/.test(url)) {
+    return reject();
+  }
+  try {
+    const file = await realpath(resolve(repo, "." + url));
+    if (!roots.some(root => file.startsWith(root + sep))) return reject();
+    const body = await readFile(file);
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
+      "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(body);
+  } catch {
+    reject();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const origin = `http://127.0.0.1:${server.address().port}`;
+const deny = createServer((_req, res) => { res.writeHead(403).end(); });
+deny.on("connect", (_req, socket) => socket.destroy());
+deny.listen(0, "127.0.0.1");
+await once(deny, "listening");
+const proxy = `http://127.0.0.1:${deny.address().port}`;
+const driver = spawn(process.env.CHROMEDRIVER || "chromedriver", ["--port=0", "--allowed-ips=127.0.0.1"],
+  { stdio: ["ignore", "pipe", "pipe"] });
+let driverLog = "";
+let driverPort;
+let sessionId;
+async function driverReady() {
+  return await new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error("ChromeDriver did not open a local port")), 10000);
+    const finish = (err, port) => {
+      clearTimeout(timer);
+      if (err) fail(err);
+      else done(port);
+    };
+    const read = data => {
+      driverLog = (driverLog + data.toString()).slice(-16000);
+      const port = /ChromeDriver was started successfully on port (\d+)/i.exec(driverLog);
+      if (port && Number(port[1]) > 0) finish(null, Number(port[1]));
+    };
+    driver.stdout.on("data", read);
+    driver.stderr.on("data", read);
+    driver.once("error", error => finish(error));
+    driver.once("exit", code => finish(new Error(`ChromeDriver exited with status ${code}`)));
+  });
+}
+async function command(method, path, body, timeoutMs = 15000) {
+  const res = await fetch(`http://127.0.0.1:${driverPort}${path}`, {
+    method,
+    redirect: "error",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const { value } = await res.json();
+  if (!res.ok || value?.error) {
+    throw new Error(`WebDriver ${method} ${path}: ${value?.message ?? res.status}`);
+  }
+  return value;
+}
+try {
+  driverPort = await driverReady();
+  const chrome = process.env.CHROME_BINARY || process.env.GOOGLE_CHROME_BIN || undefined;
+  const session = await command("POST", "/session", {
+    capabilities: { alwaysMatch: {
+      browserName: "chrome",
+      "goog:chromeOptions": {
+        ...(chrome ? { binary: chrome } : {}),
+        args: [
+          "--headless=new", "--disable-background-networking", "--disable-component-update",
+          "--disable-sync", "--no-first-run", "--disable-dev-shm-usage",
+          // Route only the owned fixture server directly; all other requests meet the denying proxy.
+          `--proxy-server=${proxy}`,
+          `--proxy-bypass-list=<-loopback>;127.0.0.1:${server.address().port}`,
+          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+        ],
+      },
+    } },
+  }, 30000);
+  sessionId = session.sessionId;
+  assert.match(sessionId, /^[a-zA-Z0-9_-]+$/);
+  const s = `/session/${sessionId}`;
+  await command("POST", s + "/timeouts", { script: 120000, pageLoad: 15000 });
+  await command("POST", s + "/url", { url: origin + "/" });
+  const page = await command("GET", s + "/url");
+  assert.equal(page, origin + "/", "unexpected navigation");
+  const result = await command("POST", s + "/execute/async", {
+    script: `
+      const [probe, split, done] = arguments;
+      const violations = [];
+      document.addEventListener("securitypolicyviolation", e => violations.push(e.violatedDirective));
+      import(probe).then(m => m.runBenchmark(split)).then(
+        value => done({ value, violations }),
+        error => done({ error: String(error), violations })
+      );`,
+    args: [probe, split],
+  }, 125000);
+  assert.deepEqual(rejected, [], "unexpected asset requests");
+  assert.deepEqual(result.violations, [], "unexpected CSP violation");
+  if (result.error) throw new Error(result.error);
+  const r = result.value;
+  const expected = { dev: 80, holdout: 20, all: 100 }[split];
+  assert.equal(r.rows.length, expected);
+  assert.equal(Object.keys(r.byCategory).length, 5);
+  assert.equal(new Set(r.rows.map(row => row.id)).size, expected, "duplicate output fixture IDs");
+  for (const category of Object.values(r.byCategory)) {
+    assert.equal(category.accepted + category.flagged + category.missed, expected / 5);
+  }
+  assert.ok(r.rows.some(row => row.metrics?.glyph > 0), "no real Canvas results reached the measurement oracle");
+  const overlap = r.rows.filter(row => row.regionCount > 1);
+  assert.equal(overlap.length, expected / 5, "wrong number of overlapping-region cases");
+  assert.ok(overlap.every(row => row.reverse !== null && Number.isFinite(row.reverse.pipelineMs)),
+    "an overlapping case did not attempt reversed order");
+  r.environment.os = os.platform();
+  r.environment.machineArchitecture = os.arch();
+  r.environment.chromiumVersion = session.capabilities?.browserVersion ?? null;
+  const git = (args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  r.environment.sourceHead = git(["rev-parse", "HEAD"]);
+  r.environment.sourceDiff = git(["status", "--porcelain", "--", "src"]);
+  console.log(JSON.stringify(r, null, 2));
+} catch (error) {
+  if (driverLog) console.error(driverLog);
+  throw error;
+} finally {
+  if (sessionId) {
+    try {
+      await command("DELETE", `/session/${sessionId}`, undefined, 5000);
+    } catch {
+      // Driver termination below releases transient browser state.
+    }
+  }
+  if (!driver.killed) driver.kill();
+  server.closeAllConnections();
+  server.close();
+  deny.closeAllConnections();
+  deny.close();
+}
