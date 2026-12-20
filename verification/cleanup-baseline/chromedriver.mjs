@@ -103,9 +103,10 @@ try {
         args: [
           "--headless=new", "--disable-background-networking", "--disable-component-update",
           "--disable-sync", "--no-first-run", "--disable-dev-shm-usage",
-          // Chrome's implicit bypass keeps loopback available. Remote requests cannot reach the network.
+          // Route only the owned fixture server directly; all other requests meet the denying proxy.
           `--proxy-server=${proxy}`,
-          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+          `--proxy-bypass-list=<-loopback>;127.0.0.1:${server.address().port}`,
+          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
         ],
       },
     } },
