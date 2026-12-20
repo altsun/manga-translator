@@ -7,6 +7,31 @@ import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 EXPECTED_EVENTS = {"pull_request", "push"}
+DIAGNOSTIC_IF = "github.event_name == 'pull_request'"
+DIAGNOSTIC_RUN = """# The PR merge checkout has the base as first parent. If it is missing,
+# do not silently call the diagnostic verified.
+set +e
+git diff --quiet HEAD^1 HEAD -- verification/offline-page-check .github/workflows/ci.yml
+decision=$?
+set -e
+case "$decision" in
+  0) echo 'Offline page diagnostic unchanged'; exit 0 ;;
+  1) ;;
+  *) exit "$decision" ;;
+esac
+pin=ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba
+if ! git cat-file -e "$pin^{commit}"; then
+  git fetch --no-tags --depth=1 origin "$pin"
+fi
+staging="$(mktemp -d)"
+trap 'rm -rf -- "$staging"' EXIT
+cp verification/offline-page-check/{build.mjs,core.js,diagnostic.js,check.mjs,check-chrome.mjs} "$staging/"
+export MANGA_DIAGNOSTIC_REPO="$GITHUB_WORKSPACE"
+cd "$staging"
+node build.mjs
+node check.mjs --write-synthetic-only
+node check-chrome.mjs
+"""
 EXPECTED_RUNS = [
     "npm ci --ignore-scripts --no-audit --no-fund",
     "npm test",
@@ -15,6 +40,7 @@ EXPECTED_RUNS = [
     "node verification/cleanup-baseline/check-line-mask.mjs\n"
     "node verification/cleanup-baseline/check-line-mask-mutations.mjs\n"
     "npm run verify:cleanup-browser -- --line-mask\n",
+    DIAGNOSTIC_RUN,
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
     "node verification/translation-display/check.mjs",
@@ -73,7 +99,7 @@ def verify(config):
         (
             checkout,
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            {"persist-credentials": False},
+            {"persist-credentials": False, "fetch-depth": 2},
         ),
         (
             setup,
@@ -83,7 +109,13 @@ def verify(config):
     ]:
         assert set(step) == {"name", "uses", "with"}
         assert step["uses"] == action and step["with"] == inputs
-    assert all(set(step) in ({"name", "run"}, {"run"}) for step in runs)
+    for step in runs:
+        if step.get("run") == DIAGNOSTIC_RUN:
+            assert set(step) == {"name", "if", "run"}
+            assert step["if"] == DIAGNOSTIC_IF
+            assert step["name"] == "Verify offline project diagnostic in Chrome (synthetic only)"
+        else:
+            assert set(step) in ({"name", "run"}, {"run"})
     assert [step["run"] for step in runs] == EXPECTED_RUNS
     return states
 
@@ -101,6 +133,13 @@ def main():
         lambda w: w["jobs"]["verify"]["steps"][6].update({
             "run": w["jobs"]["verify"]["steps"][6]["run"].replace("--line-mask", "--split holdout"),
         }),
+        lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"fetch-depth": 0}),
+        lambda w: w["jobs"]["verify"]["steps"][7].pop("if"),
+        lambda w: w["jobs"]["verify"]["steps"][7].update({"if": "always()"}),
+        lambda w: w["jobs"]["verify"]["steps"][7].update({
+            "run": DIAGNOSTIC_RUN.replace("HEAD^1 HEAD", "HEAD HEAD"),
+        }),
+        lambda w: w["jobs"]["verify"]["steps"].pop(7),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
     ]
     for mutate in mutants:

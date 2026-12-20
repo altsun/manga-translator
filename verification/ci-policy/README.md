@@ -17,12 +17,16 @@ upstream synchronization.
 Run `python3 verification/ci-policy/check.py` with PyYAML 6 installed.
 The checker parses the committed YAML, exhausts 80 event/base/head
 combinations against the intended event policy, and asserts the exact
-read-only job and ordered command allowlist. Eight negative controls reject
+read-only job, checkout depth 2 and ordered command allowlist. The offline
+diagnostic step requires the exact pull-request guard, merge-parent diff,
+and pinned browser commands. Thirteen negative controls reject
 a wider target branch, `pull_request_target`, write permissions, retained
-credentials, a missing verifier, a narrowed browser corpus, a comparison redirected to holdout, and a publish step.
+credentials, a missing verifier, a narrowed browser corpus, a comparison redirected to holdout, full checkout
+history, a missing or widened diagnostic guard, bypassed change detection,
+a missing diagnostic step, and a publish step.
 
 Run the checker offline with Python/PyYAML to reproduce all 80 states and
-eight negative controls.
+thirteen negative controls.
 
 This is a bounded configuration check, not a model of GitHub's event
 delivery or Cloudflare. It does not establish browser rendering, actual

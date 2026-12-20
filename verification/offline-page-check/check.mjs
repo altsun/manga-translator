@@ -14,6 +14,43 @@ assert.ok(!/<(form|img|iframe|a)(\s|>)/i.test(html));
 assert.equal((html.match(/<input\b/g)||[]).length,1);
 const core=readFileSync("core.js","utf8"), c={Uint8Array,Uint32Array,DataView,Blob,DecompressionStream};
 vm.createContext(c);vm.runInContext(core+"\n globalThis.api={crc32,indexZip,unpack,pngBounds,chosenPages};",c);
+// Independent bounded state model and executable negative control for selection budgets.
+const diag=readFileSync("diagnostic.js","utf8");
+function budgetImplementation(source){
+ const env={document:{getElementById:()=>({addEventListener(){}})}};
+ vm.runInNewContext(source+"\nglobalThis.reserve=reserveSelectorWork;",env);
+ return env.reserve;
+}
+function verifyBudget(reserve){
+ let count=0;
+ for(let regionCap=0;regionCap<=3;regionCap++)for(let pixelCap=0;pixelCap<=7;pixelCap++)
+ for(const a of [0,1,2,4,8])for(const b of [0,1,2,4,8])for(const c of [0,1,2,4,8]){
+  const spent=[],budget={regions:regionCap,pixels:pixelCap};
+  for(const p of [a,b,c]){
+   const should=p>0&&spent.length<regionCap&&p+spent.reduce((x,y)=>x+y,0)<=pixelCap;
+   assert.equal(reserve(budget,p),should,"selector admission must match reference");
+   if(should)spent.push(p);
+   assert.deepEqual(budget,{regions:regionCap-spent.length,pixels:pixelCap-spent.reduce((x,y)=>x+y,0)});
+   count++;
+  }
+ }
+ return count;
+}
+assert.equal(verifyBudget(budgetImplementation(diag)),12000);
+const gate="budget.regions--;budget.pixels-=pixels";
+assert.equal(diag.split(gate).length,2,"negative-control anchor drift");
+assert.throws(()=>verifyBudget(budgetImplementation(diag.replace(gate,"budget.regions--"))),{code:"ERR_ASSERTION"});
+console.log("12,000 bounded selector admissions; ungated pixel-spend mutant rejected");
+const display={document:{getElementById:()=>({addEventListener(){}})}};
+vm.runInNewContext(diag+"\nglobalThis.reason=diagnosticFailure;",display);
+for(const [input,category] of [
+ ["archive-limit","size-limit"],["entry-decompressed-limit","size-limit"],
+ ["zip-path","archive-unsupported"],["entry-checksum","archive-unsupported"],
+ ["unsupported-target-page","page-format"],["png-dimensions","page-format"],
+ ["browser-image-decode","browser-decoder"],["browser-no-deflate","browser-decoder"],
+ ["secret-page-text path C:/Users/private", "validation-failed"],
+])assert.equal(display.reason(Error(input)),category);
+assert.equal(display.reason(null),"validation-failed");
 const api=c.api, u16=(n)=>Buffer.from([n,n>>>8]),u32=(n)=>Buffer.from([n,n>>>8,n>>>16,n>>>24]);
 function zip(items){
  const l=[], d=[];let shift=0;
@@ -28,9 +65,9 @@ function zip(items){
  return Buffer.concat([...l,directory,u32(0x06054b50),u16(0),u16(0),u16(items.length),u16(items.length),u32(directory.length),u32(shift),u16(0)]);
 }
 const ube=n=>Buffer.from([n>>>24,n>>>16,n>>>8,n]);
-function png(w=96,h=72,animate=false){
+function png(w=96,h=72,animate=false,hasInk=true){
  const chunk=(name,data)=>{const body=Buffer.concat([Buffer.from(name),data]);return Buffer.concat([ube(data.length),body,ube(api.crc32(body))]);};
- const rows=[];for(let y=0;y<h;y++){rows.push(0);for(let x=0;x<w;x++){const v=y>=24&&y<31&&[26,32,38].some(left=>x>=left&&x<left+4&&(x===left||y===30))?12:249;rows.push(v,v,v,255);}}
+ const rows=[];for(let y=0;y<h;y++){rows.push(0);for(let x=0;x<w;x++){const v=hasInk&&y>=24&&y<31&&[26,32,38].some(left=>x>=left&&x<left+4&&(x===left||y===30))?12:249;rows.push(v,v,v,255);}}
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",Buffer.concat([ube(w),ube(h),Buffer.from([8,6,0,0,0])])),
   ...(animate?[chunk("acTL",Buffer.alloc(8))]:[]),chunk("IDAT",deflateSync(Buffer.from(rows))),chunk("IEND",Buffer.alloc(0))]);
 }
@@ -82,5 +119,12 @@ if(process.argv.includes("--write-synthetic-only")){
  const {writeFileSync}=await import("node:fs");
  writeFileSync("synthetic-known-safe.mtproj",clean);
  writeFileSync("synthetic-duplicate.mtproj",zip([...files,["images/P13.png",pix]]));
+ const stress=JSON.parse(manifest), region={...stress.pages[12].regions[0],x:6,y:6,w:500,h:500};
+ stress.pages[12]={...stress.pages[12],width:512,height:512,regions:Array(2000).fill(region)};
+ writeFileSync("synthetic-selector-budget.mtproj",zip([
+   ...files.filter(([name])=>name!=="project.json"&&name!=="images/p13.png"),
+   ["project.json",Buffer.from(JSON.stringify(stress))],
+   ["images/p13.png",png(512,512,false,false)],
+ ]));
 }
 console.log({status:"PASS",controls:"CSP hash, single chooser, strict headers/paths, truncation and caps, CRC, APNG/PNG bounds, approved positional pages only",size:statSync("manga-origins-local-check.html").size});

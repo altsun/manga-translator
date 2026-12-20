@@ -18,22 +18,49 @@ function inRunsMask(pathShape,s,w,h){
  const c=canvas(w,h), ctx=c.getContext("2d");pathShape(ctx,s);ctx.fill();
  const rgba=snap(c);return Uint8Array.from({length:w*h},(_,p)=>Number(rgba[4*p+3]!==0));
 }
-function summary(page,status){return {page,status,detected:0,selectorAccepted:0,selectorAbstained:0,skippedKeep:0,
+// Keep both bounded before any neighbor scan, canvas crop, or selector work.
+// Pixel requests rejected by the gate do not spend either budget.
+const SELECTOR_REGION_LIMIT=64, SELECTOR_PIXEL_LIMIT=1048576;
+function reserveSelectorWork(budget,pixels){
+ if(!Number.isSafeInteger(pixels)||pixels<1||budget.regions<1||pixels>budget.pixels)return false;
+ budget.regions--;budget.pixels-=pixels;return true;
+}
+function summary(page,status){return {page,status,detected:0,selectorAccepted:0,selectorAbstained:0,selectorBudgetAbstained:0,skippedKeep:0,
  unsupported:0,notCompared:0,coupled:0,modelRequired:0,comparedFlat:0,baselineMaskPixels:0,candidateMaskPixels:0,
  baselineChangedPixels:0,candidateChangedPixels:0,baselineOnlyChangedPixels:0,candidateOnlyChangedPixels:0};}
 function regionOK(r,w,h){
  return ["text_bubble","text_free"].includes(r.cls)&&r.shape==="rect"&&r.rot===0&&r.style.eraseMode==="text"&&r.style.fill&&
   [r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>=3&&r.h>=3&&r.x+r.w<=w&&r.y+r.h<=h;
 }
+// Never display raw exceptions: parsers and browser decoders may include private text.
+function diagnosticFailure(e){
+ const key=e?.message;
+ if(["archive-limit","entry-limit","entry-decompressed-limit"].includes(key))return "size-limit";
+ if(["zip-prefix","zip-directory","zip-structure","zip-entry","zip-path","zip-local","zip-entry-overlap-or-gap",
+     "entry-size","entry-checksum","duplicate-target-entry"].includes(key))return "archive-unsupported";
+ if(["unsupported-project","unsupported-target-page","png-unsupported","png-dimensions","png-structure"].includes(key))return "page-format";
+ if(["browser-no-deflate","browser-image-decode","png-roundtrip"].includes(key))return "browser-decoder";
+ return "validation-failed";
+}
+const failureLabels={
+ "size-limit":"vượt giới hạn dung lượng hoặc giải nén",
+ "archive-unsupported":"cấu trúc ZIP của file dự án không được hỗ trợ",
+ "page-format":"định dạng dự án, trang hoặc ảnh không thuộc phạm vi kiểm tra",
+ "browser-decoder":"trình duyệt không giải mã được dữ liệu hoặc ảnh",
+ "validation-failed":"không kiểm chứng được dữ liệu đầu vào hoặc kết quả so sánh",
+};
 async function evaluate(page,b,mod){
  pngBounds(b,page.w,page.h);
- const bitmap=await createImageBitmap(new Blob([b],{type:"image/png"}));
+ let bitmap;
+ try{bitmap=await createImageBitmap(new Blob([b],{type:"image/png"}));}
+ catch{stop("browser-image-decode");}
  try{
   if(bitmap.width!==page.w||bitmap.height!==page.h)stop("png-dimensions");
   const src=canvas(page.w,page.h),ctx=src.getContext("2d",{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
   const {w,h,regions}=page, originalRGBA=snap(src), out=summary(page.page,"diagnostic-only");
   const sane=regions.map(r=>regionOK(r,w,h));
   let compared=0;
+  const budget={regions:SELECTOR_REGION_LIMIT,pixels:SELECTOR_PIXEL_LIMIT};
   for(let i=0;i<regions.length;i++){
    const r=regions[i];
    if(!["text_bubble","text_free"].includes(r.cls))continue;
@@ -42,6 +69,7 @@ async function evaluate(page,b,mod){
    if(!sane[i]){out.unsupported++;continue;}
    const crop=mod.cleanupCrop(r,w,h);
    if(!crop||crop.w*crop.h>262144){out.unsupported++;continue;}
+   if(!reserveSelectorWork(budget,crop.w*crop.h)){out.selectorBudgetAbstained++;continue;}
    const fc=crop.focus;
    const keep=[];
    let couple=false;
@@ -103,13 +131,16 @@ async function diagnostic(file,mod){
  const bytes=new Uint8Array(await file.arrayBuffer());
  const entries=indexZip(bytes);
  const pBytes=await unpack(bytes,entries,"project.json",MANIFEST_CAP);
- const pages=chosenPages(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(pBytes)));
+ let manifest;
+ try{manifest=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(pBytes));}
+ catch{stop("unsupported-project");}
+ const pages=chosenPages(manifest);
  const result=[];
  for(const p of pages){
   if(p.keep||p.brush){result.push(summary(p.page,p.keep?"keep-page":"brush-edits-not-compared"));continue;}
   if(!p.path.endsWith(".png")){result.push(summary(p.page,"non-png-not-compared"));continue;}
   try{result.push(await evaluate(p,await unpack(bytes,entries,p.path,IMAGE_CAP),mod));}
-  catch{result.push(summary(p.page,"page-not-measured-input-or-invariant"));}
+  catch(error){result.push({...summary(p.page,"page-not-measured-input-or-invariant"),reason:diagnosticFailure(error)});}
  }
  return result;
 }
@@ -120,6 +151,6 @@ chooser.addEventListener("change",async()=>{
  if(!file)return;
  chooser.disabled=true;status.textContent="Đang kiểm tra trong bộ nhớ…";
  try{status.textContent=JSON.stringify(await diagnostic(file,await frozenModules()),null,2);}
- catch{status.textContent="Không đo được: định dạng, giới hạn file hoặc trình duyệt không phù hợp. Không có dữ liệu gửi đi.";}
+ catch(error){const reason=diagnosticFailure(error);status.textContent="Không đo được: "+failureLabels[reason]+" ("+reason+"). Không có dữ liệu gửi đi.";}
  finally{chooser.disabled=false;}
 });
