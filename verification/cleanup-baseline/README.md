@@ -10,7 +10,7 @@ The generator freezes 100 distinct synthetic RGBA crops across plain balloons, r
 
 The stock public CI runner uses its installed Chrome and ChromeDriver without adding a dependency:
 ```sh
-npm run verify:cleanup-browser -- --split all > baseline.json
+node verification/cleanup-baseline/chromedriver.mjs --split all > baseline.json
 ```
 The runner serves only this benchmark and application JavaScript through a loopback fixture
 server, uses a separate denying loopback proxy, and aborts on unexpected fixture requests
