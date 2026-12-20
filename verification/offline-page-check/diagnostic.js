@@ -1,0 +1,125 @@
+
+function canvas(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
+function snap(c){return c.getContext("2d").getImageData(0,0,c.width,c.height).data;}
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const overlap=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+function runs(mask,w,h,x0,y0){
+ const out=[];
+ for(let y=0;y<h;y++)for(let x=0;x<w;){if(!mask[y*w+x]){x++;continue;}const start=x++;while(x<w&&mask[y*w+x])x++;out.push([start,y,x-start]);}
+ return {kind:"runs",x:x0,y:y0,w,h,runs:out};
+}
+async function png(c){
+ const b=await new Promise(done=>c.toBlob(done,"image/png"));
+ if(!b?.size||b.type!=="image/png")stop("png-roundtrip");
+ const bm=await createImageBitmap(b);
+ try{const out=canvas(bm.width,bm.height);out.getContext("2d").drawImage(bm,0,0);return snap(out);}finally{bm.close();}
+}
+function inRunsMask(pathShape,s,w,h){
+ const c=canvas(w,h), ctx=c.getContext("2d");pathShape(ctx,s);ctx.fill();
+ const rgba=snap(c);return Uint8Array.from({length:w*h},(_,p)=>Number(rgba[4*p+3]!==0));
+}
+function summary(page,status){return {page,status,detected:0,selectorAccepted:0,selectorAbstained:0,skippedKeep:0,
+ unsupported:0,notCompared:0,coupled:0,modelRequired:0,comparedFlat:0,baselineMaskPixels:0,candidateMaskPixels:0,
+ baselineChangedPixels:0,candidateChangedPixels:0,baselineOnlyChangedPixels:0,candidateOnlyChangedPixels:0};}
+function regionOK(r,w,h){
+ return ["text_bubble","text_free"].includes(r.cls)&&r.shape==="rect"&&r.rot===0&&r.style.eraseMode==="text"&&r.style.fill&&
+  [r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>=3&&r.h>=3&&r.x+r.w<=w&&r.y+r.h<=h;
+}
+async function evaluate(page,b,mod){
+ pngBounds(b,page.w,page.h);
+ const bitmap=await createImageBitmap(new Blob([b],{type:"image/png"}));
+ try{
+  if(bitmap.width!==page.w||bitmap.height!==page.h)stop("png-dimensions");
+  const src=canvas(page.w,page.h),ctx=src.getContext("2d",{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
+  const {w,h,regions}=page, originalRGBA=snap(src), out=summary(page.page,"diagnostic-only");
+  const sane=regions.map(r=>regionOK(r,w,h));
+  let compared=0;
+  for(let i=0;i<regions.length;i++){
+   const r=regions[i];
+   if(!["text_bubble","text_free"].includes(r.cls))continue;
+   out.detected++;
+   if(r.style.keep){out.skippedKeep++;continue;}
+   if(!sane[i]){out.unsupported++;continue;}
+   const crop=mod.cleanupCrop(r,w,h);
+   if(!crop||crop.w*crop.h>262144){out.unsupported++;continue;}
+   const fc=crop.focus;
+   const keep=[];
+   let couple=false;
+   // Do not run a singleton comparison on overlapping or non-rectangular context.
+   const guard={x:crop.x-12,y:crop.y-12,w:crop.w+24,h:crop.h+24};
+   for(let j=0;j<regions.length;j++)if(j!==i){
+    const k=regions[j];
+    if([k.x,k.y,k.w,k.h].some(v=>!Number.isFinite(v))||k.w<=0||k.h<=0||k.shape!=="rect"||k.rot!==0){couple=true;continue;}
+    const rect={x:Math.floor(k.x)-3,y:Math.floor(k.y)-3,w:Math.ceil(k.x+k.w)-Math.floor(k.x)+6,h:Math.ceil(k.y+k.h)-Math.floor(k.y)+6};
+    if(overlap(guard,rect))couple=true;
+    if(!k.style.keep||!overlap(crop,rect))continue;
+    const left=Math.max(crop.x,rect.x), top=Math.max(crop.y,rect.y), right=Math.min(crop.x+crop.w,rect.x+rect.w), bottom=Math.min(crop.y+crop.h,rect.y+rect.h);
+    keep.push({x:left-crop.x,y:top-crop.y,width:right-left,height:bottom-top});
+   }
+   const px=ctx.getImageData(crop.x,crop.y,crop.w,crop.h).data;
+   const picked=mod.lineMask({source:px,width:crop.w,height:crop.h,box:{x:fc.x,y:fc.y,width:fc.w,height:fc.h},keep});
+   if(!picked.mask){out.selectorAbstained++;continue;}
+   out.selectorAccepted++;
+   if(couple){out.coupled++;out.notCompared++;continue;}
+   if(compared++>=12){out.notCompared++;continue;}
+   const modelBarrier=Error("offline-model-blocked");
+   const run=async(method,opts)=>{try{return await method(src,[r],opts);}catch(error){if(error!==modelBarrier)throw error;return null;}};
+   Object.defineProperty(globalThis,"ort",{configurable:true,get(){throw modelBarrier;}});
+   try{
+    const base=await run(mod.original);
+    if(!base){out.modelRequired++;out.notCompared++;continue;}
+    if(base.flat!==1||base.processed!==1||base.skipped!==0||base.reconstructed){out.notCompared++;continue;}
+    let trace=null;
+    const traced=await run(mod.instrumented,{flatShape(shape,ink){if(trace)stop("trace-multiple");trace={shape,ink:[...ink]};return shape;}});
+    if(!trace||!traced||traced.flat!==base.flat||traced.processed!==base.processed||traced.skipped!==base.skipped)stop("trace-drift");
+    const baseline=await png(base.canvas);
+    if(!same(baseline,await png(traced.canvas)))stop("trace-drift");
+    const newShape=runs(picked.mask,crop.w,crop.h,crop.x,crop.y);
+    let hits=0;
+    const changed=await run(mod.instrumented,{flatShape(_shape,ink){if(++hits!==1||!same(ink,trace.ink))stop("compositor-drift");return newShape;}});
+    if(!changed||hits!==1||changed.flat!==base.flat||changed.processed!==base.processed||changed.skipped!==base.skipped)stop("compositor-drift");
+    const bMask=inRunsMask(mod.pathShape,trace.shape,w,h), cMask=inRunsMask(mod.pathShape,newShape,w,h);
+    const candidate=await png(changed.canvas);
+    for(let p=0;p<w*h;p++){
+     const [x,y]=[p%w,Math.floor(p/w)];
+     const inCrop=x>=crop.x&&x<crop.x+crop.w&&y>=crop.y&&y<crop.y+crop.h;
+     const shouldMask=inCrop&&picked.mask[(y-crop.y)*crop.w+x-crop.x]===1;
+     if(cMask[p]!==Number(shouldMask))stop("candidate-mask-drift");
+     let bc=false,cc=false;
+     for(let ch=4*p;ch<4*p+4;ch++){if(baseline[ch]!==originalRGBA[ch])bc=true;if(candidate[ch]!==originalRGBA[ch])cc=true;}
+     if(cc&&!shouldMask)stop("outside-mask-write");
+     out.baselineMaskPixels+=bMask[p];out.candidateMaskPixels+=cMask[p];out.baselineChangedPixels+=+bc;out.candidateChangedPixels+=+cc;
+     out.baselineOnlyChangedPixels+=Number(bc&&!cc);out.candidateOnlyChangedPixels+=Number(cc&&!bc);
+    }
+    out.comparedFlat++;
+   }finally{delete globalThis.ort;}
+  }
+  if(!same(snap(src),originalRGBA))stop("source-changed");
+  return out;
+ }finally{bitmap.close();}
+}
+async function diagnostic(file,mod){
+ if(!file||file.size<22||file.size>ARCHIVE_CAP)stop("archive-limit");
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ const entries=indexZip(bytes);
+ const pBytes=await unpack(bytes,entries,"project.json",MANIFEST_CAP);
+ const pages=chosenPages(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(pBytes)));
+ const result=[];
+ for(const p of pages){
+  if(p.keep||p.brush){result.push(summary(p.page,p.keep?"keep-page":"brush-edits-not-compared"));continue;}
+  if(!p.path.endsWith(".png")){result.push(summary(p.page,"non-png-not-compared"));continue;}
+  try{result.push(await evaluate(p,await unpack(bytes,entries,p.path,IMAGE_CAP),mod));}
+  catch{result.push(summary(p.page,"page-not-measured-input-or-invariant"));}
+ }
+ return result;
+}
+const chooser=document.getElementById("project"), status=document.getElementById("result");
+chooser.addEventListener("change",async()=>{
+ const file=chooser.files?.[0];
+ chooser.value="";
+ if(!file)return;
+ chooser.disabled=true;status.textContent="Đang kiểm tra trong bộ nhớ…";
+ try{status.textContent=JSON.stringify(await diagnostic(file,await frozenModules()),null,2);}
+ catch{status.textContent="Không đo được: định dạng, giới hạn file hoặc trình duyệt không phù hợp. Không có dữ liệu gửi đi.";}
+ finally{chooser.disabled=false;}
+});

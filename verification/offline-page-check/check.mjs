@@ -1,0 +1,86 @@
+
+import assert from "node:assert/strict";
+import {readFileSync, statSync} from "node:fs";
+import {createHash} from "node:crypto";
+import {deflateRawSync,deflateSync} from "node:zlib";
+import vm from "node:vm";
+const html=readFileSync("manga-origins-local-check.html","utf8");
+const match=/<script>([\s\S]+)<\/script>/.exec(html);
+const hash=createHash("sha256").update(match[1]).digest("base64");
+assert.ok(html.includes("'sha256-"+hash+"'"));
+assert.equal((html.match(/<script>/g)||[]).length,1);
+for(const forbidden of ["connect-src","img-src","object-src","worker-src","form-action","frame-src"])assert.ok(html.includes(forbidden+" 'none'"));
+assert.ok(!/<(form|img|iframe|a)(\s|>)/i.test(html));
+assert.equal((html.match(/<input\b/g)||[]).length,1);
+const core=readFileSync("core.js","utf8"), c={Uint8Array,Uint32Array,DataView,Blob,DecompressionStream};
+vm.createContext(c);vm.runInContext(core+"\n globalThis.api={crc32,indexZip,unpack,pngBounds,chosenPages};",c);
+const api=c.api, u16=(n)=>Buffer.from([n,n>>>8]),u32=(n)=>Buffer.from([n,n>>>8,n>>>16,n>>>24]);
+function zip(items){
+ const l=[], d=[];let shift=0;
+ for(const [name,data,method=8] of items){
+  const nameBytes=Buffer.from(name), content=method===8?deflateRawSync(data):data, crc=api.crc32(data);
+  const shared=Buffer.concat([u16(0),u16(method),u32(0),u32(crc),u32(content.length),u32(data.length),u16(nameBytes.length),u16(0)]);
+  const header=Buffer.concat([u32(0x04034b50),u16(20),shared,nameBytes,content]);
+  d.push(Buffer.concat([u32(0x02014b50),u16(20),u16(20),shared,u16(0),u16(0),u16(0),u32(0),u32(shift),nameBytes]));
+  l.push(header);shift+=header.length;
+ }
+ const directory=Buffer.concat(d);
+ return Buffer.concat([...l,directory,u32(0x06054b50),u16(0),u16(0),u16(items.length),u16(items.length),u32(directory.length),u32(shift),u16(0)]);
+}
+const ube=n=>Buffer.from([n>>>24,n>>>16,n>>>8,n]);
+function png(w=96,h=72,animate=false){
+ const chunk=(name,data)=>{const body=Buffer.concat([Buffer.from(name),data]);return Buffer.concat([ube(data.length),body,ube(api.crc32(body))]);};
+ const rows=[];for(let y=0;y<h;y++){rows.push(0);for(let x=0;x<w;x++){const v=y>=24&&y<31&&[26,32,38].some(left=>x>=left&&x<left+4&&(x===left||y===30))?12:249;rows.push(v,v,v,255);}}
+ return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",Buffer.concat([ube(w),ube(h),Buffer.from([8,6,0,0,0])])),
+  ...(animate?[chunk("acTL",Buffer.alloc(8))]:[]),chunk("IDAT",deflateSync(Buffer.from(rows))),chunk("IEND",Buffer.alloc(0))]);
+}
+const pix=png(), invalid=png(96,72,true);
+const manifest=Buffer.from(JSON.stringify({version:1,app:"manga-translator",secret:"should-not-escape",pages:Array.from({length:14},(_,i)=>({
+ imageFile:"images/p"+(i+1)+".png", width:96,height:72,sourceUrl:"https://should-not-contact.invalid/source",regions:[{
+ x:17,y:17,w:46,h:25,rot:0,shape:"rect",cls:"text_bubble",bubble:{x:17,y:17,w:46,h:25},text:"secret-page-text",style:{eraseMode:"text",fill:true}
+ }]
+}))}));
+// Finite positional reachability model: no other page is an input dependency.
+const template=JSON.parse(manifest);
+let positions=0;
+for(let selected=0;selected<14;selected++){
+ for(const kind of ["missing","wrong-format","known-valid"]){
+  const m=structuredClone(template);
+  if(kind==="missing")m.pages[selected]=null;
+  if(kind==="wrong-format")m.pages[selected].imageFile="https://example.invalid/x.png";
+  const eligible=selected===12||selected===13;
+  if(eligible&&kind!=="known-valid")assert.throws(()=>api.chosenPages(m),/unsupported-target-page/);
+  else assert.equal(api.chosenPages(m).map(x=>x.path).join(","),"images/p13.png,images/p14.png");
+  positions++;
+ }
+}
+assert.equal(positions,42);
+console.log("42 exhaustive single-position state changes under the two-page intake model");
+const files=[["images/",Buffer.alloc(0),0],["project.json",manifest],["images/p1.png",Buffer.from("private-distinct-not-a-png")],["images/p13.png",pix],["images/p14.png",pix]];
+const clean=zip(files), index=api.indexZip(clean);
+assert.deepEqual(await api.unpack(clean,index,"images/p13.png",1e6),new Uint8Array(pix));
+assert.equal(api.pngBounds(pix,96,72).width,96);
+assert.throws(()=>api.pngBounds(pix,95,72),/png-dimensions/);
+assert.throws(()=>api.pngBounds(invalid,96,72),/png-structure/);
+assert.throws(()=>api.pngBounds(Buffer.concat([pix,Buffer.alloc(1)]),96,72),/png-structure/);
+const p=api.chosenPages(JSON.parse(manifest));assert.equal(p.map(x=>x.page).join(","),"13,14");assert.ok(!JSON.stringify(p).includes("secret-page-text"));
+await assert.rejects(()=>api.unpack(clean,index,"images/p13.png",8),/entry-limit/);
+const malformed=Buffer.from(clean);malformed.writeUInt32LE(0,14); // first local CRC already zero; force a mismatching method instead.
+malformed.writeUInt16LE(8,8);assert.throws(()=>api.indexZip(malformed),/zip-local/);
+for(const extra of [["images/p13.png",pix],["images/P13.png",pix],["images/private/../p13.png",pix],
+ ["https://should-not-contact.invalid/x.png",pix]]){
+ assert.throws(()=>api.indexZip(zip([...files,extra])),/zip-path/);
+}
+const crcFault=Buffer.from(clean);
+const e=index.get("images/p13.png");crcFault[e.offset+e.packed-3]^=2;
+await assert.rejects(()=>api.unpack(crcFault,api.indexZip(crcFault),"images/p13.png",1e6));
+const badLength=zip(files);const at=index.get("images/p13.png").offset;const local=at-30-Buffer.byteLength("images/p13.png");
+const eocd=badLength.length-22;let central=badLength.readUInt32LE(eocd+16);while(badLength.readUInt32LE(central+42)!==local){central+=46+badLength.readUInt16LE(central+28);}
+badLength.writeUInt32LE(32,local+22);badLength.writeUInt32LE(32,central+24);
+await assert.rejects(()=>api.unpack(badLength,api.indexZip(badLength),"images/p13.png",1e6),/entry-decompressed-limit/);
+if(process.argv.includes("--write-synthetic-only")){
+ const {writeFileSync}=await import("node:fs");
+ writeFileSync("synthetic-known-safe.mtproj",clean);
+ writeFileSync("synthetic-duplicate.mtproj",zip([...files,["images/P13.png",pix]]));
+}
+console.log({status:"PASS",controls:"CSP hash, single chooser, strict headers/paths, truncation and caps, CRC, APNG/PNG bounds, approved positional pages only",size:statSync("manga-origins-local-check.html").size});

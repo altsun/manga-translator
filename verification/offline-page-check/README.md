@@ -1,0 +1,23 @@
+# Offline diagnostics for Manga Translator pages 13–14
+
+This standalone file chooser is a **read-only diagnostic prototype**, not part of Manga Translator or a deployment fixture. It uses public fork-main source pinned to `ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba`. Do not add the generated HTML, synthetic archives, or any real project to static staging or commit them.
+
+Run in an isolated temp directory:
+
+```sh
+export MANGA_DIAGNOSTIC_REPO="$PWD"
+staging="$(mktemp -d)"
+cp verification/offline-page-check/{build.mjs,core.js,diagnostic.js,check.mjs,check-chrome.mjs} "$staging/"
+cd "$staging"
+node build.mjs
+node check.mjs --write-synthetic-only
+node check-chrome.mjs
+```
+
+The 42-state positional model exhausts all single-page changes to the 14-page fixture over valid, absent, and out-of-scope path values. An independent positional oracle permits exactly pages 13 and 14, with explicit reachable rejection witnesses. This is not a browser proof or a general ZIP parser proof.
+
+ChromeDriver and Chrome must be installed (optional `CHROMEDRIVER` / `CHROME_BINARY` paths). No JavaScript dependency or model is downloaded. The synthetic browser gate compares known-safe data and rejection of a duplicate filename; it verifies unchanged synthetic source files, exact two-page scope, CSP violations, no observed external page resources, and zero observed storage. Every request reaching the local deny proxy is blocked (Chrome's background startup may try connecting even without a website). The versioned Node check validates the CSP SHA-256, strict ZIP headers/path/range/CRC/actual expansion limits, and PNG/APNG safety gates separately. The browser gate requires a real executable; unit/model evidence cannot stand in for it.
+
+After the gate passes, open the standalone HTML file in a fresh Chrome profile with connectivity off, choose the existing project through the local file chooser, and read the displayed counts. No edited project, download, screenshot, or model inference is produced. Only version-1 app ZIPs with simple STORE/DEFLATE entries and exact safe paths are accepted; aliases/ZIP64/encryption/extra fields and unsupported headers abstain. The compressed archive is held locally in memory (max 256 MiB); only the manifest and eligible original PNGs at indices 12 and 13 are decompressed. PNG dimensions are checked prior to browser decoding, and animated/other formats abstain. Keep/brush pages, overlapping geometry, nonflat cleanup, and nonlocal model paths are not compared.
+
+The experimental selector and unchanged flat-RGB compositor produce separate mask and PNG change counts on eligible isolated regions. It does not compare full multi-region replay, read a saved cleaned image or infer protected art without independent labels. No quality conclusion follows from a smaller mask or from abstaining. This is not a safe intake for arbitrary untrusted ZIP families.
