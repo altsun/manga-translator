@@ -1,5 +1,6 @@
 // Actual editor entry points with synthetic storage and a transport that never sends.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { activeChapter, addManualChapter, assertUniqueWorkspacePageIds, createReaderProject, makeProject } from "../../src/workspace-model.js";
@@ -8,6 +9,21 @@ import { importReaderChapters } from "../../src/transfer-import.js";
 import { createProjectOpenGate, prepareSavedProject } from "../../src/project-open.js";
 
 const main=readFileSync(new URL("../../src/main.js",import.meta.url),"utf8");
+if(Object.hasOwn(process.env,"MANGA_REFUSED_TRANSFER_REFERENCE")){
+ throw Error("Unsupported MANGA_REFUSED_TRANSFER_REFERENCE; use the documented pinned MANGA_READER_HANDOFF_REFERENCE replay.");
+}
+function pinnedReference(variable,hash){
+ if(!Object.hasOwn(process.env,variable))return null;
+ const path=process.env[variable];
+ if(!path)throw Error(variable+" requires a pinned source file");
+ const bytes=readFileSync(path);
+ assert.equal(createHash("sha256").update(bytes).digest("hex"),hash,variable+" source digest mismatch");
+ return bytes.toString("utf8");
+}
+const handoffReference=pinnedReference("MANGA_READER_HANDOFF_REFERENCE",
+ "5180cd313b3a4c6703f867347e9f89b949982b7e2d10e46ccff56e7b818e31f8");
+const deferredReference=pinnedReference("MANGA_READER_DEFERRED_REFERENCE",
+ "1b2f2092480d0822e0ff8a84e8e23b89afad5312fdaf5bbdff8dc0ac035f8835");
 function slice(source,begin,end){
  const a=source.indexOf(begin), b=source.indexOf(end,a);
  assert.ok(a>=0&&b>a,begin);return source.slice(a,b);
@@ -182,14 +198,14 @@ assert.deepEqual(dropped.handoff.map(row=>row[0]),["backup"]);
 assert.throws(()=>checkAuthoredHandoff(dropped,"glossary"),/must checkpoint/);
 
 const fakeOrigin="https://reader.example";
-const launch="a".repeat(43), syntheticSession="b".repeat(43);
+const launch="a".repeat(43), alternateLaunch="c".repeat(43), syntheticSession="b".repeat(43);
 const expectedId="manga-reader:https://reader.example:manga-fixture:vi";
 const validManifest={token:syntheticSession,readerUrl:fakeOrigin,manga:{slug:"manga-fixture",title:"Fixture"},
  language:"vi",chapters:[{id:"c1",pageCount:2}]};
 const T0=1_800_000_000_000;
 function transfer(source,{ local="bad", remote="valid", hard=T0+120, idle=T0+60 }={}){
  let time=T0;
- const log=[];
+ const log=[], redeemedCodes=[], notices=[];
  let release, suspend=null;
  let stored={...emptyProject(expectedId),name:"Saved before transfer"};
  const inputHash=remote==="malformed"?"#readerTransfer=invalid":
@@ -197,7 +213,7 @@ function transfer(source,{ local="bad", remote="valid", hard=T0+120, idle=T0+60 
  const ctx={
   els:elNames("transferTitle transferSummary transferStatus transferChapterList transferTools transferModal transferImport transferClose projectName"),
   busy:false,location:{hash:inputHash,pathname:"/",search:""},Date:{now:()=>time},
-  state:emptyProject("unrelated"), setBusy:noop, setStatus:noop,
+  state:emptyProject("unrelated"), setBusy:noop, setStatus:status=>notices.push(status),
   projectOpen:createProjectOpenGate(), settlePendingTm:noop, schedulePersist:noop,
   persistOnly:noop, commitSoon:noop,
   persistProject:async project=>{
@@ -213,7 +229,9 @@ function transfer(source,{ local="bad", remote="valid", hard=T0+120, idle=T0+60 
     assert.equal(url,fakeOrigin+"/api/transfer/redeem");
     assert.equal(init.method,"POST");
     assert.equal(init.credentials,"omit");
-    assert.deepEqual(JSON.parse(init.body),{code:launch});
+    const code=JSON.parse(init.body).code;
+    assert.ok([launch,alternateLaunch].includes(code));
+    redeemedCodes.push(code);
     log.push("redeem");
     return remote==="expired"?new Response('{"error":"fixture expired"}',{status:410}):
       new Response(JSON.stringify({...validManifest,expiresAt:hard,idleExpiresAt:idle}));
@@ -237,6 +255,8 @@ function transfer(source,{ local="bad", remote="valid", hard=T0+120, idle=T0+60 
   ready:()=>runInNewContext("Boolean(transferManifest && transferProject)",ctx),
   activeManifest:()=>runInNewContext("transferManifest",ctx),
   control:()=>ctx.els.transferStatus.lastChild,
+  redeemedCodes,notices,
+  nextHash:()=>{ctx.location.hash="#readerTransfer="+alternateLaunch+"&reader="+encodeURIComponent(fakeOrigin);return ctx.location.hash;},
  };
 }
 async function assertBlocked(t){
@@ -384,9 +404,8 @@ skewed.ctx.createPageFromBlob=()=>{};
 await skewed.ctx.startTransferImport();
 assert.equal(chapterRequests,1);assert.equal(imageRequests,0);
 assert.match(skewed.ctx.els.transferStatus.textContent,/Phiên đã hết hạn/);
-const referencePath=process.env.MANGA_READER_HANDOFF_REFERENCE;
-if(referencePath){
- const reference=readFileSync(referencePath,"utf8");
+if(handoffReference){
+ const reference=handoffReference;
  assert.deepEqual((await startup(reference,"bad","addChapter")).writes,[]);
  assert.deepEqual((await startup(reference,"bad","renameChapter")).writes,[]);
  const oldSame=transfer(reference,{local:"valid"});
@@ -400,4 +419,148 @@ if(referencePath){
  assert.equal(oldClock.ready(),false);
  console.log("Previous exact editor loses empty chapter metadata/uncheckpointed editor edits and refuses a server-accepted link on browser clock skew.");
 }
-console.log("PASS real recovery entries: chapter authorship, exact checkpoint/reload order, checkpoint refusal, stale-session isolation, terminal local conflict, server expiry authority, retained existing negative controls.");
+
+function checkGateOwnership(){
+ const intents=["save","metadata","history"];
+ for(let old=0;old<8;old++)for(let fresh=0;fresh<8;fresh++){
+  const gate=createProjectOpenGate();
+  assert.ok(gate.begin());
+  assert.equal(gate.hasDeferred,false);
+  gate.seal();
+  intents.forEach((v,i)=>{if(old&(1<<i))assert.ok(gate.defer(v));});
+  assert.equal(gate.hasDeferred,Boolean(old));
+  gate.publish(); // normal backup-open policy is unchanged
+  assert.equal(gate.hasDeferred,false);
+  intents.forEach((v,i)=>{if(fresh&(1<<i))assert.ok(gate.defer(v));});
+  assert.equal(gate.hasDeferred,Boolean(fresh));
+  assert.deepEqual(gate.finish(),intents.filter((_,i)=>fresh&(1<<i)));
+ }
+}
+checkGateOwnership();
+
+// Run real activation, model refresh and schedulePersist. Only the DOM,
+// transport, deterministic debounce delivery and storage are doubled.
+function trackedDisplay(source){
+ const t=transfer(source,{local:"valid"});
+ let resolveModels,resolveEntered,finishRender,failRender;
+ const listing=new Promise(resolve=>{resolveModels=resolve;});
+ const entered=new Promise(resolve=>{resolveEntered=resolve;});
+ const render=new Promise((resolve,reject)=>{finishRender=resolve;failRender=reject;});
+ const c=t.ctx;
+ Object.assign(c.els,elNames("pagesList regionList fields overlay resultRegions pageImg pageInfo projectName threshold thresholdVal ocrLang transDir ocrModeRegion webgpuToggle showBoxes transProvider geminiModel geminiKey"));
+ for(const k of ["dropPageImage","dropCleanImage","closeDrawers","clearResultRaster","enforceTranslationFontPolicy",
+  "revalidateProject","setAutoFontSetting","autoFontEnabled","renderChaptersUI","renderGlobalFields",
+  "initGeminiLimitsUI","applyCompareUI","applyToolsPos","resetHistory","refreshIcons","renderResult"]){
+  c[k]=noop;
+ }
+ Object.assign(c,{
+  resultRaf:null,selectedId:null,projectDirty:false,geminiModelsLoaded:false,
+  projectRealPages:()=>[],normalizeStoredStyle:v=>v,APP_DEFAULT_STYLE_SIZE:24,
+  normalizeTranslationProfile:()=>({}),normalizeGlossaryEntries:()=>[],renderActive:async()=>{},
+  renderPages:()=>{resolveEntered();return render;},
+  setLastProjectId:async id=>{assert.equal(id,expectedId);t.log.push("selection");},
+  localStorage:{getItem:key=>{assert.equal(key,"mt-gemini-key");return "fixture-only-key";}},
+  listGeminiModels:key=>{assert.equal(key,"fixture-only-key");return listing;},
+  escapeHtml:x=>x,pickDefaultGeminiModel:rows=>rows[0].id,applySuggestedLimits:noop,
+  updateTransProviderUI:noop,updateGeminiUsageUI:noop,reportAutosaveError:err=>{throw err;},
+ });
+ c.persistSoon=()=>{void c.schedulePersist();}; // deliver the scheduled task without a clock sleep
+ c.persistSoon.cancel=noop;c.persistOnly.cancel=noop;
+ runInNewContext(
+  slice(source,"async function activateProject(","async function changeChapter(")+
+  slice(source,"function initTransUI()","function parseDuration(")+
+  slice(source,"async function refreshGeminiModels()","const APP_DEFAULT_STYLE_SIZE")+
+  slice(source,"async function schedulePersist()","const persistSoon = debounce"),c);
+ return {...t,entered,completeModels:()=>resolveModels([{id:"fixture-model",label:"Fixture model"}]),
+  finishRender,failRender};
+}
+const destination=trackedDisplay(main);
+const destinationOp=destination.run();await destination.entered;
+destination.completeModels();
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(destination.ctx.state.id,expectedId);
+assert.equal(destination.ctx.state.settings.geminiModel,"fixture-model");
+assert.equal(destination.ctx.projectOpen.hasDeferred,true);
+assert.deepEqual(destination.log,["scrub","redeem","lookup","persist:unrelated","lookup"]);
+destination.finishRender();await destinationOp;
+assert.deepEqual(destination.log,["scrub","redeem","lookup","persist:unrelated","lookup","selection","persist:"+expectedId,"picker"]);
+assert.equal(destination.ctx.projectOpen.active,false);
+
+const failedDisplay=trackedDisplay(main);
+const failDisplayOp=failedDisplay.run();await failedDisplay.entered;
+failedDisplay.completeModels();await new Promise(resolve=>setImmediate(resolve));
+failedDisplay.failRender(Error("fixture rendering refused"));await failDisplayOp;
+assert.deepEqual(failedDisplay.log,["scrub","redeem","lookup","persist:unrelated","lookup"]);
+assert.equal(failedDisplay.ready(),false);
+assert.equal(failedDisplay.ctx.projectOpen.active,false);
+
+const outgoingDeferred=transfer(main,{local:"valid"});
+let finishOld;
+const outgoingWait=new Promise(resolve=>{finishOld=resolve;});
+outgoingDeferred.ctx.persistProject=async p=>{outgoingDeferred.log.push("checkpoint:"+p.id);await outgoingWait;};
+outgoingDeferred.ctx.schedulePersist=()=>{outgoingDeferred.log.push("deferred:"+outgoingDeferred.ctx.state.id);};
+const outgoingOp=outgoingDeferred.run();await new Promise(resolve=>setImmediate(resolve));
+assert.ok(outgoingDeferred.ctx.projectOpen.defer("save"));
+assert.ok(outgoingDeferred.ctx.projectOpen.defer("metadata"));
+finishOld();await outgoingOp;
+assert.deepEqual(outgoingDeferred.log,["scrub","redeem","lookup","checkpoint:unrelated","lookup","deferred:unrelated"]);
+assert.equal(outgoingDeferred.ctx.state.id,"unrelated");
+assert.equal(outgoingDeferred.ready(),false);
+assert.match(outgoingDeferred.ctx.els.transferSummary.textContent,/còn thay đổi chờ lưu/);
+
+const obsoleteModelResponse=trackedDisplay(main);
+obsoleteModelResponse.ctx.els.geminiKey.value="fixture-only-key";
+const oldModelRequest=obsoleteModelResponse.ctx.refreshGeminiModels();
+obsoleteModelResponse.ctx.state=emptyProject("replacement-fixture");
+obsoleteModelResponse.completeModels();
+await oldModelRequest;
+assert.equal(obsoleteModelResponse.ctx.state.settings.geminiModel,undefined);
+assert.deepEqual(obsoleteModelResponse.log,[]);
+const overlap=trackedDisplay(main);
+const first=overlap.run();await overlap.entered;
+let unexpectedParse=0;
+overlap.ctx.parseTransferLaunchHash=()=>{unexpectedParse++;throw Error("overlapping raw code must not be parsed");};
+const readTransferGeneration=()=>runInNewContext("transferGeneration",overlap.ctx);
+const generationBefore=readTransferGeneration();
+const previousPicker=overlap.ctx.els.transferSummary.textContent;
+const previousLocationTrace=overlap.log.length;
+overlap.nextHash();
+await overlap.run(); // exact hash handler while first Reader render owns the local gate
+assert.deepEqual(overlap.log.slice(previousLocationTrace),["scrub"]);
+assert.deepEqual(overlap.redeemedCodes,[launch]);
+assert.equal(overlap.ctx.location.hash,"");
+assert.equal(unexpectedParse,0);
+assert.equal(readTransferGeneration(),generationBefore);
+assert.equal(overlap.ctx.els.transferSummary.textContent,previousPicker);
+assert.match(overlap.notices.at(-1),/mở lại liên kết gốc.*mã này chưa được đổi/);
+overlap.completeModels();overlap.finishRender();await first;
+assert.equal(overlap.ready(),true);
+await overlap.run(); // no fragment remains; no automatic redemption
+assert.deepEqual(overlap.redeemedCodes,[launch],"no automatic redemption after the handoff");
+assert.equal(overlap.ctx.location.hash,"");
+overlap.ctx.parseTransferLaunchHash=parseTransferLaunchHash;
+overlap.nextHash(); // explicitly reopening the original link supplies the code again
+await overlap.run();
+assert.deepEqual(overlap.redeemedCodes,[launch,alternateLaunch]);
+assert.equal(overlap.ctx.location.hash,"");
+
+if(deferredReference){
+ const lost=trackedDisplay(deferredReference);
+ const lostOp=lost.run();await lost.entered;
+ lost.completeModels();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(lost.ctx.projectOpen.hasDeferred,true);
+ lost.finishRender();await lostOp;
+ assert.ok(!lost.log.includes("persist:"+expectedId),"previous publish cleared the destination's save");
+ const overlapping=trackedDisplay(deferredReference);
+ const earlier=overlapping.run();await overlapping.entered;
+ overlapping.nextHash();
+ await overlapping.run();
+ assert.deepEqual(overlapping.redeemedCodes,[launch,alternateLaunch]);
+ assert.equal(overlapping.ctx.location.hash,"");
+ overlapping.completeModels();overlapping.finishRender();await earlier;
+ assert.equal(overlapping.ready(),false,"old handler consumed the second code, leaving no picker");
+ console.log("Exact 726b1091 replay reproduced dropped destination saves and a second redeemed launch with no picker.");
+}
+if(!handoffReference)console.log("Historical handoff replay NOT RUN (MANGA_READER_HANDOFF_REFERENCE unset).");
+if(!deferredReference)console.log("Historical deferred-work replay NOT RUN (MANGA_READER_DEFERRED_REFERENCE unset).");
+console.log("PASS actual editor routing: 64 backup gate states, owner-scoped deferred saves, checkpoint failure, unconsumed overlapping Reader launch and existing recovery controls.");

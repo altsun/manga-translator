@@ -629,11 +629,12 @@ function applySuggestedLimits(modelId) {
 
 let geminiModelsLoaded = false;
 async function refreshGeminiModels() {
+  const project = state;
   const key = (els.geminiKey.value || "").trim();
   if (!key) return;
   try {
     const models = await listGeminiModels(key);
-    if (!models.length) return;
+    if (state !== project || !models.length) return;
     const keep = state.settings.geminiModel;
     els.geminiModel.innerHTML = models
       .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)} (${escapeHtml(m.id)})</option>`)
@@ -645,7 +646,7 @@ async function refreshGeminiModels() {
     geminiModelsLoaded = true;
     persistSoon();
   } catch (err) {
-    setStatus(`Không lấy được danh sách model Gemini: ${err.message}`);
+    if (state === project) setStatus(`Không lấy được danh sách model Gemini: ${err.message}`);
   }
 }
 
@@ -1608,7 +1609,9 @@ function showTransferDestinationRecovery(err, { staleOpen = false } = {}) {
   els.transferTitle.textContent = "Chưa mở được project cục bộ";
   els.transferSummary.textContent = staleOpen
     ? "Liên kết đã xác minh, nhưng cửa sổ này đang mở bản project cũ không còn trong Thư viện."
-    : isWorkspaceIdentityConflict(err)
+    : err?.code === "reader-outgoing-save-pending"
+      ? "Project đang mở còn thay đổi chờ lưu. Trình dịch vẫn giữ project đó; hãy chờ lưu xong rồi tạo liên kết mới."
+      : isWorkspaceIdentityConflict(err)
       ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
       : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
   els.transferChapterList.replaceChildren();
@@ -1629,6 +1632,7 @@ async function activateReaderDestination(project, existing, generation, nameHint
   if (!projectOpen.begin()) throw new Error("Đang mở project khác. Hãy lưu công việc và tạo liên kết mới.");
   const outgoing = state;
   const wasInert = document.body.inert;
+  let ready = null;
   document.body.inert = true;
   projectOpen.seal();
   try {
@@ -1639,18 +1643,29 @@ async function activateReaderDestination(project, existing, generation, nameHint
     if (generation !== transferGeneration || state !== outgoing) return null;
     if (!next) throw new Error("Project đích không còn trong Thư viện.");
     if (!(next.name || "").trim() && nameHint) next.name = nameHint;
-    if (!existing) await persistProject(next);
-    if (generation !== transferGeneration || state !== outgoing) return null;
+    // Deferrals still belong to the outgoing editor at this exact point.
+    // Do not turn them into writes to the new destination. The importer
+    // already checkpoints a newly selected destination before chapter work.
+    if (projectOpen.hasDeferred) {
+      throw Object.assign(new Error("Project đang mở có thay đổi chờ lưu."), { code: "reader-outgoing-save-pending" });
+    }
+    // activateProject changes state before its first await. Keep the gate
+    // in saving phase while the new editor renders so new deferrals survive.
     await activateProject(next, "Đang mở project từ manga-reader…");
-    projectOpen.publish();
+    if (state !== next) return null;
+    ready = next;
     return next;
   } finally {
     const pending = projectOpen.finish();
     document.body.inert = wasInert;
-    if (pending.includes("save")) void schedulePersist();
-    else {
-      if (pending.includes("metadata")) persistOnly();
-      if (pending.includes("history")) commitSoon();
+    // A refused checkpoint keeps old work on its original editor. Replay
+    // destination work only after activation completed on that same object.
+    if (state === outgoing || (ready && state === ready)) {
+      if (pending.includes("save")) void schedulePersist();
+      else {
+        if (pending.includes("metadata")) persistOnly();
+        if (pending.includes("history")) commitSoon();
+      }
     }
   }
 }
@@ -1703,8 +1718,14 @@ async function openRedeemedTransfer(manifest, generation) {
 async function handleTransferHash() {
   const hash = location.hash || "";
   if (!hash.includes("readerTransfer=")) return;
-  const launch = parseTransferLaunchHash(hash);
   window.history.replaceState(null, "", location.pathname + location.search);
+  // A busy local handoff cannot adopt another redeemed session. Remove the
+  // raw code from the address bar but leave it unredeemed for an explicit reopen.
+  if (projectOpen.active) {
+    setStatus("Đang chuyển project. Khi thao tác xong, hãy mở lại liên kết gốc: mã này chưa được đổi.");
+    return;
+  }
+  const launch = parseTransferLaunchHash(hash);
   if (transferBusy || busy) {
     alert("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết chuyển từ manga-reader.");
     return;

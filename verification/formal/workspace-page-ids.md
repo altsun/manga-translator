@@ -117,21 +117,11 @@ storage, a deterministic clock and a transport that never sends.
 - Reader enforces its own session and expiry limits; the browser does not
   infer authority from its local wall clock.
 
-Use a separate file containing the exact previous `fa76e846` `src/main.js`
-to rerun the three concrete regressions:
-
-```sh
-MANGA_REFUSED_TRANSFER_REFERENCE=/path/to/fa76e846-main.js \
-  node verification/formal/check-workspace-refusal-ui.mjs
-```
-
-The previous code actually cancels a queued save on a late existing-destination
-retry; the absent-destination retry actually persists a different object with
-the same ID while the editor remains on the old instance. In the previous
-glossary-only case, deliberately defer the actual import's autosave; the actual
-backup opener then attempts the replacement write without ever checkpointing
-the glossary. In the candidate, a synthetic write sentinel prevents backup UI
-publication after proving the ordered writes. Existing fixtures still exercise
+The terminal refusal, stale same-ID admission, and authored glossary
+handoff are exercised by the actual entrypoint tests in the normal verifier.
+A synthetic write sentinel prevents backup UI publication after proving the
+ordered writes. Historical replays and their exact pins are described below.
+Existing fixtures still exercise
 real JSZip and browser IndexedDB separately. No real media, auth endpoints,
 user archives, live time delays, native browser or production are used by
 this specific replay.
@@ -179,3 +169,39 @@ attack inputs, browser profiles, production auth, real media or live
 manga-reader requests are used. This is not a proof of multi-tab scheduling
 or native IndexedDB. The existing browser workspace fixture covers a
 separate set of real IndexedDB operations.
+
+### Deferred work and overlapping Reader links
+
+Reader activation keeps the existing gate in its saving phase until the new
+editor finishes rendering. After the outgoing checkpoint and destination
+reload, any queued outgoing work aborts the switch and replays only on the
+outgoing object. If activation succeeds, the remaining deferrals belong to
+the active destination and replay there. Rendering failure does not replay
+partially installed destination state. A model-list response that began for
+another project is not applied to the current workspace. The normal
+backup-open `publish()` still clears outgoing intents; its behavior is
+unchanged and is covered by 64 bounded intent combinations.
+
+While the local gate is active, the editor removes a newly supplied Reader
+fragment with the existing history replacement, without parsing or redeeming
+it or changing the first launch's generation or picker. The status tells the
+person to reopen the original link when the handoff finishes. Releasing the
+gate does not redeem it automatically. No raw fragment is copied into another
+store. Existing server authorization and remote request behavior are unchanged.
+
+For historical replays use the pinned source files from exact checkouts:
+
+```sh
+MANGA_READER_HANDOFF_REFERENCE=/path/to/3ebec41/src/main.js \
+MANGA_READER_DEFERRED_REFERENCE=/path/to/726b1091/src/main.js \
+node verification/formal/check-workspace-refusal-ui.mjs
+```
+
+The first reference demonstrates the chapter-metadata, old Reader handoff,
+and browser-clock regressions. The second demonstrates a lost destination save
+during actual activation/model refresh and a second redeemed launch ending
+without a picker. The SHA-256 values are pinned in the verifier. Using
+`MANGA_REFUSED_TRANSFER_REFERENCE`, an unreadable file, or the wrong bytes
+fails explicitly; an unrequested replay is printed as NOT RUN, not counted
+among passing cases. Actual entrypoint replays use inert storage/UI and fake
+network responses. No native browser, live service, or user project is needed.
