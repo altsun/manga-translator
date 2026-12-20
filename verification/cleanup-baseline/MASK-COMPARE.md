@@ -19,8 +19,8 @@ line-aware pilot while keeping the reconstruction stage fixed:
   the modal paper value of the detector crop, selects 8-connected pixels farther
   than 144 gray levels from that value, filters components by area, height and
   aspect ratio, and requires one aligned line with at least three components.
-  Components touching the crop boundary or the current centered line are refused.
-  A manually kept pixel in the proposed mask refuses the whole mask.
+  Components touching the crop boundary or falling outside the detector focus are
+  refused. A manually kept pixel in the proposed mask refuses the whole mask.
   The constants were fixed after inspecting only development fixtures.
 
 For every candidate, the browser substitutes only the flat-fill shape passed
@@ -118,8 +118,9 @@ at PR head `64cbd2097523bfacc9539760d49d4ef09eead612`, checkout merge ref
 158.0.8127.88 on Linux x64. The job log retains the full 80-row JSON. Selector
 SHA-256 values were `8f1b70666422366eeed525b858aa5623a48ca995ecd211075400b118f0008b80`
 for line-aware and `f195aa8ed2d1bf4003690097e0ba6017e7a86803799c1a3184cd64492841a1a7`
-for contrast segmentation. Later commits on the PR change documentation only;
-the CI job reruns the same tests on each head.
+for contrast segmentation. A later commit adds review-gate assertions around
+these outcomes plus documentation/version metadata; the CI job retests the
+latest head.
 
 These synthetic results do not establish real-manga quality, Japanese glyph
 coverage, LaMa quality, memory use, or product acceptance rates.

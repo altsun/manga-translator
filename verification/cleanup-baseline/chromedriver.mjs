@@ -204,6 +204,44 @@ try {
           assert.equal(side.accepted + side.missed + side.flagged, expected / 5);
         }
       }
+      const expectedOutcomes = {
+        plain: { baseline: [16, 0, 0], candidates: [16, 0, 0] },
+        "adjacent-art": { baseline: [0, 16, 0], candidates: [16, 0, 0] },
+        overlap: { baseline: [16, 0, 0], candidates: [0, 0, 16] },
+        reversed: { baseline: [0, 0, 16], candidates: [0, 0, 16] },
+        screentone: { baseline: [0, 0, 16], candidates: [0, 0, 16] },
+      };
+      for (const [category, wanted] of Object.entries(expectedOutcomes)) {
+        const outcomes = r.byCategory[category];
+        const fields = ["accepted", "missed", "flagged"];
+        assert.deepEqual(fields.map((field) => outcomes.baseline[field]), wanted.baseline,
+          `${category} baseline composite outcomes drifted`);
+        for (const name of r.strategies) {
+          const side = outcomes.strategies[name];
+          assert.deepEqual(fields.map((field) => side[field]), wanted.candidates,
+            `${category} ${name} composite outcomes drifted`);
+        }
+      }
+      for (const category of ["plain", "adjacent-art"]) {
+        assert.equal(r.byCategory[category].baseline.pixels?.damage,
+          category === "plain" ? 0 : 1688, `${category} baseline damage drifted`);
+        for (const name of r.strategies) {
+          const side = r.byCategory[category].strategies[name];
+          assert.equal(side.mask?.measured, 16, `${category} ${name} mask count drifted`);
+          assert.equal(side.mask?.selectedProtected, 0, `${category} ${name} selected protected pixels`);
+          assert.equal(side.mask?.untouchedGlyph, 0, `${category} ${name} left labelled glyph pixels`);
+          assert.equal(side.pixels?.measured, 16, `${category} ${name} composite count drifted`);
+          assert.equal(side.pixels?.damage, 0, `${category} ${name} changed protected pixels`);
+          assert.equal(side.pixels?.residual, 0, `${category} ${name} left source glyph pixels`);
+          assert.equal(side.pixels?.glyphNotClean, 0, `${category} ${name} glyph pixels not clean`);
+        }
+      }
+      for (const category of ["plain", "reversed", "screentone", "adjacent-art"]) {
+        const contrast = r.byCategory[category].strategies["contour-segmentation"];
+        assert.equal(contrast.mask?.measured, 16, `${category} contrast mask count drifted`);
+        assert.equal(contrast.mask?.selectedProtected, 0, `${category} contrast selected protected pixels`);
+        assert.equal(contrast.mask?.untouchedGlyph, 0, `${category} contrast left labelled glyph pixels`);
+      }
       assert.ok(r.byCategory["adjacent-art"].strategies["line-aware"].pixels?.measured > 0,
         "no adjacent-art line-aware composite measured");
       assert.ok(r.byCategory["adjacent-art"].strategies["contour-segmentation"].pixels?.measured > 0,
