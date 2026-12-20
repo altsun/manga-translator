@@ -106,3 +106,44 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
     globalThis.JSZip = prior;
   }
 });
+
+test("legacy ID-less pending rows can be backed up without rewriting source metadata", async () => {
+  const prior = globalThis.JSZip;
+  globalThis.JSZip = FakeZip;
+  try {
+    const project = createReaderProject({
+      readerUrl: "https://reader.example", mangaSlug: "synthetic", language: "vi",
+    });
+    const first = createOrAppendReaderChapter(project, {
+      chapter: { id: "chapter-1" },
+      readerPages: [{ id: "r1" }, { id: "r2" }, { id: "r3" }],
+    });
+    fillReaderPage(first, 0, {
+      name: "001.png", imageBlob: new Blob(["original"], { type: "image/png" }),
+      width: 10, height: 20, regions: [],
+    });
+    delete first.pages[1].id;
+    first.pages[2].id = null;
+    const second = addManualChapter(project, "Synthetic second chapter");
+    second.pages = [{
+      id: "legacy-pending:1:2", imageBlob: new Blob(["second"], { type: "image/png" }),
+      width: 10, height: 20, regions: [],
+    }, { id: "legacy-pending:1:2:1", pending: true }];
+    const before = structuredClone(project.chapters);
+    const archive = await exportWorkspaceProject(project);
+    const meta = JSON.parse(archive.__fakeZip["project.json"]);
+    assert.deepEqual(meta.chapters.map(c => c.pages.map(p => p.id)), [
+      [before[0].pages[0].id, "legacy-pending:1:2:2", "legacy-pending:1:3"],
+      ["legacy-pending:1:2", "legacy-pending:1:2:1"],
+    ]);
+    const restored = await importWorkspaceProject(archive, async () => ({ width: 10, height: 20 }));
+    assert.deepEqual(restored.chapters.map(c => c.pages.map(p => p.id)),
+      meta.chapters.map(c => c.pages.map(p => p.id)));
+    assert.equal(await restored.chapters[0].pages[0].imageBlob.text(), "original");
+    assert.equal(await restored.chapters[1].pages[0].imageBlob.text(), "second");
+    assert.deepEqual(restored.chapters[0].pages.map(p => p.readerPageId), ["r1", "r2", "r3"]);
+    assert.deepEqual(project.chapters, before);
+  } finally {
+    globalThis.JSZip = prior;
+  }
+});
