@@ -4,6 +4,7 @@ import {
   fetchTransferImageBlob,
 } from "./transfer-client.js";
 import {
+  assertUniqueWorkspacePageIds,
   chapterIsComplete,
   chapterMissingCount,
   createOrAppendReaderChapter,
@@ -44,23 +45,39 @@ export async function importReaderChapter({
     if (!accepted) {
       return { status: "changed", chapter, detail };
     }
-    onReplace?.(chapter);
-    chapter.fingerprint = detail.fingerprint;
-    chapter.readerPageIds = detail.pages.map((page) => page.id);
-    chapter.readerComplete = false;
-    chapter.importedAt = null;
-    chapter.pages = manifestPlaceholders(detail.pages, chapter.id);
-    chapter.activePageId = null;
-    await persist(project);
+    const before = {
+      fingerprint: chapter.fingerprint, readerPageIds: chapter.readerPageIds,
+      readerComplete: chapter.readerComplete, importedAt: chapter.importedAt,
+      pages: chapter.pages, activePageId: chapter.activePageId,
+    };
+    const staged = {
+      fingerprint: detail.fingerprint,
+      readerPageIds: detail.pages.map((page) => page.id),
+      readerComplete: false,
+      importedAt: null,
+      pages: manifestPlaceholders(detail.pages, chapter.id),
+      activePageId: null,
+    };
+    assertUniqueWorkspacePageIds(project.chapters.map((row) => row === chapter ? { ...row, ...staged } : row));
+    Object.assign(chapter, staged);
+    try { await persist(project); }
+    catch (err) { Object.assign(chapter, before); throw err; }
+    // Invalidate cached old images only after the replacement was committed.
+    onReplace?.({ ...chapter, ...before });
   }
 
   if (!chapter) {
-    chapter = createOrAppendReaderChapter(project, {
+    chapter = createOrAppendReaderChapter({ id: project.id, chapters: [] }, {
       chapter: detail.chapter,
       readerPages: detail.pages,
       fingerprint: detail.fingerprint,
     });
-    await persist(project);
+    const before = project.chapters;
+    const staged = [...before, chapter];
+    assertUniqueWorkspacePageIds(staged);
+    project.chapters = staged;
+    try { await persist(project); }
+    catch (err) { project.chapters = before; throw err; }
   }
 
   switchChapter(project, chapter.id);
@@ -81,8 +98,14 @@ export async function importReaderChapter({
         expected.name || `${String(index + 1).padStart(3, "0")}.webp`,
         null,
       );
+      const wasComplete = chapter.readerComplete;
       fillReaderPage(chapter, index, page);
-      await persist(project);
+      try { await persist(project); }
+      catch (err) {
+        chapter.pages[index] = expected;
+        chapter.readerComplete = wasComplete;
+        throw err;
+      }
       onProgress?.({ index, completed: index + 1, total, remaining: chapterMissingCount(chapter) });
     } catch (err) {
       failed.push({ index, pageId: expected.readerPageId, message: err?.message || "Không tải được trang." });
@@ -93,8 +116,10 @@ export async function importReaderChapter({
       }
     }
   }
+  const previousImportedAt = chapter.importedAt;
   chapter.importedAt = chapterIsComplete(chapter) ? new Date().toISOString() : chapter.importedAt;
-  await persist(project);
+  try { await persist(project); }
+  catch (err) { chapter.importedAt = previousImportedAt; throw err; }
   return {
     status: chapterIsComplete(chapter) ? "complete" : "partial",
     chapter,

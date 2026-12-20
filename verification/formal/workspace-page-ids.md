@@ -114,11 +114,8 @@ storage, a deterministic clock and a transport that never sends.
   missing while the editor still holds that same ID, refuse rather than
   saving a replacement behind the open editor. Normal valid transfers retain
   their existing path.
-- Reader build `490ed344047988b895f3b3640b856ef48dd813b2` emits hard and
-  idle deadlines in epoch milliseconds. At known expiry or a stale modal,
-  do not publish the picker. Check again before a delayed import. Treat
-  missing metadata as unknown; the server remains authoritative, and
-  a stale initial idle deadline does not override later server renewal.
+- Reader enforces its own session and expiry limits; the browser does not
+  infer authority from its local wall clock.
 
 Use a separate file containing the exact previous `fa76e846` `src/main.js`
 to rerun the three concrete regressions:
@@ -138,3 +135,47 @@ publication after proving the ordered writes. Existing fixtures still exercise
 real JSZip and browser IndexedDB separately. No real media, auth endpoints,
 user archives, live time delays, native browser or production are used by
 this specific replay.
+
+## Reader handoff and rejected checkpoints
+
+The Reader authorization service remains authoritative. The editor scrubs the
+original launch fragment and redeems once as before. It does not reject a
+redeemed link from the browser wall clock, which can be wrong. The existing
+Reader requests still enforce their actual limits and can refuse a chapter
+before any of its data is imported. No new network operation or session
+extension is introduced. A local identity refusal remains terminal: no
+same-session retry, picker or activation. A missing saved row cannot be
+replaced while the editor still holds a stale instance with the same ID.
+
+A pending editor change is saved before switching to a Reader destination.
+The existing open-project gate freezes interaction while the previous object
+is checkpointed and the destination is reread. An old pre-save snapshot is
+not activated even if destination and outgoing project have the same ID.
+A refused checkpoint or stale modal generation stops the handoff. The
+successful case is not permission to overwrite an independently updated row;
+the existing revision check still controls persistence.
+
+Only genuine departures from the seeded chapter metadata adopt a transient
+startup draft: the generated default counts as empty, but adding or renaming
+a chapter survives a save. Ordinary settings-only refreshes still cannot
+silently replace the last saved selection.
+
+The importer constructs append/replacement proposals and verifies the whole
+workspace before installing them. On a refused initial checkpoint restore
+the original live chapter list or prior chapter fields, including all page
+objects, fingerprint, and active page; old image caches are invalidated only
+after a successful replacement checkpoint. A failed single-page checkpoint
+restores its pending placeholder. Existing per-page partial progress remains
+supported. This does not undo a storage commit that already succeeded.
+
+Run `node verification/formal/check-workspace-refusal-ui.mjs` and
+`node --test test/reader-chapter-checkpoint.test.js`. For the exact old
+controls use `MANGA_READER_HANDOFF_REFERENCE=/path/to/3ebec41/src/main.js`
+and `MANGA_READER_CHECKPOINT_REFERENCE=/path/to/3ebec41/src/transfer-import.js`
+with a trusted checkout at that commit. The oracle specifies expected
+save/lookup/activate order and treats storage, the clock and HTTP responses
+as explicit fixtures. It replays ordinary refused writes; no generated
+attack inputs, browser profiles, production auth, real media or live
+manga-reader requests are used. This is not a proof of multi-tab scheduling
+or native IndexedDB. The existing browser workspace fixture covers a
+separate set of real IndexedDB operations.
