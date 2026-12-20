@@ -94,48 +94,47 @@ or data. Firefox, WebKit and real manga-reader transfers are out of scope.
 
 ## Refused workspace recovery at startup and transfer
 
-Run `node verification/formal/check-workspace-refusal-ui.mjs`. Risk L3:
-a failed local identity check is not a successful restore or an expired remote
-link. The harness executes the real startup, activity, and transfer entry
-points with predeclared storage/UI traces and an inert injected transport.
-On startup the old selection/row remain unchanged and the editor explains
-how to choose another workspace or open a known-good backup. The successful
-restore still records its selection. The duplicate guard remains unchanged.
+Run `node verification/formal/check-workspace-refusal-ui.mjs`. Risk L3.
+A refused local identity is neither a valid restore nor a known-expired
+remote link. The checker executes the actual editor functions with synthetic
+storage, a deterministic clock and a transport that never sends.
 
-Transfer cannot identify the local destination until the verified manifest is
-returned. The original launch fragment is still scrubbed before redeeming.
-While the same modal stays open, its Retry button can recheck the same local
-destination using only the already-redeemed session in memory. It does not
-redeem again, persist the session, choose a different destination, or bypass
-the local identity guard. Closing the modal drops the retry button and makes
-outstanding results stale. Reports distinguish a bad/expired link from an
-unavailable or ambiguous local project. No production APIs, real login,
-private archives, or live transfers are used; real browser/IndexedDB behavior
-is tested separately by the existing Chrome fixture, and app routing here
-only uses isolated storage/UI doubles.
+- A refused startup still keeps the original workspace and selection. The
+  temporary empty draft does not become the saved selection from provider
+  metadata autosaves, even when the saved-key model refresh completes.
+  A deliberate name, page, glossary, translation-memory, custom style,
+  palette, profile-history entry or explicit Save can persist it. Settings
+  alone on the empty draft require explicit Save. Switching to a valid backup
+  checkpoints that authored work first; it cannot silently suppress the
+  glossary write.
+- Redeem remains one-shot and scrubs the fragment. Local refusal ends that
+  transfer: it cannot expose a retry, retain the redeemed manifest, activate
+  an editor, or write. Save/export any open edits and address the local
+  conflict before obtaining a fresh link. If a later new link finds the row
+  missing while the editor still holds that same ID, refuse rather than
+  saving a replacement behind the open editor. Normal valid transfers retain
+  their existing path.
+- Reader build `490ed344047988b895f3b3640b856ef48dd813b2` emits hard and
+  idle deadlines in epoch milliseconds. At known expiry or a stale modal,
+  do not publish the picker. Check again before a delayed import. Treat
+  missing metadata as unknown; the server remains authoritative, and
+  a stale initial idle deadline does not override later server renewal.
 
-### Recovery patience and automatic saves
+Use a separate file containing the exact previous `fa76e846` `src/main.js`
+to rerun the three concrete regressions:
 
-Reader build `490ed344047988b895f3b3640b856ef48dd813b2`: `src/app/api/transfer/redeem/route.ts` emits hard
-and idle limits from `src/lib/transfer-store.ts`: epoch milliseconds based
-on `Date.now()`. Reader requires both known deadlines to be strictly greater
-than server time; this client checks the timestamp inclusively at expiry as a
-conservative UX guard, not an authorization control. The server still enforces
-session validity; if an older manifest omits metadata, no lifetime is invented.
-Initial idle expiry is checked before the first use; later accepted requests
-may renew idle time on the server, so this client does not enforce a stale
-initial idle value after import traffic starts. Before and after the local read,
-check generation and known deadlines, including when the local lookup rejects.
-A delayed initial import is checked again before any save. Expiry removes the
-retry/picker without re-redeeming or touching the stored workspace.
+```sh
+MANGA_REFUSED_TRANSFER_REFERENCE=/path/to/fa76e846-main.js \
+  node verification/formal/check-workspace-refusal-ui.mjs
+```
 
-The refused startup draft is transient. Non-content metadata autosaves cannot
-persist it while it is unnamed and has no real pages. Deliberate naming, adding
-pages, or pressing Save adopts it normally; explicit open/create still uses its
-intentional selection. The verifier executes the real startup UI, async model
-refresh, debounce callback and app persistence guard against a gold trace from
-an inert transport. It also checks 98 synthetic deadline/classification inputs,
-expiry before and during both outcomes of a retry, and an expired picker click.
-Mutations for the direct pointer write, the deferred write, stale publication,
-blanket remote-error classification and ignored deadlines must be rejected.
-No live auth transports, real clock waits or browser profile are used.
+The previous code actually cancels a queued save on a late existing-destination
+retry; the absent-destination retry actually persists a different object with
+the same ID while the editor remains on the old instance. In the previous
+glossary-only case, deliberately defer the actual import's autosave; the actual
+backup opener then attempts the replacement write without ever checkpointing
+the glossary. In the candidate, a synthetic write sentinel prevents backup UI
+publication after proving the ordered writes. Existing fixtures still exercise
+real JSZip and browser IndexedDB separately. No real media, auth endpoints,
+user archives, live time delays, native browser or production are used by
+this specific replay.

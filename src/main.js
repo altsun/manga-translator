@@ -330,11 +330,15 @@ function applyTheme(mode) {
 
 let state = makeProject();
 let refusedRestoreDraft = null;
+function hasAuthoredWorkspaceContent(project) {
+  return Boolean((project.name || "").trim() || projectRealPages(project).length
+    || [project.glossary, project.tm, project.styles, project.palette, project.profileHistory]
+      .some((rows) => Array.isArray(rows) && rows.length));
+}
 async function persistProject(project, { explicit = false } = {}) {
-  // A background settings refresh must not silently adopt the unnamed,
-  // page-less recovery draft in place of the user's refused saved selection.
-  if (project === refusedRestoreDraft
-      && !explicit && !(project.name || "").trim() && !projectRealPages(project).length) return;
+  // Only an empty recovery draft can be skipped. Metadata refreshes are
+  // not authored content; user work, including glossary rows, survives handoff.
+  if (project === refusedRestoreDraft && !explicit && !hasAuthoredWorkspaceContent(project)) return;
   await persistWorkspaceProject(project);
   if (project === refusedRestoreDraft) refusedRestoreDraft = null;
 }
@@ -1430,7 +1434,7 @@ async function renderLibrary() {
       if (row.id === state.id) { closeLibrary(); return; }
       open.disabled = true;
       try {
-        if (projectRealPages(state).length || (state.name || "").trim()) await persistProject(state);
+        if (hasAuthoredWorkspaceContent(state)) await persistProject(state);
         const next = await loadProjectById(row.id);
         if (!next) throw new Error("Project không còn tồn tại.");
         closeLibrary();
@@ -1562,7 +1566,7 @@ function closeTransferModal() {
   if (transferBusy) return;
   transferGeneration++;
   els.transferModal.classList.add("hidden");
-  showTransferMessage(""); // Release any redeemed session captured by the retry button.
+  showTransferMessage("");
   transferManifest = null;
   transferProject = null;
   transferSelected = new Set();
@@ -1608,33 +1612,27 @@ function expireTransferPicker() {
   updateTransferControls();
 }
 
-function showTransferDestinationRecovery(manifest, generation, err) {
+function showTransferDestinationRecovery(err, { staleOpen = false } = {}) {
+  // A refused lookup ends this transfer. Do not keep a redeemed session or
+  // schedule a later takeover of the editor.
+  transferManifest = null;
+  transferProject = null;
+  transferProjectExisted = false;
+  transferSelected = new Set();
   els.transferTitle.textContent = "Chưa mở được project cục bộ";
-  els.transferSummary.textContent = isWorkspaceIdentityConflict(err)
-    ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
-    : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
-  showTransferMessage("Dữ liệu cũ chưa bị ghi đè. Hãy kiểm tra project trong Thư viện ở tab khác rồi thử lại tại đây. Chỉ xoá project sau khi chắc chắn có bản sao mở được.", "error");
-  if (!els.transferStatus) return;
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.className = "secondary";
-  retry.textContent = "Thử mở lại project";
-  retry.addEventListener("click", async () => {
-    if (!retry.isConnected || retry.disabled || generation !== transferGeneration || transferBusy || busy) return;
-    retry.disabled = true;
-    try {
-      // Only the short-lived, already redeemed session is held by this
-      // button. Retrying checks the same local destination, not the launch code.
-      await openRedeemedTransfer(manifest, generation);
-    } catch {
-      if (generation === transferGeneration) {
-        showTransferMessage("Không hiển thị được project. Hãy kiểm tra project trong Thư viện.", "error");
-      }
-    } finally {
-      retry.disabled = false;
-    }
-  });
-  els.transferStatus.append(" ", retry);
+  els.transferSummary.textContent = staleOpen
+    ? "Liên kết đã xác minh, nhưng cửa sổ này đang mở bản project cũ không còn trong Thư viện."
+    : isWorkspaceIdentityConflict(err)
+      ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
+      : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
+  els.transferChapterList.replaceChildren();
+  els.transferTools.classList.add("hidden");
+  showTransferMessage("Hãy lưu hoặc xuất các thay đổi đang mở. Kiểm tra project trong Thư viện; chỉ xoá project khi có bản sao mở được. Sau khi xử lý, hãy mở lại trình dịch và tạo liên kết mới từ manga-reader.", "error");
+  updateTransferControls();
+}
+
+function isStaleOpenTransferDestination(project, existing) {
+  return !existing && state !== project && state.id === project.id;
 }
 
 async function openRedeemedTransfer(manifest, generation) {
@@ -1646,13 +1644,17 @@ async function openRedeemedTransfer(manifest, generation) {
   } catch (err) {
     if (generation !== transferGeneration) return;
     if (transferDeadlinePassed(manifest)) { expireTransferPicker(); return; }
-    showTransferDestinationRecovery(manifest, generation, err);
+    showTransferDestinationRecovery(err);
     return;
   }
   if (generation !== transferGeneration) return;
   if (transferDeadlinePassed(manifest)) { expireTransferPicker(); return; }
   const { project, existing } = prepared;
-  showTransferMessage(""); // Drop any pending retry closure before publishing the valid picker.
+  if (isStaleOpenTransferDestination(project, existing)) {
+    showTransferDestinationRecovery(null, { staleOpen: true });
+    return;
+  }
+  showTransferMessage("");
   transferManifest = manifest;
   transferProject = project;
   transferProjectExisted = existing;
@@ -1708,6 +1710,10 @@ async function startTransferImport() {
   // Only the first use can rely on the manifest's initial idle deadline.
   // Later requests may have refreshed idle time; the server is authoritative.
   if (transferDeadlinePassed(transferManifest, !transferContactStarted)) { expireTransferPicker(); return; }
+  if (isStaleOpenTransferDestination(transferProject, transferProjectExisted)) {
+    showTransferDestinationRecovery(null, { staleOpen: true });
+    return;
+  }
   const selectedIds = transferManifest.chapters
     .map((chapter) => chapter.id)
     .filter((id) => transferSelected.has(id));
@@ -6258,7 +6264,7 @@ async function saveProject() {
 
 async function newProject() {
   settlePendingTm(state);
-  if (projectRealPages(state).length || (state.name || "").trim()) {
+  if (hasAuthoredWorkspaceContent(state)) {
     try {
       await persistProject(state);
     } catch (err) {
@@ -6970,7 +6976,7 @@ async function boot() {
       await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
     } else if (refusedLocalIdentity) {
       await activateProject(state, "", { rememberSelection: false });
-      setStatus("Project đã lưu có mã trang bị trùng. Project và lựa chọn trước đó vẫn được giữ. Mở Thư viện để chọn project khác hoặc nhập bản sao lưu còn mở được.");
+      setStatus("Project đã lưu có mã trang bị trùng. Project và lựa chọn trước đó vẫn được giữ. Mở Thư viện để chọn project khác hoặc nhập bản sao lưu còn mở được. Bấm Lưu nếu muốn giữ cài đặt của project trống hiện tại.");
     } else {
       await activateProject(state, "");
     }
