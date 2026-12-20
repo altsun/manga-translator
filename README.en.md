@@ -42,7 +42,7 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 
 ## Run locally
 
-Requires Node.js ≥ 20.
+Development and build tooling require Node.js **24.x** (24.0.0 or later within v24; Node 25/26 are not yet supported). CI and the build configuration read the pin in `.node-version`. No Node.js installation is required to use the browser app.
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund

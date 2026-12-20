@@ -79,7 +79,8 @@ assert.match(source("../../src/inpaint.js"), /async function inpaintRaster\([^]*
 for (const file of ["main", "project", "workspace"]) {
   assert.match(source("../../src/" + file + ".js"), /await loadJSZip\(\)/);
 }
-assert.equal(source("../../.npmrc").trim(), "ignore-scripts=true");
+assert.deepEqual(source("../../.npmrc").trim().split(/\r?\n/),
+  ["ignore-scripts=true", "engine-strict=true"]);
 const lock = JSON.parse(source("../../package-lock.json"));
 const pkg = JSON.parse(source("../../package.json"));
 const versions = { jszip: "3.10.2", "tesseract.js": "7.0.0" };
