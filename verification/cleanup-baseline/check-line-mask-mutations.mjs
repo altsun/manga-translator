@@ -7,8 +7,10 @@ function replaceOnce(text, needle, value, name) {
   assert.equal(text.split(needle).length, 2, `mutant anchor drift: ${name}`);
   return text.replace(needle, value);
 }
-const checker = replaceOnce(originalChecker, '"./corpus.mjs"',
+const checkerWithCorpus = replaceOnce(originalChecker, '"./corpus.mjs"',
   JSON.stringify(new URL("./corpus.mjs", import.meta.url).href), "corpus import");
+const checker = replaceOnce(checkerWithCorpus, '"./line-receipt.mjs"',
+  JSON.stringify(new URL("./line-receipt.mjs", import.meta.url).href), "receipt import");
 const data = text => "data:text/javascript," + encodeURIComponent(text);
 const mutants = [
   ["ignore-manual-keep", "if (keep.some(k => contains(k, px, py)))", "if (false)", /manual-keep-conflict/],
