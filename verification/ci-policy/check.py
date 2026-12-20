@@ -15,7 +15,6 @@ EXPECTED_RUNS = [
     "node verification/cleanup-baseline/check-line-mask.mjs\n"
     "node verification/cleanup-baseline/check-line-mask-mutations.mjs\n"
     "npm run verify:cleanup-browser -- --line-mask\n",
-    "npm run verify:cleanup-browser -- --line-mask-holdout",
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
     "node verification/translation-display/check.mjs",
@@ -102,7 +101,6 @@ def main():
         lambda w: w["jobs"]["verify"]["steps"][6].update({
             "run": w["jobs"]["verify"]["steps"][6]["run"].replace("--line-mask", "--split holdout"),
         }),
-        lambda w: w["jobs"]["verify"]["steps"][7].update({"run": "npm run verify:cleanup-browser -- --line-mask"}),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
     ]
     for mutate in mutants:

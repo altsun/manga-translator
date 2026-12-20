@@ -2,8 +2,9 @@
 
 This experiment does not change runtime cleanup, load a model, contact a
 service, or edit a project. Development used 80 fixtures. The separately
-named holdout command below runs only the 20 reserved fixtures. It accepts only single-region cases with the
-same flat compositor as the unchanged baseline.
+named holdout command below runs only the 20 reserved fixtures. Native PNG
+comparison accepts only single-region cases with the same flat compositor
+as the unchanged baseline. Routine CI compares only development data.
 
 ```sh
 node verification/cleanup-baseline/check-line-mask.mjs
@@ -39,7 +40,7 @@ a measure of legibility; `glyphNotClean` reports a separate cleaned-pixel oracle
   Chrome are recorded in CI.
 - This is synthetic evidence, not a claim about real Japanese lettering,
   detached punctuation, textured balloons, multiple regions, LaMa, mobile or
-  the reserved cases. Do not infer a whole-pipeline gain from the comparison.
+  unseen real artwork. Do not infer a whole-pipeline gain from the comparison.
 
 ## Development decision and frozen holdout gate
 
@@ -75,3 +76,24 @@ node verification/cleanup-baseline/chromedriver.mjs --line-mask-holdout > line-m
 This is not an integration decision. A future product gate would also need
 read-only real-page tests and evidence the existing route remains unchanged
 whenever the new selector abstains.
+
+## Reserved receipt and decision
+
+Actions [50577068634 / job 156061729774](https://github.com/altsun/manga-translator/actions/runs/50577068634/job/156061729774),
+PR HEAD `dbc9e68`, checkout `e64c8ba` (zero file diffs from the PR head),
+Chrome 158.0.8127.88 Linux x64. Development and reserved outputs of that
+run reported the same selector SHA-256 `8f1b70666422366eeed525b858aa5623a48ca995ecd211075400b118f0008b80`.
+
+- Adjacent art: **4/4** candidate accepted, compared with **0/4** before.
+  Protected damage **426 → 0** among 13,874 protected pixels; no exact
+  original-ink residue in 324 labelled glyph pixels. Every candidate crop
+  independently passed the published thresholds.
+- Plain: **4/4** accepted by both, with zero damage and exact residue.
+- Overlap, reversed and screentone: **12 abstentions**, not counted as passes.
+  Only eight paired flat PNGs are comparable. No model, peak-memory bench,
+  real-project check or application fallback was run.
+
+**Advance to read-only real-page validation; defer production integration.**
+The reserved set was measured once under the checked-in preregistered gate.
+The optional local command remains rerunnable, but routine CI no longer
+runs candidate comparisons on reserved data.
