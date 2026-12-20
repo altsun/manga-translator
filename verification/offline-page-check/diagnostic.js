@@ -33,7 +33,7 @@ function regionOK(r,w,h){
   [r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>=3&&r.h>=3&&r.x+r.w<=w&&r.y+r.h<=h;
 }
 const archiveDetails=new Set(["zip-prefix","zip-directory","zip-structure","zip-entry","zip-entry-flags","zip-entry-size",
- "zip-name-scope","zip-name-basename","zip-name-unsafe-char","zip-name-length","zip-image-role-alias","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
+ "zip-manifest-missing","zip-target-missing","zip-name-role-collision","zip-name-scope","zip-name-basename","zip-name-unsafe-char","zip-name-length","zip-image-role-alias","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
  "entry-size","entry-checksum","duplicate-target-entry"]);
 function archiveDetail(e){return archiveDetails.has(e?.message)?e.message:null;}
 // Never display raw exceptions: parsers and browser decoders may include private text.
@@ -141,9 +141,11 @@ async function diagnostic(file,mod){
  const result=[];
  for(const p of pages){
   if(p.keep||p.brush){result.push(summary(p.page,p.keep?"keep-page":"brush-edits-not-compared"));continue;}
-  if(!p.path.endsWith(".png")){result.push(summary(p.page,"non-png-not-compared"));continue;}
   try{result.push(await evaluate(p,await unpack(bytes,entries,p.path,IMAGE_CAP),mod));}
-  catch(error){result.push({...summary(p.page,"page-not-measured-input-or-invariant"),reason:diagnosticFailure(error)});}
+  catch(error){
+   const detail=archiveDetail(error)??(["png-unsupported","png-dimensions","png-structure"].includes(error?.message)?error.message:null);
+   result.push({...summary(p.page,"page-not-measured-input-or-invariant"),reason:diagnosticFailure(error),...(detail?{detail}:{})});
+  }
  }
  return result;
 }
