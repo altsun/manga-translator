@@ -15,6 +15,9 @@ EXPECTED_RUNS = [
     "node verification/cleanup-baseline/check-line-mask.mjs\n"
     "node verification/cleanup-baseline/check-line-mask-mutations.mjs\n"
     "npm run verify:cleanup-browser -- --line-mask\n",
+    "node verification/cleanup-baseline/check-segmentation-mask.mjs\n"
+    "node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs\n"
+    "npm run verify:cleanup-browser -- --mask-compare\n",
     "npm run verify:cleanup-browser -- --workspace-page-ids",
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
@@ -109,7 +112,17 @@ def main():
             "run": w["jobs"]["verify"]["steps"][6]["run"].replace("--line-mask", "--split holdout"),
         }),
         lambda w: w["jobs"]["verify"]["steps"].pop(7),
+        lambda w: w["jobs"]["verify"]["steps"].pop(8),
         lambda w: w["jobs"]["verify"]["steps"][7].update({
+            "run": w["jobs"]["verify"]["steps"][7]["run"].replace("--mask-compare", "--split all"),
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][7].update({
+            "run": w["jobs"]["verify"]["steps"][7]["run"].replace(
+                "node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs",
+                "true",
+            ),
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][8].update({
             "run": "npm run verify:cleanup-browser -- --split all",
         }),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
