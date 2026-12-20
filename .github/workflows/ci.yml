@@ -47,7 +47,7 @@ jobs:
           # The PR merge checkout has the base as first parent. If it is missing,
           # do not silently call the diagnostic verified.
           set +e
-          git diff --quiet HEAD^1 HEAD -- verification/offline-page-check .github/workflows/ci.yml
+          git diff --quiet HEAD^1 HEAD -- verification/offline-page-check .github/workflows/ci.yml package.json package-lock.json
           decision=$?
           set -e
           case "$decision" in

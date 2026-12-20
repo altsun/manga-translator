@@ -61,3 +61,8 @@ directory/file and previously supported exclusion controls.
 The checked positions are always 13 and 14: shorter projects report `page-out-of-range` for the absent position and never substitute other pages. A malformed target is independently reported with a static code. A valid sibling is still evaluated unless its exact original aliases another original or clean image. Missing app/version markers and optional cached dimensions or regions are allowed for older archives; explicitly unknown markers get a static manifest code. The diagnostic derives dimensions from the bounded PNG header, confirms them after decode, does not rescale saved boxes, and warns `cachedDimensionsDiffer` when an explicit numeric cache disagrees. Missing region shape/rotation/erase mode use the app's own rect/0/text defaults; no independent labels, whole-page replay, or non-PNG decoding are added.
 
 Chrome hooks CSP before navigation; its negative HTML has an image blocked during initial parsing. Storage APIs must be both readable and empty for the browser gate. Denied/unavailable introspection is `null`, not zero, with an executable denial control. These are bounded observations, not a browser-wide persistence proof.
+
+The PR-only synthetic Chrome gate runs when the first-parent merge diff
+changes this diagnostic, its workflow, or either root npm dependency
+input (`package.json` or `package-lock.json`). It still does not run for
+an unrelated file or a push, and a missing first parent fails closed.
