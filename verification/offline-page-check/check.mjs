@@ -48,7 +48,7 @@ vm.runInNewContext(diag+"\nglobalThis.reason=diagnosticFailure;globalThis.archiv
 for(const [input,category] of [
  ["archive-limit","size-limit"],["entry-decompressed-limit","size-limit"],
  ["zip-name-scope","archive-unsupported"],["entry-checksum","archive-unsupported"],
- ["unsupported-target-page","page-format"],["png-dimensions","page-format"],
+ ["manifest-page-list","page-format"],["png-dimensions","page-format"],
  ["browser-image-decode","browser-decoder"],["browser-no-deflate","browser-decoder"],
  ["secret-page-text path C:/Users/private", "validation-failed"],
 ])assert.equal(display.reason(Error(input)),category);
@@ -90,8 +90,14 @@ for(let selected=0;selected<14;selected++){
   if(kind==="missing")m.pages[selected]=null;
   if(kind==="wrong-format")m.pages[selected].imageFile="https://example.invalid/x.png";
   const eligible=selected===12||selected===13;
-  if(eligible&&kind!=="known-valid")assert.throws(()=>api.chosenPages(m),/unsupported-target-page/);
-  else assert.equal(api.chosenPages(m).map(x=>x.path).join(","),"images/p13.png,images/p14.png");
+  const chosen=api.chosenPages(m);
+  assert.deepEqual(Array.from(chosen,r=>r.page),[13,14]);
+  for(const row of chosen){
+    if(eligible&&row.page-1===selected&&kind!=="known-valid"){
+      assert.equal(row.detail,kind==="missing"?"page-record":"page-image-reference");
+      assert.equal(row.path,undefined);
+    }else assert.equal(row.path,"images/p"+row.page+".png");
+  }
   positions++;
  }
 }
@@ -104,6 +110,36 @@ assert.equal(api.pngBounds(pix,96,72).width,96);
 assert.throws(()=>api.pngBounds(pix,95,72),/png-dimensions/);
 assert.throws(()=>api.pngBounds(invalid,96,72),/png-structure/);
 assert.throws(()=>api.pngBounds(Buffer.concat([pix,Buffer.alloc(1)]),96,72),/png-structure/);
+let schemaStates=0;
+for(const version of [undefined,null,1,"1",2])for(const app of [undefined,null,"manga-translator","another-app"]){
+ const legacy=structuredClone(template);legacy.version=version;legacy.app=app;
+ const expected=version!=null&&version!==1?"manifest-version":app!=null&&app!=="manga-translator"?"manifest-app":null;
+ if(expected)assert.throws(()=>api.chosenPages(legacy),new RegExp(expected));
+ else assert.deepEqual(Array.from(api.chosenPages(legacy),r=>r.page),[13,14]);
+ schemaStates++;
+}
+for(const [data,detail] of [[null,"manifest-object"],[{},"manifest-page-list"],[{pages:Array(5001)},"manifest-page-limit"]])
+ assert.throws(()=>api.chosenPages(data),new RegExp(detail));
+for(let size=0;size<=14;size++){
+ const partial=structuredClone(template);partial.pages.length=size;
+ const rows=api.chosenPages(partial);
+ assert.deepEqual(Array.from(rows,r=>r.page),[13,14]);
+ for(const r of rows)assert.equal(r.detail??null,r.page>size?"page-out-of-range":null);
+ schemaStates++;
+}
+assert.equal(schemaStates,35);
+for(const [field,value,expected] of [
+ ["regions",null,null],["regions",undefined,null],["regions",[] ,null],
+ ["regions",{},"page-regions-format"],["regions",Array(2001).fill(null),"page-regions-limit"],
+ ["keepOriginal","yes","page-keep-format"],["brushMask",[], "page-brush-format"],
+]){
+ const m=structuredClone(template);m.pages[12][field]=value;
+ const result=api.chosenPages(m);
+ assert.equal(result[0].detail??null,expected);assert.equal(result[1].path,"images/p14.png");
+}
+assert.equal(api.pngBounds(pix).width,96);
+const oversized=Buffer.from(pix);oversized.writeUInt32BE(8193,16);
+assert.throws(()=>api.pngBounds(oversized),/png-dimensions/);
 const p=api.chosenPages(JSON.parse(manifest));assert.equal(p.map(x=>x.page).join(","),"13,14");assert.ok(!JSON.stringify(p).includes("secret-page-text"));
 await assert.rejects(()=>api.unpack(clean,index,"images/p13.png",8),/entry-limit/);
 const malformed=Buffer.from(clean);malformed.writeUInt32LE(0,14); // first local CRC already zero; force a mismatching method instead.
@@ -143,7 +179,7 @@ for(let page=0;page<14;page++)for(const [field,code] of [
  const clone=structuredClone(roles);
  clone.pages[page][field]="images/[ch. 14].CLEAN.PNG";
  if(page===13&&field==="imageFile")assert.equal(api.chosenPages(clone)[1].path,clone.pages[page].imageFile);
- else assert.throws(()=>api.chosenPages(clone),new RegExp(code));
+ else assert.equal(api.chosenPages(clone)[1].detail,code);
 }
 // Independent structural witnesses: a parent may be explicitly declared
 // after its children, but can never also be a file or have a different spelling.
@@ -243,10 +279,24 @@ async function nativeExportFixture(pngBytes){
 }
 if(process.argv.includes("--write-synthetic-only")){
  const {writeFileSync}=await import("node:fs");
+ writeFileSync("synthetic-csp-negative.html",
+   "<!doctype html><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src 'none'\">"+
+   "<img src=\"data:image/gif;base64,R0lGODlhAQABAAAAACw=\" alt=\"blocked synthetic fixture\">");
  writeFileSync("synthetic-known-safe.mtproj",clean);
  const native=await nativeExportFixture(pix);
  writeFileSync("synthetic-native-export.mtproj",native.output);
  writeFileSync("synthetic-legacy-auxiliary.mtproj",native.auxiliary);
+ const shorter=structuredClone(template);
+ delete shorter.app;delete shorter.version;shorter.pages.length=13;
+ shorter.pages[12].width=999;delete shorter.pages[12].height;
+ delete shorter.pages[12].regions[0].shape;delete shorter.pages[12].regions[0].rot;
+ delete shorter.pages[12].regions[0].style.eraseMode;
+ const replaceManifest=value=>zip([...files.filter(([name])=>name!=="project.json"),["project.json",value]]);
+ writeFileSync("synthetic-shorter-legacy.mtproj",replaceManifest(Buffer.from(JSON.stringify(shorter))));
+ const partial=structuredClone(template);partial.pages[12].regions={};
+ writeFileSync("synthetic-partial-invalid.mtproj",replaceManifest(Buffer.from(JSON.stringify(partial))));
+ writeFileSync("synthetic-invalid-manifest.mtproj",replaceManifest(Buffer.from("{ private-sentinel")));
+
  console.log("Pinned real Manga/JSZip export verified, including Unicode checksums and byte-exact targets");
  writeFileSync("synthetic-duplicate.mtproj",zip([...files,["images/P13.png",pix]]));
  const stress=JSON.parse(manifest), region={...stress.pages[12].regions[0],x:6,y:6,w:500,h:500};

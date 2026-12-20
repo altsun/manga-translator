@@ -36,12 +36,14 @@ const archiveDetails=new Set(["zip-prefix","zip-directory","zip-structure","zip-
  "zip-manifest-missing","zip-target-missing","zip-name-role-collision","zip-name-scope","zip-name-basename","zip-name-unsafe-char","zip-name-length","zip-image-role-alias","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
  "entry-size","entry-checksum","duplicate-target-entry"]);
 function archiveDetail(e){return archiveDetails.has(e?.message)?e.message:null;}
+const manifestDetails=new Set(["manifest-utf8","manifest-json","manifest-object","manifest-version","manifest-app","manifest-page-list","manifest-page-limit"]);
+function manifestDetail(e){return manifestDetails.has(e?.message)?e.message:null;}
 // Never display raw exceptions: parsers and browser decoders may include private text.
 function diagnosticFailure(e){
  const key=e?.message;
  if(["archive-limit","entry-limit","entry-decompressed-limit"].includes(key))return "size-limit";
  if(archiveDetail(e))return "archive-unsupported";
- if(["unsupported-project","unsupported-target-page","png-unsupported","png-dimensions","png-structure"].includes(key))return "page-format";
+ if(manifestDetail(e)||["png-unsupported","png-dimensions","png-structure"].includes(key))return "page-format";
  if(["browser-no-deflate","browser-image-decode","png-roundtrip"].includes(key))return "browser-decoder";
  return "validation-failed";
 }
@@ -53,14 +55,15 @@ const failureLabels={
  "validation-failed":"không kiểm chứng được dữ liệu đầu vào hoặc kết quả so sánh",
 };
 async function evaluate(page,b,mod){
- pngBounds(b,page.w,page.h);
+ const {width:w,height:h}=pngBounds(b);
  let bitmap;
  try{bitmap=await createImageBitmap(new Blob([b],{type:"image/png"}));}
  catch{stop("browser-image-decode");}
  try{
-  if(bitmap.width!==page.w||bitmap.height!==page.h)stop("png-dimensions");
-  const src=canvas(page.w,page.h),ctx=src.getContext("2d",{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
-  const {w,h,regions}=page, originalRGBA=snap(src), out=summary(page.page,"diagnostic-only");
+  if(bitmap.width!==w||bitmap.height!==h)stop("png-dimensions");
+  const src=canvas(w,h),ctx=src.getContext("2d",{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
+  const {regions}=page, originalRGBA=snap(src), out=summary(page.page,"diagnostic-only");
+  if((page.cachedW!==null&&page.cachedW!==w)||(page.cachedH!==null&&page.cachedH!==h))out.cachedDimensionsDiffer=true;
   const sane=regions.map(r=>regionOK(r,w,h));
   let compared=0;
   const budget={regions:SELECTOR_REGION_LIMIT,pixels:SELECTOR_PIXEL_LIMIT};
@@ -134,12 +137,13 @@ async function diagnostic(file,mod){
  const bytes=new Uint8Array(await file.arrayBuffer());
  const entries=indexZip(bytes);
  const pBytes=await unpack(bytes,entries,"project.json",MANIFEST_CAP);
- let manifest;
- try{manifest=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(pBytes));}
- catch{stop("unsupported-project");}
+ let json,manifest;
+ try{json=new TextDecoder("utf-8",{fatal:true}).decode(pBytes);}catch{stop("manifest-utf8");}
+ try{manifest=JSON.parse(json);}catch{stop("manifest-json");}
  const pages=chosenPages(manifest);
  const result=[];
  for(const p of pages){
+  if(p.detail){result.push({...summary(p.page,"page-not-measured"),detail:p.detail});continue;}
   if(p.keep||p.brush){result.push(summary(p.page,p.keep?"keep-page":"brush-edits-not-compared"));continue;}
   try{result.push(await evaluate(p,await unpack(bytes,entries,p.path,IMAGE_CAP),mod));}
   catch(error){
@@ -156,6 +160,6 @@ chooser.addEventListener("change",async()=>{
  if(!file)return;
  chooser.disabled=true;status.textContent="Đang kiểm tra trong bộ nhớ…";
  try{status.textContent=JSON.stringify(await diagnostic(file,await frozenModules()),null,2);}
- catch(error){const reason=diagnosticFailure(error);const detail=archiveDetail(error);status.textContent="Không đo được: "+failureLabels[reason]+" ("+reason+(detail?": "+detail:"")+"). Không có dữ liệu gửi đi.";}
+ catch(error){const reason=diagnosticFailure(error);const detail=archiveDetail(error)??manifestDetail(error);status.textContent="Không đo được: "+failureLabels[reason]+" ("+reason+(detail?": "+detail:"")+"). Không có dữ liệu gửi đi.";}
  finally{chooser.disabled=false;}
 });

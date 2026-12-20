@@ -115,7 +115,7 @@ function pngBounds(bytes,w,h){
  const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
  if(d.getUint32(8)!==13||d.getUint32(12)!==0x49484452)stop("png-unsupported");
  const width=d.getUint32(16),height=d.getUint32(20);
- if(width!==w||height!==h||width<1||height<1||width>8192||height>8192||width*height>8000000)stop("png-dimensions");
+ if((w!==undefined&&width!==w)||(h!==undefined&&height!==h)||width<1||height<1||width>8192||height>8192||width*height>8000000)stop("png-dimensions");
  // Only static PNGs; forbid APNG frame payloads and trailing content.
  let p=8,idat=false,end=false,count=0;
  while(p<bytes.length&&++count<=10000){
@@ -134,30 +134,47 @@ function pngBounds(bytes,w,h){
  return {width,height};
 }
 function chosenPages(meta){
- if(meta?.version!==1||meta.app!=="manga-translator"||!Array.isArray(meta.pages)||meta.pages.length<14||meta.pages.length>5000)stop("unsupported-project");
+ if(!meta||typeof meta!=="object"||Array.isArray(meta))stop("manifest-object");
+ if(meta.version!=null&&meta.version!==1)stop("manifest-version");
+ if(meta.app!=null&&meta.app!=="manga-translator")stop("manifest-app");
+ if(!Array.isArray(meta.pages))stop("manifest-page-list");
+ if(meta.pages.length>5000)stop("manifest-page-limit");
  const pages=[13,14].map(page=>{
+  const reject=detail=>({page,detail});
+  if(page>meta.pages.length)return reject("page-out-of-range");
   const p=meta.pages[page-1];
-  if(!p||!imagePath(p.imageFile)||
-    ![p.width,p.height].every(v=>Number.isSafeInteger(v)&&v>0&&v<=8192)||p.width*p.height>8000000||
-    !Array.isArray(p.regions)||p.regions.length>2000||(p.keepOriginal!=null&&typeof p.keepOriginal!=="boolean"))stop("unsupported-target-page");
+  if(!p||typeof p!=="object"||Array.isArray(p))return reject("page-record");
+  if(!imagePath(p.imageFile))return reject("page-image-reference");
+  if(p.keepOriginal!=null&&typeof p.keepOriginal!=="boolean")return reject("page-keep-format");
+  if(p.regions!=null&&!Array.isArray(p.regions))return reject("page-regions-format");
+  if(p.regions?.length>2000)return reject("page-regions-limit");
+  if(p.brushMask!=null&&(typeof p.brushMask!=="object"||Array.isArray(p.brushMask)||
+    (p.brushMask.strokes!=null&&!Array.isArray(p.brushMask.strokes))))return reject("page-brush-format");
   const n=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
-  return {page,path:p.imageFile,w:p.width,h:p.height,keep:p.keepOriginal===true,brush:p.brushMask?.strokes?.length!==0&&Boolean(p.brushMask),regions:p.regions.map(r=>({
-    x:n(r?.x),y:n(r?.y),w:n(r?.w),h:n(r?.h),rot:n(r?.rot),shape:r?.shape==="rect"?"rect":null,
+  return {page,path:p.imageFile,cachedW:n(p.width),cachedH:n(p.height),keep:p.keepOriginal===true,
+   brush:Boolean(p.brushMask?.strokes?.length),regions:(p.regions??[]).map(r=>({
+    x:n(r?.x),y:n(r?.y),w:n(r?.w),h:n(r?.h),rot:r?.rot==null?0:n(r.rot),shape:(r?.shape??"rect")==="rect"?"rect":null,
     cls:["text_bubble","text_free"].includes(r?.cls)?r.cls:null,
     bubble:r?.bubble?{x:n(r.bubble.x),y:n(r.bubble.y),w:n(r.bubble.w),h:n(r.bubble.h)}:null,
-    style:{keep:r?.style?.keep===true,eraseMode:["text","none"].includes(r?.style?.eraseMode)?r.style.eraseMode:null,fill:r?.style?.fill!==false}
+    style:{keep:r?.style?.keep===true,eraseMode:r?.style?.eraseMode==null?"text":
+      ["text","none"].includes(r.style.eraseMode)?r.style.eraseMode:null,fill:r?.style?.fill!==false}
   }))};
  });
- const keys=new Map(pages.map(({page,path})=>[nameKey(path),page-1]));
- if(keys.size!==pages.length)stop("duplicate-target-entry");
- // A basename may literally end in .clean. Its role comes from the manifest,
- // not from suffix guessing; any cross-page or cleaned-image alias abstains.
- for(const [index,entry] of meta.pages.entries()){
+ // Keep the report independent per target, but do not resolve any ambiguity
+ // between originals or cleaned-image roles by guessing which entry to use.
+ const originals=new Map(),cleanKeys=new Set();
+ for(const entry of meta.pages){
   if(imagePath(entry?.imageFile)){
-   const owner=keys.get(nameKey(entry.imageFile));
-   if(owner!==undefined&&owner!==index)stop("duplicate-target-entry");
+   const key=nameKey(entry.imageFile);
+   originals.set(key,(originals.get(key)??0)+1);
   }
-  if(imagePath(entry?.cleanFile)&&keys.has(nameKey(entry.cleanFile)))stop("zip-image-role-alias");
+  if(imagePath(entry?.cleanFile))cleanKeys.add(nameKey(entry.cleanFile));
  }
- return pages;
+ return pages.map(p=>{
+  if(p.detail)return p;
+  const key=nameKey(p.path);
+  if(originals.get(key)!==1)return {page:p.page,detail:"duplicate-target-entry"};
+  if(cleanKeys.has(key))return {page:p.page,detail:"zip-image-role-alias"};
+  return p;
+ });
 }

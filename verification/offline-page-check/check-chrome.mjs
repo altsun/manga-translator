@@ -7,7 +7,7 @@ import {readFile,stat} from "node:fs/promises";
 import {createServer} from "node:http";
 import {fileURLToPath} from "node:url";
 const local = name => new URL("./"+name,import.meta.url);
-const sampleNames=["synthetic-known-safe.mtproj","synthetic-duplicate.mtproj","synthetic-selector-budget.mtproj","synthetic-native-export.mtproj","synthetic-legacy-auxiliary.mtproj"];
+const sampleNames=["synthetic-known-safe.mtproj","synthetic-duplicate.mtproj","synthetic-selector-budget.mtproj","synthetic-native-export.mtproj","synthetic-legacy-auxiliary.mtproj","synthetic-shorter-legacy.mtproj","synthetic-partial-invalid.mtproj","synthetic-invalid-manifest.mtproj"];
 const stamps=()=>Promise.all(sampleNames.map(async name=>{
  const f=local(name), content=await readFile(f);
  return [name,(await stat(f)).mtimeMs,createHash("sha256").update(content).digest("hex")];
@@ -57,6 +57,21 @@ try{
  const prefix="/session/"+session,path=(suffix)=>prefix+suffix;
  const nav=local("manga-origins-local-check.html").href;
  await command("POST",path("/timeouts"),{script:25000,pageLoad:15000});
+ // Register in every new document before navigation or page script execution.
+ const preload=await command("POST",path("/goog/cdp/execute"),{
+  cmd:"Page.addScriptToEvaluateOnNewDocument",params:{source:`
+   globalThis.offlineProbeViolations=[];
+   document.addEventListener("securitypolicyviolation",e=>offlineProbeViolations.push(e.violatedDirective));
+   globalThis.offlineProbeStorage=async scope=>{
+    const read=f=>{try{const count=f();return Number.isInteger(count)&&count>=0?count:null;}catch{return null;}};
+    let db=null;
+    try{const entries=await scope.indexedDB?.databases?.();if(Array.isArray(entries))db=entries.length;}catch{}
+    return [read(()=>scope.localStorage.length),read(()=>scope.sessionStorage.length),db];
+   };
+   globalThis.offlineProbePreload=true;
+  `}
+ });
+ assert.ok(typeof preload?.identifier==="string"&&preload.identifier.length>0,"CDP preload was not registered");
  await command("POST",path("/url"),{url:nav});
  assert.equal(await command("GET",path("/url")),nav);
  const execute=(script,args=[])=>command("POST",path("/execute/sync"),{script,args});
@@ -67,7 +82,7 @@ try{
   "if(checker(t)) return done({t}); if(performance.now()-start > 12000) return done({failure:t});",
   "setTimeout(tick,100); }; tick();"
  ].join("\n"),args:[predicate]});
- await execute("window.offlineProbeViolations=[];document.addEventListener('securitypolicyviolation', e=>offlineProbeViolations.push(e.violatedDirective));");
+ assert.equal(await execute("return globalThis.offlineProbePreload;"),true,"missing preload before page load");
  const field=await command("POST",path("/element"),{using:"css selector",value:"#project"});
  const fieldId=field["element-6066-11e4-a52e-4f735466cecf"];
  assert.match(fieldId,/^[A-Za-z0-9_.-]+$/);
@@ -116,17 +131,47 @@ try{
  const legacyRows=JSON.parse(legacyArchive.t);
  assert.deepEqual(legacyRows,rows,"only exact manifest-selected images are read; damaged auxiliary is inert");
  assert.equal(await execute("return document.getElementById('project').value;"),"");
+ await input(sampleNames[5]);
+ const shortArchive=await wait("good");assert.ok(shortArchive.t,shortArchive.failure);
+ const shortRows=JSON.parse(shortArchive.t);assert.deepEqual(shortRows.map(r=>r.page),[13,14]);
+ assert.deepEqual(shortRows[0],{...rows[0],cachedDimensionsDiffer:true},"intrinsic crop geometry ignores stale or absent caches");
+ assert.equal(shortRows[1].detail,"page-out-of-range");
+ await input(sampleNames[6]);
+ const partialArchive=await wait("good");assert.ok(partialArchive.t,partialArchive.failure);
+ const partialRows=JSON.parse(partialArchive.t);assert.deepEqual(partialRows.map(r=>r.page),[13,14]);
+ assert.equal(partialRows[0].detail,"page-regions-format");assert.deepEqual(partialRows[1],rows[1]);
+ await input(sampleNames[7]);
+ const manifestFailure=await wait("bad");assert.ok(manifestFailure.t,manifestFailure.failure);
+ assert.ok(manifestFailure.t.includes("(page-format: manifest-json)"));
+ assert.ok(!manifestFailure.t.includes("private-sentinel"));
  const safety=await command("POST",path("/execute/async"),{script:[
-   "const done=arguments[0], get=f=>{try{return f();}catch{return 0;}};",
-   "Promise.resolve(globalThis.indexedDB?.databases?.()??[]).catch(()=>[]).then(db=>done({",
-   "persistence:[get(()=>localStorage.length),get(()=>sessionStorage.length),db.length],",
+   "const done=arguments[0];",
+   "offlineProbeStorage(globalThis).then(persistence=>done({persistence,",
    "requests:performance.getEntriesByType('resource').map(r=>r.name).filter(n=>!n.startsWith('blob:')&&!n.startsWith('file:')),violations:offlineProbeViolations}));"
  ].join("\n"),args:[]});
  assert.deepEqual(safety,{persistence:[0,0,0],requests:[],violations:[]});
+ const deniedStorage=await command("POST",path("/execute/async"),{script:`
+  const done=arguments[0];
+  offlineProbeStorage({get localStorage(){throw Error("denied");},sessionStorage:{length:0},
+    indexedDB:{databases:async()=>{throw Error("denied");}}}).then(done);
+ `,args:[]});
+ assert.deepEqual(deniedStorage,[null,0,null]);
+ assert.throws(()=>assert.deepEqual(deniedStorage,[0,0,0]),{code:"ERR_ASSERTION"});
+ // The negative document violates img-src during initial parsing, before
+ // any WebDriver execute command or any selector can attach a listener.
+ await command("POST",path("/url"),{url:local("synthetic-csp-negative.html").href});
+ const early=await command("POST",path("/execute/async"),{script:`
+  const done=arguments[0], start=performance.now();
+  const tick=()=>{if(offlineProbeViolations.includes("img-src")||performance.now()-start>2000)
+    return done({preloaded:offlineProbePreload,violations:offlineProbeViolations});
+   setTimeout(tick,30);};tick();
+ `,args:[]});
+ assert.equal(early.preloaded,true);
+ assert.ok(early.violations.includes("img-src"),"load-phase CSP violation was not observed");
  assert.deepEqual(await stamps(),before);
  assert.equal((await command("GET",path("/window/handles"))).length,1);
  // Chrome may try its own startup services; deny proxy blocked all non-loopback HTTP.
- console.log(JSON.stringify({rows,stress,nativeRows,legacyRows,safety,unchangedInputs:true,blockedProxyAttemptsIncludingChromeStartup:denied}));
+ console.log(JSON.stringify({rows,stress,nativeRows,legacyRows,shortRows,partialRows,safety,deniedStorage,early,unchangedInputs:true,blockedProxyAttemptsIncludingChromeStartup:denied}));
 } catch(error){ if(log) console.error(log);throw error; }
 finally{
  if(session)try{await command("DELETE","/session/"+session,undefined,4000);}catch{/* child termination below */}
