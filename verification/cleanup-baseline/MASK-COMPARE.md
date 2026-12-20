@@ -110,7 +110,16 @@ request a new unseen reserve (the earlier line-mask reserve is no longer blind)
 and test real pages read-only, including fallback behavior whenever either
 selector abstains.
 
-CI receipt: the successful PR-head and merge-commit runs retain the complete
-JSON rows, environment, Chrome version and selector hashes. These synthetic
-results do not establish real-manga quality, Japanese glyph coverage, LaMa
-quality, memory use, or product acceptance rates.
+### CI receipt
+
+Actions run [50659318946 / job 156318315159](https://github.com/altsun/manga-translator/actions/runs/50659318946/job/156318315159)
+at PR head `64cbd2097523bfacc9539760d49d4ef09eead612`, checkout merge ref
+`73148895d5b8d72f71f3c1e9aa839d8ab9269c4d` with empty `sourceDiff`, Chrome
+158.0.8127.88 on Linux x64. The job log retains the full 80-row JSON. Selector
+SHA-256 values were `8f1b70666422366eeed525b858aa5623a48ca995ecd211075400b118f0008b80`
+for line-aware and `f195aa8ed2d1bf4003690097e0ba6017e7a86803799c1a3184cd64492841a1a7`
+for contrast segmentation. Later commits on the PR change documentation only;
+the CI job reruns the same tests on each head.
+
+These synthetic results do not establish real-manga quality, Japanese glyph
+coverage, LaMa quality, memory use, or product acceptance rates.
