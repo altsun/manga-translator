@@ -134,7 +134,7 @@ import {
   importWorkspaceProject,
   listProjectSummaries,
   loadProjectById,
-  persistProject,
+  persistProject as persistWorkspaceProject,
   restoreWorkspace,
   setLastProjectId,
 } from "./workspace.js";
@@ -329,6 +329,15 @@ function applyTheme(mode) {
 }
 
 let state = makeProject();
+let refusedRestoreDraft = null;
+async function persistProject(project, { explicit = false } = {}) {
+  // A background settings refresh must not silently adopt the unnamed,
+  // page-less recovery draft in place of the user's refused saved selection.
+  if (project === refusedRestoreDraft
+      && !explicit && !(project.name || "").trim() && !projectRealPages(project).length) return;
+  await persistWorkspaceProject(project);
+  if (project === refusedRestoreDraft) refusedRestoreDraft = null;
+}
 let selectedId = null;
 let drawMode = false;
 let busy = false;
@@ -1253,6 +1262,7 @@ async function activateProject(next, message = "", { rememberSelection = true } 
     dropCleanImage(page.id);
   }
   state = next;
+  if (!rememberSelection) refusedRestoreDraft = next;
   selectedId = null;
   projectDirty = false;
   closeDrawers();
@@ -1466,6 +1476,7 @@ let transferProject = null;
 let transferProjectExisted = false;
 let transferSelected = new Set();
 let transferBusy = false;
+let transferContactStarted = false;
 let transferGeneration = 0;
 
 function readerChapterState(project, chapterId) {
@@ -1537,6 +1548,7 @@ function openTransferModal() {
   transferProjectExisted = false;
   transferSelected = new Set();
   transferBusy = false;
+  transferContactStarted = false;
   els.transferTitle.textContent = "Nhập từ manga-reader";
   els.transferSummary.textContent = "Đang xác minh liên kết chuyển…";
   els.transferChapterList.replaceChildren();
@@ -1575,6 +1587,27 @@ function isWorkspaceIdentityConflict(err) {
   return err?.code === "workspace-duplicate-page-id";
 }
 
+function transferDeadlinePassed(manifest, includeIdle = true) {
+  const now = Date.now();
+  // Reader emits epoch milliseconds; missing metadata is normalized to 0 by
+  // transfer-client. Do not infer a deadline for an old/malformed manifest.
+  return [manifest.expiresAt, ...(includeIdle ? [manifest.idleExpiresAt] : [])]
+    .some((deadline) => Number.isSafeInteger(deadline) && deadline > 0 && now >= deadline);
+}
+
+function expireTransferPicker() {
+  transferManifest = null;
+  transferProject = null;
+  transferProjectExisted = false;
+  transferSelected = new Set();
+  els.transferTitle.textContent = "Phiên chuyển đã hết hạn";
+  els.transferSummary.textContent = "Phiên đã hết thời gian theo mốc manga-reader cung cấp. Không tải thêm chương.";
+  els.transferChapterList.replaceChildren();
+  els.transferTools.classList.add("hidden");
+  showTransferMessage("Nếu project cục bộ còn lỗi, hãy xử lý trước rồi tạo liên kết mới từ manga-reader.", "error");
+  updateTransferControls();
+}
+
 function showTransferDestinationRecovery(manifest, generation, err) {
   els.transferTitle.textContent = "Chưa mở được project cục bộ";
   els.transferSummary.textContent = isWorkspaceIdentityConflict(err)
@@ -1606,14 +1639,18 @@ function showTransferDestinationRecovery(manifest, generation, err) {
 
 async function openRedeemedTransfer(manifest, generation) {
   if (generation !== transferGeneration) return;
+  if (transferDeadlinePassed(manifest)) { expireTransferPicker(); return; }
   let prepared;
   try {
     prepared = await prepareTransferProject(manifest);
   } catch (err) {
-    if (generation === transferGeneration) showTransferDestinationRecovery(manifest, generation, err);
+    if (generation !== transferGeneration) return;
+    if (transferDeadlinePassed(manifest)) { expireTransferPicker(); return; }
+    showTransferDestinationRecovery(manifest, generation, err);
     return;
   }
   if (generation !== transferGeneration) return;
+  if (transferDeadlinePassed(manifest)) { expireTransferPicker(); return; }
   const { project, existing } = prepared;
   showTransferMessage(""); // Drop any pending retry closure before publishing the valid picker.
   transferManifest = manifest;
@@ -1668,6 +1705,9 @@ async function handleTransferHash() {
 
 async function startTransferImport() {
   if (transferBusy || !transferManifest || !transferProject) return;
+  // Only the first use can rely on the manifest's initial idle deadline.
+  // Later requests may have refreshed idle time; the server is authoritative.
+  if (transferDeadlinePassed(transferManifest, !transferContactStarted)) { expireTransferPicker(); return; }
   const selectedIds = transferManifest.chapters
     .map((chapter) => chapter.id)
     .filter((id) => transferSelected.has(id));
@@ -1691,6 +1731,7 @@ async function startTransferImport() {
     els.projectName.value = project.name;
     await persistProject(project);
 
+    transferContactStarted = true;
     const results = await importReaderChapters({
       project,
       manifest: transferManifest,
@@ -6208,7 +6249,7 @@ function removePage(id) {
 async function saveProject() {
   setStatus("Đang lưu…", true);
   try {
-    await persistProject(state);
+    await persistProject(state, { explicit: true });
     setStatus("Đã lưu vào trình duyệt.", false, true);
   } catch (e) {
     setStatus(`Lỗi lưu: ${e.message}`);

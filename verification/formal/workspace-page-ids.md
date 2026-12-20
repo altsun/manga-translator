@@ -113,3 +113,29 @@ unavailable or ambiguous local project. No production APIs, real login,
 private archives, or live transfers are used; real browser/IndexedDB behavior
 is tested separately by the existing Chrome fixture, and app routing here
 only uses isolated storage/UI doubles.
+
+### Recovery patience and automatic saves
+
+Reader build `490ed344047988b895f3b3640b856ef48dd813b2`: `src/app/api/transfer/redeem/route.ts` emits hard
+and idle limits from `src/lib/transfer-store.ts`: epoch milliseconds based
+on `Date.now()`. Reader requires both known deadlines to be strictly greater
+than server time; this client checks the timestamp inclusively at expiry as a
+conservative UX guard, not an authorization control. The server still enforces
+session validity; if an older manifest omits metadata, no lifetime is invented.
+Initial idle expiry is checked before the first use; later accepted requests
+may renew idle time on the server, so this client does not enforce a stale
+initial idle value after import traffic starts. Before and after the local read,
+check generation and known deadlines, including when the local lookup rejects.
+A delayed initial import is checked again before any save. Expiry removes the
+retry/picker without re-redeeming or touching the stored workspace.
+
+The refused startup draft is transient. Non-content metadata autosaves cannot
+persist it while it is unnamed and has no real pages. Deliberate naming, adding
+pages, or pressing Save adopts it normally; explicit open/create still uses its
+intentional selection. The verifier executes the real startup UI, async model
+refresh, debounce callback and app persistence guard against a gold trace from
+an inert transport. It also checks 98 synthetic deadline/classification inputs,
+expiry before and during both outcomes of a retry, and an expired picker click.
+Mutations for the direct pointer write, the deferred write, stale publication,
+blanket remote-error classification and ignored deadlines must be rejected.
+No live auth transports, real clock waits or browser profile are used.
