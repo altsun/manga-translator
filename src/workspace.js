@@ -3,6 +3,7 @@ import { uid } from "./util.js";
 import {
   createState,
   exportProject as exportLegacyProject,
+  preflightProjectExportPages,
   importProject as importLegacyProject,
   restore as restoreLegacyProject,
 } from "./project.js";
@@ -261,14 +262,17 @@ async function archiveFormat(file) {
  * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
  */
 export async function exportWorkspaceProject(project) {
+  // Check every chapter before allocating a ZIP or serializing chapter 1.
+  const readyChapters = project.chapters.map((chapter, index) =>
+    preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
+  const meta = projectMetadata(project);
   const JSZip = await loadJSZip();
   const zip = new JSZip();
-  const meta = projectMetadata(project);
-  for (const [index, chapter] of project.chapters.entries()) {
-    const pages = chapter.pages.filter((page) => !page.pending && page.imageBlob);
+  for (const [index, chapter] of meta.chapters.entries()) {
+    const pages = readyChapters[index];
     if (pages.length) {
       const legacy = createState();
-      legacy.name = chapter.title || project.name || "";
+      legacy.name = chapter.title || meta.name || "";
       legacy.pages = pages;
       legacy.activeId = chapter.activePageId || pages[0].id;
       const blob = await exportLegacyProject(legacy);

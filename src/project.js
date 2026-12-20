@@ -210,17 +210,50 @@ export async function createPageFromBlob(blob, name, sourceUrl = null) {
 
 const zipExt = (mime) => (mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png");
 
+// Validate archive inputs before initializing JSZip or writing any entries.
+// Page IDs are opaque metadata; they never form a ZIP filename.
+export function preflightProjectExportPages(pages, { chapter = null, allowPending = false } = {}) {
+  const fail = (code, message, index = null) => {
+    const location = index == null ? "" : " trang " + (index + 1);
+    const chapterLabel = chapter == null ? "" : " (chương " + chapter + ")";
+    const error = new Error("Không thể xuất project" + location + chapterLabel + ": " + message + ".");
+    error.code = code;
+    throw error;
+  };
+  if (!Array.isArray(pages)) fail("export-pages-format", "danh sách trang không hợp lệ");
+  const ids = new Set();
+  const ready = [];
+  for (const [index, page] of pages.entries()) {
+    if (!page || typeof page.id !== "string" || page.id.length === 0 || ids.has(page.id)) {
+      fail("export-page-id", "mã trang không hợp lệ hoặc bị trùng", index);
+    }
+    ids.add(page.id);
+    if (allowPending && page.pending === true) continue;
+    if (!(page.imageBlob instanceof Blob) || page.imageBlob.size === 0) {
+      fail("export-original-blob", "thiếu ảnh gốc hoặc ảnh gốc không hợp lệ", index);
+    }
+    if (page.cleanBlob != null && (!(page.cleanBlob instanceof Blob) || page.cleanBlob.size === 0)) {
+      fail("export-clean-blob", "ảnh đã xóa chữ không hợp lệ", index);
+    }
+    // Capture identity and blob references before the first asynchronous wait.
+    ready.push({ ...page });
+  }
+  return ready;
+}
+
 export async function exportProject(state) {
+  const ready = preflightProjectExportPages(state.pages);
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   const pages = [];
-  for (const page of state.pages) {
-    const ext = zipExt(page.mime || "image/png");
-    const imageFile = `images/${page.id}.${ext}`;
+  for (const [index, page] of ready.entries()) {
+    const mime = (typeof page.mime === "string" && page.mime) || page.imageBlob.type || "image/png";
+    const stem = "images/page-" + String(index + 1).padStart(6, "0");
+    const imageFile = stem + ".original." + zipExt(mime);
     zip.file(imageFile, page.imageBlob);
     let cleanFile = null;
     if (page.cleanBlob) {
-      cleanFile = `images/${page.id}.clean.png`;
+      cleanFile = stem + ".clean.png";
       zip.file(cleanFile, page.cleanBlob);
     }
     pages.push({
@@ -228,7 +261,7 @@ export async function exportProject(state) {
       name: page.name,
       width: page.width,
       height: page.height,
-      mime: page.mime,
+      mime,
       imageFile,
       cleanFile,
       sourceUrl: page.sourceUrl || null,
