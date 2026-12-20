@@ -79,7 +79,7 @@ def verify(config):
         (
             setup,
             "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
-            {"node-version": "24", "package-manager-cache": False},
+            {"node-version-file": ".node-version", "package-manager-cache": False},
         ),
     ]:
         assert set(step) == {"name", "uses", "with"}
@@ -97,6 +97,12 @@ def main():
         lambda w: w["on"].update({"pull_request_target": {"branches": ["fork-main"]}}),
         lambda w: w["permissions"].update({"contents": "write"}),
         lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"persist-credentials": True}),
+        lambda w: w["jobs"]["verify"]["steps"][1].update({
+            "with": {"node-version": "24", "package-manager-cache": False}
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][1]["with"].update({
+            "node-version-file": "unreviewed-node-version"
+        }),
         lambda w: w["jobs"]["verify"]["steps"].pop(3),
         lambda w: w["jobs"]["verify"]["steps"][5].update({"run": "npm run verify:cleanup-browser -- --split dev"}),
         lambda w: w["jobs"]["verify"]["steps"][6].update({

@@ -40,7 +40,7 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 
 ## Chạy local
 
-Yêu cầu Node.js ≥ 20.
+Chạy các công cụ phát triển và build với Node.js **24.x** (từ 24.0.0, chưa hỗ trợ Node 25/26). CI và cấu hình build đọc bản ghim trong `.node-version`. Người dùng mở bản web trên trình duyệt không cần cài Node.js.
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
