@@ -58,3 +58,4 @@ Start with the [P0 cleanup benchmark](verification/cleanup-baseline/README.md). 
 After each experiment, link the evidence here and record **adopt**, **revise** or **defer**. Reorder the next milestone using measured editing time and review errors.
 
 - [Frozen flat line mask, Chrome development and reserve receipts](verification/cleanup-baseline/LINE-MASK.md): advance to read-only real-page validation; **defer** use in the app until real artwork and unchanged fallback are verified.
+- [Three-mask flat-fill comparison on development crops](verification/cleanup-baseline/MASK-COMPARE.md): contrast segmentation matches all 64 single-region development masks and all 32 comparable flat composites; **advance** to a fresh reserve and read-only real-page validation, **defer** runtime routing until both are verified.
