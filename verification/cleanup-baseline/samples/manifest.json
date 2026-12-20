@@ -1,0 +1,24 @@
+{
+  "purpose": "documentation snapshots only",
+  "corpusVersion": 1,
+  "corpusBlob": "29e2299cb0d1d95e333ed8cfffcce17aaea19b9c",
+  "split": "dev",
+  "width": 96,
+  "height": 72,
+  "fixtures": [
+    "plain-dev-01",
+    "adjacent-art-dev-01",
+    "screentone-dev-01"
+  ],
+  "pngSha256": {
+    "adjacent-art-dev-01-expected.png": "06e707b7d6d1f5e9678591700ccef03a99e4a98d613469c6886bd67c93e38e14",
+    "adjacent-art-dev-01-labels.png": "6eaa52784285daba0e2abe877efeeb855fb12c5307cf2e94cc3cabe0a70fb148",
+    "adjacent-art-dev-01-source.png": "22e808aa004c9258122ee3a35e8bdcd15861cdc8a6c225c15808ce4919fbb8b2",
+    "plain-dev-01-expected.png": "c3f2dd7dbc6e4e2b43b624151562937e9fff484cb498f7daf95acb1583e028ed",
+    "plain-dev-01-labels.png": "86f5ed3a3b4a9851c210f31303ca815c5acc657d295bf23874b572004bbc250b",
+    "plain-dev-01-source.png": "fb918b619aa1f3a2bfc1e9556a00b2c4bc0663613cd0940951ea36fcecaae2cc",
+    "screentone-dev-01-expected.png": "786670983b72949c85eefb405cfe7bfa473093d23d2ef54603129377665680a5",
+    "screentone-dev-01-labels.png": "86f5ed3a3b4a9851c210f31303ca815c5acc657d295bf23874b572004bbc250b",
+    "screentone-dev-01-source.png": "304dcd70804c28884611118b55994b527185cd3187c111fba003d9ec6a907f34"
+  }
+}

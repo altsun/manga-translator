@@ -1,5 +1,7 @@
 # P0 cleanup baseline
 
+[Open the PNG examples and expected images](samples/README.md) for a quick visual check. The executable corpus remains the source of truth.
+
 This benchmark records a baseline before a mask or model change. It does not change cleanup routing or the editor. The source algorithm is Manga Translator 0.14.39, commit `e4285854720b5d1eb296dbb5b49e388cf81435df`; the benchmark commit changes the version metadata per repository policy, but not the cleanup implementation.
 
 ## Corpus and protocol
