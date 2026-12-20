@@ -18,7 +18,11 @@ export function canResetPage(page, activeId, blocked) {
 // Replace the page, not the source image. Existing preview/export jobs and
 // automatic retry state are tied to the old page object.
 export function originalPage(page) {
-  return { ...page, regions: [], cleanBlob: null, brushMask: null, keepOriginal: false };
+  const reset = { ...page, regions: [], cleanBlob: null, brushMask: null, keepOriginal: false };
+  delete reset.cleanManualStrokes;
+  delete reset.cleanupReviewHistoryLost;
+  delete reset.cleanupRetryPending;
+  return reset;
 }
 
 export function pageAutomationEligible(page) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { processAutomaticPage, needsAutomation } from "../../src/automation.js";
+import { automaticMessage, processAutomaticPage, needsAutomation } from "../../src/automation.js";
 
 // Two-bit reference model: bit i identifies slot i. The alphabet defines
 // (required OCR, required translation, required erasure) independently of
@@ -67,6 +67,17 @@ for (const paint of ["failed", "partial", "no-targets", "done"]) {
   cases++;
 }
 assert.deepEqual([...seen].sort(), ["cleanup", "done", "kept", "ocr", "translate"]);
+
+{
+  const page = { keepOriginal: false, regions: [region(alphabet[3])], cleanBlob: null };
+  const result = await processAutomaticPage(page, {
+    offline: false, needsKey: () => false, isCurrent: () => true,
+    cleanup: async () => ({ processed: 1, skipped: 0, review: 2 }),
+  });
+  assert.deepEqual(result, { stage: "cleanup", status: "review", review: 2, skipped: 0 });
+  assert.equal(needsAutomation(page), false, "a pending review is not queued for another automatic pass");
+  assert.match(automaticMessage(result), /2 vùng cần duyệt nền.*Duyệt nền/);
+}
 
 // Inject known faults into the coordinator source. A syntax error, unrelated
 // throw, or a malformed fixture cannot pass as rejection of the intended bug.

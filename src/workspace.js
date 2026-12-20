@@ -1,5 +1,6 @@
 import { loadJSZip } from "./browser-deps.js";
 import { uid } from "./util.js";
+import { distrustImportedCleanupReview } from "./cleanup-review.js";
 import {
   createState,
   exportProject as exportLegacyProject,
@@ -18,7 +19,11 @@ import {
 } from "./workspace-model.js";
 
 const DB_NAME = "manga-translator-v2";
-const DB_VERSION = 1;
+// Version 2 is also a compatibility gate: older editors open version 1 and
+// must not hydrate or export a workspace that may contain pending cleanup
+// candidates without the review obligation.
+const DB_VERSION = 2;
+const WORKSPACE_FORMAT_VERSION = 3;
 const STORE_META = "meta";
 const STORE_PROJECTS = "projects";
 const STORE_ASSETS = "assets";
@@ -44,8 +49,21 @@ function openDB() {
         assets.createIndex("projectId", "projectId", { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      globalThis.dispatchEvent?.(new CustomEvent("workspace-upgrade-blocked"));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
   });
   return dbPromise;
 }
@@ -275,7 +293,7 @@ export async function exportWorkspaceProject(project) {
   const chapters = withLegacyPendingExportIds(project.chapters);
   const readyChapters = chapters.map((chapter, index) =>
     preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
-  const meta = projectMetadata({ ...project, chapters });
+  const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   for (const [index, chapter] of meta.chapters.entries()) {
@@ -292,15 +310,15 @@ export async function exportWorkspaceProject(project) {
       ? `chapters/${String(index + 1).padStart(4, "0")}.mtproj`
       : null;
   }
-  zip.file("project.json", JSON.stringify({ ...meta, version: 2, app: "manga-translator" }, null, 2));
+  zip.file("project.json", JSON.stringify({ ...meta, version: WORKSPACE_FORMAT_VERSION, app: "manga-translator" }, null, 2));
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
 export async function importWorkspaceProject(file, decodeImage, options = {}) {
   const data = await archiveFormat(file);
-  if (data?.version !== 2) {
+  if (data?.version !== 2 && data?.version !== 3) {
     const legacy = await importLegacyProject(file, decodeImage, options);
-    return migrateLegacyProject(legacy);
+    return distrustImportedCleanupReview(migrateLegacyProject(legacy));
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
   // A ZIP can carry same-ID pages in separate nested archives safely. The
@@ -329,5 +347,5 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       return { ...page, ...found, pending: false };
     });
   }
-  return candidate;
+  return distrustImportedCleanupReview(candidate);
 }

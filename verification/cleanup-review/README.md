@@ -1,40 +1,290 @@
-# Cleanup review outcomes and safe merge core
+# Cleanup review: outcomes, review modal and safe merge
 
-This is the foundation for P0 review routing. It does not change when the
-editor publishes cleanup or how a reviewer accepts a candidate yet. It makes
-uncertain regions explicit and provides the pixel-level primitive that keeps
-unrelated artwork and protected manual edits intact.
+This implements P0 review routing for uncertain cleanup. It keeps the existing
+cleanup algorithms and adds a review boundary around their results; it does not
+claim that the synthetic fixtures prove real-page quality.
 
-`inpaintImage` now returns an `outcomes` array aligned with its input regions.
-Each entry is a new plain record, never a region reference:
+## Outcome contract
+
+`inpaintImage` returns an `outcomes` array aligned with its input regions. Each
+entry is a new plain record:
 
 - `status`: `ignored`, `flat`, `texture`, `model`, `fallback`, or `skipped`.
-- `review`: true when the pipeline used its geometric fallback after sparse
-  mask analysis failed or skipped an eligible detected-text region.
+- `review`: true when sparse mask analysis fell back to a geometric cleanup or
+  skipped an eligible detected-text region.
 - `reason`: `fallback-mask`, `legacy-conflict`, `no-supported-mask`,
   `invalid-window`, `empty-model-mask`, or `composite-failed` when applicable.
-- `shape`: the applied or proposed mask shape for non-texture outcomes.
+- `shape`: the applied or proposed mask in page coordinates for non-texture
+  outcomes.
 
-The aggregate counters are unchanged. `browser-probe.mjs` now checks on every
-baseline run that outcome statuses resolve, match `processed` and `skipped`,
-and mark synthetic geometric fallback as reviewable. No model is loaded for
-that synthetic case: an opaque boundary artwork component is rejected by the
-sparse mask, then a plain majority background fills the fallback box.
+`recordCleanupReviewOutcomes(page, outcomes, { applied })` writes a
+transient-free `cleanupReview` record on each affected region: `pending` with
+its reason, fallback shape and whether its candidate actually reached the
+saved `cleanBlob` (`applied`), or removes stale markers after a confident pass.
+An outcome whose fallback footprint has no visible pixel difference from the
+original after kept-mask restoration (`outcome.applied === false`) stays
+unapplied and cannot be accepted.
+Retry copies the same `outcome.applied !== false` result instead of forcing
+`applied: true`.
+An explicit `kept` decision survives later passes; `inpaintImage` skips kept
+regions without marking them as failed. The marker lives on the region, so
+workspace storage, `.mtproj` archives, undo snapshots and a later restore keep
+the same state.
 
-`mergeCleanupReviewPixels(base, candidate, mask, protect)` returns a fresh
-`Uint8ClampedArray`. Only complete RGBA pixels where `mask` is truthy and
-`protect` is falsy come from `candidate`; every other pixel and the input
-arrays stay untouched. `test/cleanup-review.test.js` checks all 256 mask x
-protect states on four pixels, alpha/RGBA completeness, input immutability,
-and closed failures for partial pixels or mismatched dimensions.
+Automatic cleanup leaves the saved raster untouched when any region needs
+review, so those pending proposals have `applied: false`; manual cleanup saves
+processed regions and opens the review modal. A partial automatic raster still
+cannot suppress future retries. Without an applied candidate, **Dùng kết quả**
+is disabled and **Thử lại trên bản sao** requires an existing clean-raster
+baseline; running **Xoá chữ AI** manually supplies that baseline. Pending
+proposals whose candidate was withheld, and explicit `kept` decisions, do not
+fall back to render-time erasure in `render.js`. The modal restores focus to
+its trigger and prevents document page-edit shortcuts while open. An early
+return that changes markers refreshes the overlay and comparison preview (the
+background queue refreshes once when it finishes).
 
-Reproduce:
+Running **Xoá chữ AI** manually creates that baseline only when at least one
+region is processed. If every region is skipped, no `cleanBlob` is created and
+retry stays disabled until a baseline exists. For skipped outcomes the stored
+`shape` is `null`; with a clean raster, **Giữ bản gốc** restores pixels using
+the region's own admitted geometry (`shapeFor(region)`) without storing that
+larger fallback shape in the marker.
+
+During a manual rebuild, replacement markers are staged and not written to the
+live page until PNG encoding succeeds, the final publication guard passes and
+the new PNG is assigned to `page.cleanBlob`. Encoding or guard failure
+therefore leaves the old raster and its review markers untouched. Early
+withheld-proposal returns snapshot prior markers and restore them if their
+synchronous follow-up throws. The automatic coordinator now returns `status: "review"`
+instead of `failed` for pending review work, its message points to **Duyệt
+nền**, and it does not keep the page queued for a repeat automatic pass.
+When a manual rerun processes nothing and therefore retains an existing
+`cleanBlob`, the markers that describe that retained raster are left untouched
+instead of being cleared by ignored outcomes. A successful new raster also
+refreshes the overlay so a previously withheld proposal shows as applied in
+single-pane mode.
+When a retained clean raster is combined with a new attempt that processed
+nothing, the editor reports that failed attempt separately and points to brush
+or retry recovery instead of opening an empty review dialog; existing markers
+for the retained raster remain available.
+
+Archive metadata is untrusted: importing a project downgrades every pending
+marker's `applied` claim to false and clears archive-supplied pending/kept
+shapes and active geometry, because a serialized flag or polygon alone cannot
+prove the candidate or mask belongs to the admitted raster/region. The
+archive's old `geometry` is retained only as `archivedGeometry` for a
+provenance check. Imported kept and accepted decisions are converted to pending
+with `applied: false` and no trusted shape, so the receiving editor must make a
+new decision rather than inheriting archive authority. For a pending imported
+proposal, Retry is refused because its trusted footprint is missing; run
+**Xoá chữ AI** to create a new trusted proposal (if the region is eligible), or
+use the page's restore-original action, which removes the saved cleanup and
+its brush edits. **Giữ bản gốc**
+restores from region geometry only when `archivedGeometry` matches the current
+region geometry; a moved region or missing archived geometry is refused and
+directed to those recovery paths. Imported markers therefore re-open as
+unapplied and require a fresh decision; repeating a backup import preserves the
+original `archivedGeometry` for the Keep comparison. Import also discards
+`cleanManualStrokes`, since
+outer-archive brush history is not validated or bound to the admitted raster
+and could otherwise veto Keep/Retry. When history was discarded the page is
+marked `cleanupReviewHistoryLost`; Keep and Retry require an explicit
+confirmation that unverified brush protection is gone and the operation may
+overwrite hand edits in overlapping areas. The flag is cleared after a
+successful full-raster rebuild, undo-baseline, restore-page, or reset-page
+operation replaces the imported raster.
+
+## Review modal actions
+
+The inspector shows a `Duyệt nền (n)` entry whenever the active page has pending
+regions. The modal shows, for each region, the original crop, the proposed mask
+over the original, and the current cleaned result. Reasons such as a fallback
+mask or a protected-art conflict are shown next to the card.
+
+- **Dùng kết quả** accepts the currently applied result for that region; it is
+  disabled unless `cleanupReview.applied` is true and all three preview
+  canvases for the current card have painted successfully. The click handler
+  rechecks that readiness so an unpainted or failed preview cannot approve.
+  It also requires an admitted `cleanBlob` and a proposal shape.
+- **Giữ bản gốc** creates a copy of the current clean PNG, restores original
+  pixels only inside the stored mask (or the admitted region geometry when a
+  cleared imported mask has matching `archivedGeometry`) and marks the region
+  `kept`. The footprint it used is stored on the kept decision, so later
+  dragging the region cannot move that protection. Without a clean raster it
+  records the decision only, which is enough to suppress render-time erasure.
+  Unrelated regions stay unchanged.
+- **Thử lại trên bản sao** reruns `inpaintImage` for that one region from the
+  original page, composites only the new mask over a copy of the current clean
+  raster, and leaves the region pending for a new accept/keep decision. It
+    requires an existing `cleanBlob`, and refuses if no safe proposal was created
+  or the page changed while waiting. Its applied flag comes from the merged
+  raster: a retry is applied when the merge changes pixels or the current base
+  already contains the candidate in the unprotected mask area; a fully
+  protected or invisible result stays unapplied. Retry is refused when the
+  region geometry is missing or no longer matches the geometry captured with
+  its pending marker, so moving a region cannot orphan its earlier erasure.
+  Retry leaves the proposal pending; accept the retried result or keep the
+  original before deleting the region. If Keep resolves a pending review while
+  no clean raster exists, `markCleanupRetry` makes the page eligible for the
+  next chapter run so the remaining cleanup targets are not lost. It does not
+  add the page to an in-progress queue; start another chapter run. This retry
+  reason is stored as snapshot-compatible `cleanupRetryPending`, so Undo/Redo
+  does not lose eligibility.
+
+Recording a kept decision or clearing review markers on undo/restore also
+refreshes the overlay, not only the comparison result, so the visible preview
+matches export even when comparison is off.
+
+At drawer widths, opening review closes the inspector/pages drawer (and its
+backdrop) before showing the modal and returns focus to the visible drawer
+toggle if the trigger was inside that drawer. The focus trap also handles
+Shift+Tab from the dialog container. Retry snapshots the region fields that
+shape its proposal and refuses to commit if geometry/erase-mode/keep/fill
+changed during its awaits. Composing a retry protects not only manual strokes
+but also the masks of every already-kept review region, so overlapping kept
+artwork cannot be overwritten.
+
+When keep-original (with a restore) or retry changes the raster, any other
+pending applied proposal whose mask overlaps the changed shape is downgraded to
+`applied: false`; its card is re-rendered and requires a fresh retry before it
+can be accepted. Retry invalidates when its merged pixels changed even if the
+retried proposal itself is unapplied. AI-brush and flat-brush publication also
+invalidate overlapping pending applied proposals using the changed brush
+window or flat-brush bounds. A brush commit whose footprint intersects an
+effective `kept` review shape is refused before publication with a message to
+undo that Keep decision or brush elsewhere, so a brush cannot silently
+supersede kept original pixels. The overlap is rechecked after the async model
+work immediately before publication, so rotating a kept region while the brush
+is processing cannot bypass the guard.
+
+Composition crops follow the stored proposal's shape bounds rather than the
+region's current position, so moving a region before reopening review cannot
+turn keep-original into a no-op. Crops clamp to page bounds.
+
+Manual edits are recorded in `page.cleanManualStrokes` when a brush commit or
+the flat-brush repair replaces the clean raster. `mergeCleanupReviewPixels`
+never overwrites pixels protected by those strokes, while pending strokes in
+`page.brushMask` remain untouched. An AI-brush commit records its actual
+blurred-mask context window (`protectWindow`, expanded by 48px) so protected
+pixels cover the whole rasterized window the model pass can change; older
+AI-brush records without a window fall back to the same `blur(4px)` fringe via
+`protectBlur: true`. This deliberately means review restore/retry does not
+change pixels inside an applied AI-brush window. Flat-brush repairs record
+`protectBlur: false` and use the unblurred mask because they only change the
+selected pixels; untagged legacy strokes use that sharp form.
+The recorded window comes from the same `inpaintRasterWindow` helper the
+compositor uses, including its edge clamp that preserves expanded width/height
+when the expanded origin crosses the page edge. `applyBrush` normalizes its
+base raster to page dimensions before `inpaintRaster`, so legacy clean images
+with different dimensions cannot shift the recorded window outside the actual
+brush output.
+Replacing the whole clean raster from the
+original, undoing cleanup, restoring the original page and Reset Page clear the
+manual-stroke history alongside the raster it described. The history is stored
+without adding a null field to legacy page metadata.
+
+Whole-page cleanup also restores original pixels inside every existing
+`kept` review shape after all targets are painted, so a later fallback for an
+overlapping region cannot erase a kept original even though the full raster is
+being replaced. That clipped restoration uses `copy` compositing so original
+alpha, including fully transparent pixels, replaces cleanup content exactly.
+After that restoration, a fallback whose footprint no longer differs from the
+original is recorded with `outcome.applied = false`; a manual rebuild cannot
+present a fully kept-restored footprint as an applied proposal.
+For a kept skipped region whose `shape` is `null`, restoration uses the
+region's own bounds (`shapeFor(r)`) without storing that large fallback as a
+proposal shape.
+PNG/ZIP rendering excludes the union of effective kept shapes from every other
+region's erasure fill: the canvas renderer paints each fill on a scratch
+canvas and erases all kept shapes with `destination-out` (so overlapping kept
+shapes stay excluded), while the single-pane SVG overlay uses a luminance
+mask. The paper-number ghost repair also restores the pre-repair pixels inside
+the union of kept shapes, including where numeric regions overlap them; it
+fills each kept shape separately so opposite quad winding cannot cancel an
+overlap. The separate translation policy is unchanged.
+
+Archive export snapshots each page's mutable `regions`, `brushMask` and
+`cleanManualStrokes` at preflight before awaiting JSZip. Workspace export also
+deep-clones its metadata manifest at the same preflight instant, so a backup
+started while a rebuild is encoding pairs one raster generation with matching
+review markers instead of mixing old blobs with later marker writes. Because
+manual rebuild markers are staged until commit, export sees either the old
+committed pair or the new committed pair.
+
+PNG and ZIP export call `confirmCleanupReviewForExport` before encoding. If any
+page still has a pending cleanup review, the dialog requires an explicit
+exception; OK proceeds without marking the regions accepted, and Cancel stops
+the export without navigating. Select the page with the pending review and
+open its Duyệt nền control (for ZIP the prompt may concern another page).
+Editable project backup remains available without
+that gate. The dialog separately reports imported pending regions whose raster
+contents are unverified, rather than treating them as zero applied cleanup.
+PNG export refuses while a cleanup operation is busy and holds `busy` through
+encoding, so it cannot combine the old raster with new review markers. ZIP
+snapshots each page's image/clean blob and review markers at start and cancels
+if any later page's membership, raster or review state changes; the project
+backup handler respects `busy` and cannot clear an in-flight ZIP's busy state.
+Deleting a region whose cleanup review is still pending is refused
+until that review is accepted or kept-original; Retry leaves it pending, so
+accept the retried result or keep original before deleting. **Nhận diện** is
+also refused while pending cleanup reviews exist, so bulk detection cannot
+replace regions and drop their review obligations. If only resolved `kept`
+decisions exist, redetection requires an explicit confirmation that it will
+drop their protection. Detection claims `busy` before awaiting the image and
+rechecks the raster/review state at commit, so cleanup started during a slow
+image load cannot race it. Run **Xoá chữ AI** when a trusted rebuild is needed.
+Deleting a kept region asks for explicit confirmation that its kept protection
+will be revoked.
+
+This build is a rollout gate for older editors: the workspace IndexedDB schema
+version is 2 and exported workspace manifests are format version 3 (current
+import still accepts version-2 backups). Older builds cannot open the newer
+workspace format for image export; users must update before exporting a
+workspace that may contain pending cleanup candidates. If an older tab holds a
+version-1 database connection and blocks the upgrade, boot shows a distinct
+message asking the user to close all older editor tabs; the blocked request is
+kept pending, so the new tab continues automatically once those tabs close.
+Newly opened connections close on `versionchange` and clear the cached promise
+so a later open can proceed. The opt-in historical-reader check verifies old readers do
+not hydrate v3 workspace pages, while their v2 ID repair and legacy chapter
+import still pass on explicitly down-versioned fixtures.
+
+## Verification
 
 ```sh
 node --test test/cleanup-review.test.js
+npm run verify:cleanup-review
 node verification/cleanup-baseline/chromedriver.mjs --split dev
 ```
 
-The browser runner needs an installed matching Chrome/ChromeDriver, as described
-in the cleanup baseline README. This is not yet a user-visible review queue,
-not a real-art quality result, and not a claim about LaMa output.
+- `test/cleanup-review.test.js` checks all 256 mask x protect states on four
+  pixels, RGBA completeness, input immutability, closed failures for partial
+  pixels/mismatched dimensions, outcome marker replacement, sticky keep
+  decisions, applied/withheld candidates, applied invisibility, shape-bound
+  crops after a region moves, archive preflight snapshots, and clamped crops
+  (257 unit tests total in the suite).
+- `verification/cleanup-review/browser.mjs` launches installed headless
+  Chrome/ChromeDriver against a loopback-only server with external DNS blocked.
+  It seeds three synthetic regions whose wide cross artwork defeats sparse mask
+  analysis, then uses the real editor buttons. It waits for painted
+  original/mask/result canvases, asserts their exact shape-based crop sizes and
+  checks real fixture pixels (mask differs, result is cleaned). It also verifies
+  kept and unapplied pending decisions disable render-time erasure, focus moves
+  into the dialog and returns to its trigger, keep-original restores original
+  dark pixels only in its mask while a pending region stays cleaned, and accept
+  plus retry-on-copy persist `kept`, `accepted`, and `pending` states on the
+  real workspace store. A second seeded page carries a recorded manual stroke;
+  keep leaves the stroke-protected pixel cleaned while restoring another
+  original pixel inside the same mask.
+- `browser-probe.mjs` checks every baseline run's outcomes resolve, agree with
+  aggregate counters, mark a real synthetic `fallback-mask` outcome for review
+  with a shape, and skip a kept region on reprocessing.
+- The existing baseline, line-mask and three-mask browser comparisons still run
+  unchanged with the extra outcome field.
+- `verification/automation/check.mjs` covers the new review coordinator status,
+  message and the fact that a pending review is not auto-requeued.
+
+These controls use synthetic flat-paper fallback cases only. The browser smoke
+does not load LaMa, live Gemini, real projects or real manga; it covers the
+fallback-mask UI path and storage decisions, not full model quality, all
+possible failure reasons, or real-page acceptance.

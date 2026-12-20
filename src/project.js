@@ -115,6 +115,7 @@ async function writeProject(state) {
             cleanBlob: page.cleanBlob || null,
             sourceUrl: page.sourceUrl || null,
             brushMask: page.brushMask || null,
+            ...(page.cleanManualStrokes ? { cleanManualStrokes: page.cleanManualStrokes } : {}),
             keepOriginal: normalizeKeepOriginal(page.keepOriginal),
             regions: page.regions,
           });
@@ -236,7 +237,11 @@ export function preflightProjectExportPages(pages, { chapter = null, allowPendin
       fail("export-clean-blob", "ảnh đã xóa chữ không hợp lệ", index);
     }
     // Capture identity and blob references before the first asynchronous wait.
-    ready.push({ ...page });
+    const snapshot = { ...page };
+    if (Array.isArray(page.regions)) snapshot.regions = structuredClone(page.regions);
+    if (page.brushMask) snapshot.brushMask = structuredClone(page.brushMask);
+    if (page.cleanManualStrokes) snapshot.cleanManualStrokes = structuredClone(page.cleanManualStrokes);
+    ready.push(snapshot);
   }
   return ready;
 }

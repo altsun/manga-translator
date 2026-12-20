@@ -3,8 +3,9 @@
 The CI workflow runs one Ubuntu 24.04 job on Node 24 for pull requests
 targeting `fork-main` and pushes to `fork-main`. Replaced runs on a ref
 are canceled. It runs unit tests, formal verifiers, a synthetic cleanup
-baseline and development-only line-aware and contrast-segmentation mask
-comparisons in the runner’s Chrome, and stages the static site. It does not
+baseline, development-only line-aware and contrast-segmentation mask
+comparisons, and an end-to-end cleanup-review flow in the runner’s Chrome, and
+stages the static site. It does not
 upload or deploy the site. It installs the pinned npm lock without
 lifecycle scripts and uses read-only permissions and no persisted checkout
 token or OCR/API keys.
@@ -17,14 +18,14 @@ upstream synchronization.
 Run `python3 verification/ci-policy/check.py` with PyYAML 6 installed.
 The checker parses the committed YAML, exhausts 80 event/base/head
 combinations against the intended event policy, and asserts the exact
-read-only job and ordered command allowlist. Fifteen negative controls reject
+read-only job and ordered command allowlist. Seventeen negative controls reject
 a wider target branch, `pull_request_target`, write permissions, retained
 credentials, a missing verifier, a narrowed browser corpus, a comparison
-redirected to holdout, removed comparison steps, a baseline substitution, a
-removed mutation control, and a publish step.
+redirected to holdout, removed comparison or review steps, a baseline
+substitution, a removed mutation control, and a publish step.
 
 Run the checker offline with Python/PyYAML to reproduce all 80 states and
-fifteen negative controls.
+seventeen negative controls.
 
 This is a bounded configuration check, not a model of GitHub's event
 delivery or Cloudflare. It does not establish browser rendering, actual

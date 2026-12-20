@@ -45,6 +45,8 @@ jobs:
           node verification/cleanup-baseline/check-segmentation-mask.mjs
           node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs
           npm run verify:cleanup-browser -- --mask-compare
+      - name: Verify the cleanup review flow in Chrome
+        run: npm run verify:cleanup-review
       - name: Verify workspace page identities in Chrome
         run: npm run verify:cleanup-browser -- --workspace-page-ids
       - name: Verify control heights

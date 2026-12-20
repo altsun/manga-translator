@@ -62,7 +62,7 @@ project.activeId="cover.clean";
 const acceptedOriginalPaths=["images/page-000001.original.png","images/page-000002.original.png"];
 async function verifySerialized(exportFn=exportWorkspaceProject){
  const backup=await exportFn(project),outer=await zip(backup),manifest=await meta(outer);
- assert.equal(manifest.version,2);assert.equal(manifest.app,"manga-translator");
+ assert.equal(manifest.version,3);assert.equal(manifest.app,"manga-translator");
  assert.equal(manifest.activeChapterId,"chapter-one");assert.equal(manifest.activeId,"cover.clean");
  assert.deepEqual(manifest.chapters.map(c=>c.chapterFile),["chapters/0001.mtproj","chapters/0002.mtproj",null]);
  assert.deepEqual(manifest.chapters[0].pages.map(p=>[p.id,Boolean(p.pending)]),
@@ -256,7 +256,14 @@ async function legacyIdRoundTrip(backup, oldReader){
   outer.file("project.json",JSON.stringify(manifest));
   const historical=await outer.generateAsync({type:"blob"});
   if(oldReader){
-   const legacy=await oldReader.importWorkspaceProject(historical,expectDecode);
+   // The historical reader predates the v3 gate; give it an otherwise
+   // identical v2 manifest so its legacy ID-repair behavior remains covered.
+   const oldArchive=await JSZip.loadAsync(historical);
+   const oldManifest=await meta(oldArchive);
+   oldManifest.version=2;
+   oldArchive.file("project.json",JSON.stringify(oldManifest));
+   const legacy=await oldReader.importWorkspaceProject(
+    await oldArchive.generateAsync({type:"blob"}),expectDecode);
    assert.equal(legacy.chapters[0].pages[1].id,missing);
    assert.equal(Boolean(legacy.chapters[0].pages[1].pending),true);
   }
@@ -322,21 +329,22 @@ try{
   }
   previousWorkspace=await import(pathToFileURL(resolve(root,"workspace.js")));
   const previousProject=await import(pathToFileURL(resolve(root,"project.js")));
-  const restored=await previousWorkspace.importWorkspaceProject(backup,expectDecode);
   const before=await zip(backup);
   const inner=await before.file("chapters/0001.mtproj").async("uint8array");
   const legacy=await previousProject.importProject(new Blob([inner]),expectDecode);
-  assert.deepEqual(restored.chapters[0].pages.map(p=>[p.id,Boolean(p.pending)]),
-   [["cover",false],["waiting",true],["cover.clean",false]]);
-  assert.equal(restored.activeId,"cover.clean");
   assert.equal(legacy.activeId,"cover.clean");
-  for(const [p,data] of [[restored.chapters[0].pages[0].imageBlob,original],
-   [restored.chapters[0].pages[0].cleanBlob,pencil],[legacy.pages[0].imageBlob,original],
+  let oldPages=-1;
+  try{
+   const restored=await previousWorkspace.importWorkspaceProject(backup,expectDecode);
+   oldPages=(restored.chapters||[]).reduce((count,chapter)=>count+(chapter.pages?.length||0),0);
+  }catch{ oldPages=0; }
+  assert.equal(oldPages,0,"historical reader must not hydrate v3 workspace pages");
+  for(const [p,data] of [[legacy.pages[0].imageBlob,original],
    [legacy.pages[0].cleanBlob,pencil],[legacy.pages[1].imageBlob,other]])assert.deepEqual(await bytes(p),data);
-  console.log("Verified unchanged historical v1 and v2 importers on new synthetic exports.");
+  console.log("Verified unchanged historical readers: v3 is gated, v2 ID repair and legacy chapter import still pass.");
  }
  assert.equal(await legacyIdRoundTrip(backup,previousWorkspace),24);
- const validWorkspaceVersion=await meta(await zip(backup));assert.equal(validWorkspaceVersion.version,2);
+ const validWorkspaceVersion=await meta(await zip(backup));assert.equal(validWorkspaceVersion.version,3);
  // A rejected later chapter must not touch the ZIP constructor at all.
  let opened=0;
  globalThis.JSZip=class {constructor(){opened++;throw Error("bag must be validated before creating a ZIP");}};

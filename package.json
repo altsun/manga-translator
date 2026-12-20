@@ -1,6 +1,6 @@
 {
   "name": "manga-translator",
-  "version": "0.14.61",
+  "version": "0.14.62",
   "private": true,
   "type": "module",
   "description": "Trình dịch manga chạy hoàn toàn trong trình duyệt: phát hiện bong bóng/ô chữ, OCR, gõ lại bản dịch và xuất ảnh.",
@@ -17,7 +17,8 @@
     "test": "node --test",
     "smoke:browser": "node verification/region-guides/browser.mjs --smoke",
     "verify:cleanup-baseline": "node verification/cleanup-baseline/check-corpus.mjs && node verification/cleanup-baseline/check-benchmark.mjs && node verification/cleanup-baseline/check-benchmark-mutations.mjs",
-    "verify:cleanup-browser": "node verification/cleanup-baseline/chromedriver.mjs"
+    "verify:cleanup-browser": "node verification/cleanup-baseline/chromedriver.mjs",
+    "verify:cleanup-review": "node verification/cleanup-review/browser.mjs"
   },
   "dependencies": {
     "jszip": "3.10.2",
