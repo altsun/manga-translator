@@ -33,7 +33,7 @@ function regionOK(r,w,h){
   [r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>=3&&r.h>=3&&r.x+r.w<=w&&r.y+r.h<=h;
 }
 const archiveDetails=new Set(["zip-prefix","zip-directory","zip-structure","zip-entry","zip-entry-flags","zip-entry-size",
- "zip-name-grammar","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
+ "zip-name-scope","zip-name-basename","zip-name-unsafe-char","zip-name-length","zip-image-role-alias","zip-name-encoding","zip-name-alias","zip-extra-unsupported","zip-local","zip-entry-overlap-or-gap",
  "entry-size","entry-checksum","duplicate-target-entry"]);
 function archiveDetail(e){return archiveDetails.has(e?.message)?e.message:null;}
 // Never display raw exceptions: parsers and browser decoders may include private text.

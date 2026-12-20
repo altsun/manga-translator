@@ -47,7 +47,7 @@ const display={document:{getElementById:()=>({addEventListener(){}})}};
 vm.runInNewContext(diag+"\nglobalThis.reason=diagnosticFailure;globalThis.archiveDetailReason=archiveDetail;",display);
 for(const [input,category] of [
  ["archive-limit","size-limit"],["entry-decompressed-limit","size-limit"],
- ["zip-name-grammar","archive-unsupported"],["entry-checksum","archive-unsupported"],
+ ["zip-name-scope","archive-unsupported"],["entry-checksum","archive-unsupported"],
  ["unsupported-target-page","page-format"],["png-dimensions","page-format"],
  ["browser-image-decode","browser-decoder"],["browser-no-deflate","browser-decoder"],
  ["secret-page-text path C:/Users/private", "validation-failed"],
@@ -110,7 +110,7 @@ const malformed=Buffer.from(clean);malformed.writeUInt32LE(0,14); // first local
 malformed.writeUInt16LE(8,8);assert.throws(()=>api.indexZip(malformed),/zip-local/);
 for(const extra of [["images/p13.png",pix],["images/P13.png",pix],["images/private/../p13.png",pix],
  ["https://should-not-contact.invalid/x.png",pix]]){
- assert.throws(()=>api.indexZip(zip([...files,extra])),/zip-name-(alias|grammar)/);
+ assert.throws(()=>api.indexZip(zip([...files,extra])),/zip-name-(alias|unsafe-char|scope)/);
 }
 const crcFault=Buffer.from(clean);
 const e=index.get("images/p13.png");crcFault[e.offset+e.packed-3]^=2;
@@ -121,15 +121,30 @@ badLength.writeUInt32LE(32,local+22);badLength.writeUInt32LE(32,central+24);
 await assert.rejects(()=>api.unpack(badLength,api.indexZip(badLength),"images/p13.png",1e6),/entry-decompressed-limit/);
 // Corpus-independent finite filename cases. "original" excludes .clean
 // sidecars, even when they are legal elsewhere in the same native archive.
+// Independently specified table: the whole basename is opaque. A slash or
+// control still cannot become a second entry; no percent-decoding is performed.
+const validBasenames=["[Ch. 01] #13 (2).png","a.clean.png","画像#１３.png","p_việt ♥.png","a\u0301.png",
+ "a:b?.png","a%2fb.png","file.ext","a:stream.png",".hidden.png"," trailing .png","trailing ","a","a PNG.PNG"];
+const invalidBasenames=["",".",".."," . "," .. ","a/b.png","a\\b.png","a\u2028.png","a\tb.png","a\u202eb.png","\0a.png","a\u007f.png","x".repeat(409)];
 let pathCases=0;
-for(const id of ["p_plain","p.has.dot","p has space","p_việt","p_Đã","x","1","-","_","a\u0301","../x","a/b","a\\b","a:b","a\u2028","a\tb","a\u202eb",".leading","trailing."," trailing","trailing ","a.clean"]){
- const legal=["p_plain","p.has.dot","p has space","p_việt","p_Đã","x","1","-","_","a.clean"].includes(id);
- for(const ext of ["png","jpg","webp","PNG","svg"])for(const original of [false,true]){
-  assert.equal(api.imagePath("images/"+id+"."+ext,original),legal&&["png","jpg","webp"].includes(ext)&&(!original||id!=="a.clean"));
-  pathCases++;
+for(const [base,flat] of [...validBasenames.map(x=>[x,true]),...invalidBasenames.map(x=>[x,false])]){
+ for(const [prefix,scope] of [["images/",true],["other/",false],["/images/",false],["Images/",false],["",false]]){
+  assert.equal(api.imagePath(prefix+base),flat&&scope);pathCases++;
  }
 }
-assert.equal(pathCases,220);
+assert.equal(pathCases,135);
+const roles=JSON.parse(manifest);
+roles.pages[13].imageFile="images/[Ch. 14].clean.png";
+roles.pages[13].cleanFile="images/[Ch. 14].clean.clean.png";
+assert.equal(api.chosenPages(roles)[1].path,roles.pages[13].imageFile);
+for(let page=0;page<14;page++)for(const [field,code] of [
+ ["imageFile","duplicate-target-entry"],["cleanFile","zip-image-role-alias"]
+]){
+ const clone=structuredClone(roles);
+ clone.pages[page][field]="images/[ch. 14].CLEAN.PNG";
+ if(page===13&&field==="imageFile")assert.equal(api.chosenPages(clone)[1].path,clone.pages[page].imageFile);
+ else assert.throws(()=>api.chosenPages(clone),new RegExp(code));
+}
 async function nativeExportFixture(pngBytes){
  const src=JSON.parse(readFileSync("synthetic-native-export-source.json","utf8"));
  assert.equal(src.sha,"ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba");
@@ -155,7 +170,7 @@ async function nativeExportFixture(pngBytes){
     code.replace("export async function exportProject","async function exportProject")+"\nreturn exportProject;};")
     .then(m=>({exportProject:m.make(async()=>JSZip,normalizeKeepOriginal,normalizeTranslationProfile)}));
   const template=JSON.parse(manifest);
-  const pages=template.pages.map((p,i)=>({...p,id:i===12?"p_việt test":i===13?"p.chapter 14":"p_other_"+i,
+  const pages=template.pages.map((p,i)=>({...p,id:i===12?"[Ch. 1] #13 (2) • Việt":i===13?"[Ch. 14].clean":"p_other_"+i,
     mime:"image/png",imageBlob:new Blob([pngBytes],{type:"image/png"}),cleanBlob:i%2?new Blob([pngBytes],{type:"image/png"}):null,
   }));
   const output=new Uint8Array(await (await exportProject({...template,version:undefined,app:undefined,pages})).arrayBuffer());
@@ -164,7 +179,7 @@ async function nativeExportFixture(pngBytes){
   assert.deepEqual(Object.keys(valid.files).slice(-1),["project.json"]);
   const table=api.indexZip(output);
   const actual=api.chosenPages(JSON.parse(new TextDecoder().decode(await api.unpack(output,table,"project.json",8*1024*1024))));
-  assert.equal(actual.map(p=>p.path).join(","),"images/p_việt test.png,images/p.chapter 14.png");
+  assert.equal(actual.map(p=>p.path).join(","),"images/[Ch. 1] #13 (2) • Việt.png,images/[Ch. 14].clean.png");
   for(const p of actual)assert.deepEqual(await api.unpack(output,table,p.path,32*1024*1024),new Uint8Array(pngBytes));
   // Independent ZIP reader verifies extra records before two targeted mutations
   // exercise the actual preflight. Neither mutation is used as a normal fixture.

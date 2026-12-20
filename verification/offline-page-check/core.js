@@ -4,15 +4,20 @@ function stop(code){throw new Error(code);}
 function range(b, p, n){if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||p<0||n<0||p+n>b.length)stop("zip-structure");}
 function u16(b,p){range(b,p,2);return b[p]+256*b[p+1];}
 function u32(b,p){range(b,p,4);return (b[p]+256*b[p+1]+65536*b[p+2]+16777216*b[p+3])>>>0;}
-const IMAGE_PATH=/^images\/([\p{L}\p{N}_-](?:[\p{L}\p{M}\p{N}_. -]{0,98}[\p{L}\p{M}\p{N}_-])?)\.(png|jpg|webp)$/u;
-function imagePath(name,original=false){
- if(typeof name!=="string"||name!==name.normalize("NFC")||/[\r\n]/.test(name))return false;
- const match=IMAGE_PATH.exec(name);
- return !!match&&match[0]===name&&(!original||!match[1].toLowerCase().endsWith(".clean"));
+// These are opaque keys into an in-memory ZIP index, never filesystem paths
+// or URLs. Preserve exact spelling for lookup, folding only to reject aliases.
+function imagePathProblem(name){
+ if(typeof name!=="string"||!name.startsWith("images/"))return "zip-name-scope";
+ const base=name.slice(7), trimmed=base.trim();
+ if(!trimmed||trimmed==="."||trimmed==="..")return "zip-name-basename";
+ if(/[\/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(base))return "zip-name-unsafe-char";
+ if(name.length>408)return "zip-name-length";
+ return null;
 }
-function nameKey(name){return name.toUpperCase().normalize("NFC");}
+function imagePath(name){return imagePathProblem(name)===null;}
+function nameKey(name){return name.normalize("NFC").toUpperCase().normalize("NFC");}
 function pathHeader(b,p,len,extra,flags){
- if(len<1||len>408)stop("zip-name-grammar");
+ if(len<1||len>408)stop("zip-name-length");
  range(b,p,len+extra);
  const raw=b.subarray(p,p+len);
  const unicode=raw.some(byte=>byte>127);
@@ -20,7 +25,10 @@ function pathHeader(b,p,len,extra,flags){
  let name;
  try{name=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);}
  catch{stop("zip-name-encoding");}
- if(!(name==="project.json"||name==="images/"||imagePath(name)))stop("zip-name-grammar");
+ if(name!=="project.json"&&name!=="images/"){
+  const problem=imagePathProblem(name);
+  if(problem)stop(problem);
+ }
  // The sole newly supported extension is JSZip's native Unicode Path
  // extra field (0x7075, version 1, CRC32 of raw filename, identical UTF-8).
  if(!unicode&&extra!==0)stop("zip-extra-unsupported");
@@ -109,7 +117,7 @@ function chosenPages(meta){
  if(meta?.version!==1||meta.app!=="manga-translator"||!Array.isArray(meta.pages)||meta.pages.length<14||meta.pages.length>5000)stop("unsupported-project");
  const pages=[13,14].map(page=>{
   const p=meta.pages[page-1];
-  if(!p||!imagePath(p.imageFile,true)||
+  if(!p||!imagePath(p.imageFile)||
     ![p.width,p.height].every(v=>Number.isSafeInteger(v)&&v>0&&v<=8192)||p.width*p.height>8000000||
     !Array.isArray(p.regions)||p.regions.length>2000||(p.keepOriginal!=null&&typeof p.keepOriginal!=="boolean"))stop("unsupported-target-page");
   const n=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
@@ -120,6 +128,16 @@ function chosenPages(meta){
     style:{keep:r?.style?.keep===true,eraseMode:["text","none"].includes(r?.style?.eraseMode)?r.style.eraseMode:null,fill:r?.style?.fill!==false}
   }))};
  });
- if(nameKey(pages[0].path)===nameKey(pages[1].path))stop("duplicate-target-entry");
+ const keys=new Map(pages.map(({page,path})=>[nameKey(path),page-1]));
+ if(keys.size!==pages.length)stop("duplicate-target-entry");
+ // A basename may literally end in .clean. Its role comes from the manifest,
+ // not from suffix guessing; any cross-page or cleaned-image alias abstains.
+ for(const [index,entry] of meta.pages.entries()){
+  if(imagePath(entry?.imageFile)){
+   const owner=keys.get(nameKey(entry.imageFile));
+   if(owner!==undefined&&owner!==index)stop("duplicate-target-entry");
+  }
+  if(imagePath(entry?.cleanFile)&&keys.has(nameKey(entry.cleanFile)))stop("zip-image-role-alias");
+ }
  return pages;
 }

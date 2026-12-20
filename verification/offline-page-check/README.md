@@ -36,12 +36,21 @@ print paths, file names, archive text, or raw error strings. For a ZIP
 refusal it adds only a fixed bookkeeping code, such as `zip-name-alias` or
 `zip-extra-unsupported`. A report of that code does not require sharing the file.
 
-The reader accepts the native exporter's flat, NFC page IDs with benign
-interior spaces, dots and Unicode letters. The only accepted extra field
-is JSZip's own version-1 UTF-8 path copy with matching CRC and bytes in both
-headers; a different extra, normalized/case alias, path component outside
-`images/`, or `.clean` chosen as the original is rejected. Node tests cover
-220 finite path cases and mutate the native Unicode extra kind/CRC; the
-hosted Chrome gate reads a freshly generated synthetic Manga project using
-the exact pinned `exportProject` function and installed JSZip 3.10.2. Real
-unsupported project variants still abstain, without identifying any entry.
+The reader accepts flat opaque basenames under `images/`, including the
+native exporter's brackets, punctuation and Unicode labels. Exact names
+are used solely as in-memory keys; there is no path extraction, URL
+construction, decoding of percent escape sequences, or rendering of
+names. Canonical Unicode/case aliases, empty/relative components,
+embedded separators, control characters, and other entry locations
+still abstain. Names keep the existing ZIP header size limit. The only
+accepted optional extra is JSZip's native version-1 UTF-8 path copy,
+with exact local/central bytes and checksum. Original/image roles come
+from manifest fields, not the literal `.clean` suffix; the two target
+originals must not alias any other original or any declared clean image.
+The original gets the same PNG-only check before use.
+
+Node tests check 135 finite path cases, 28 role-reference controls, and
+native Unicode-header mutations. The hosted Chrome gate covers a fresh
+synthetic export from the pinned exporter with a punctuation-rich page
+ID and a legitimate original basename ending in `.clean.png`. A refusal
+reports only static scope, basename, length, character or alias codes.
