@@ -20,5 +20,68 @@
     "screentone-dev-01-expected.png": "786670983b72949c85eefb405cfe7bfa473093d23d2ef54603129377665680a5",
     "screentone-dev-01-labels.png": "86f5ed3a3b4a9851c210f31303ca815c5acc657d295bf23874b572004bbc250b",
     "screentone-dev-01-source.png": "304dcd70804c28884611118b55994b527185cd3187c111fba003d9ec6a907f34"
+  },
+  "outsideBalloon": {
+    "purpose": "Supplemental documentation pairs, not benchmark corpus inputs.",
+    "width": 160,
+    "height": 104,
+    "text": "BAM!",
+    "balloonBounds": [
+      13,
+      13,
+      53,
+      31
+    ],
+    "labelColors": {
+      "glyph": [
+        54,
+        224,
+        241
+      ],
+      "protected": [
+        242,
+        74,
+        93
+      ],
+      "other": [
+        24,
+        30,
+        38
+      ]
+    },
+    "fixtures": [
+      {
+        "id": "outside-dark-on-light",
+        "ink": 0,
+        "background": 255,
+        "eraseBounds": [
+          79,
+          59,
+          48,
+          14
+        ],
+        "glyphPixelCount": 248
+      },
+      {
+        "id": "outside-light-on-dark",
+        "ink": 255,
+        "background": 0,
+        "eraseBounds": [
+          79,
+          59,
+          48,
+          14
+        ],
+        "glyphPixelCount": 248
+      }
+    ],
+    "pngSha256": {
+      "outside-dark-on-light-source.png": "99a790f011ea406fd0da7b0464d861201dd2c9ef94a26cd99780beb0140d0b2a",
+      "outside-dark-on-light-expected.png": "3287391761f4e2fbfbb2724042391ef6f5c4ccd24ceb16765ccf1bf2c93daaf9",
+      "outside-dark-on-light-labels.png": "ed91c5ea3d5f4d82b7f5ab50d71fc611c4f7e1302f369a0880fae17acdceea75",
+      "outside-light-on-dark-source.png": "33ef72771dc95b74780ee971f42096868e573c8b590245dc7bd0ac5b849a90a3",
+      "outside-light-on-dark-expected.png": "d9dbfebb35aa5c21a5626d88131a5dcda42744108705cb84a6503d2437612c68",
+      "outside-light-on-dark-labels.png": "ed91c5ea3d5f4d82b7f5ab50d71fc611c4f7e1302f369a0880fae17acdceea75"
+    }
   }
 }

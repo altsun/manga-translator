@@ -28,3 +28,23 @@ where masks are identical). All nine PNGs independently decoded to the
 exact corpus pixels: 62,208 pixels total, with no ancillary chunks.
 The [corpus verifier](../check-corpus.mjs) still validates the authoritative
 fixture partition and raster invariants.
+
+## Lettering outside a balloon
+
+These two matched **160 × 104** supplemental examples use identical geometry
+and opposite polarity. The target is the detached `BAM!` lettering, not the
+ellipsis inside the balloon or the nearby action lines. They are not part of
+`createCorpus()`, the 100-crop benchmark, or the reserved split.
+
+| Fixture | Original | Expected clean raster | Pixel labels |
+| --- | --- | --- | --- |
+| Black lettering on white | ![outside-dark-on-light: source](outside-dark-on-light-source.png) | ![outside-dark-on-light: expected clean raster](outside-dark-on-light-expected.png) | ![outside-dark-on-light: pixel labels](outside-dark-on-light-labels.png) |
+| White lettering on black | ![outside-light-on-dark: source](outside-light-on-dark-source.png) | ![outside-light-on-dark: expected clean raster](outside-light-on-dark-expected.png) | ![outside-light-on-dark: pixel labels](outside-light-on-dark-labels.png) |
+
+In each pair, exactly **248 source pixels** differ from the expected raster,
+and every changed pixel is marked cyan. The red balloon, ellipsis, border,
+and action lines must stay unchanged. The two cases use identical labels.
+The [manifest](manifest.json) provides the shared image size, target bounds
+(zero-based `[x, y, width, height]`), label colors, and SHA-256 digests.
+All six PNGs were independently decoded and checked (99,840 pixels in total).
+These expected images are references, not app outputs or performance results.
