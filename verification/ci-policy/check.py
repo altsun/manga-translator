@@ -12,6 +12,9 @@ EXPECTED_RUNS = [
     "npm test",
     "npm run verify:formal",
     "npm run verify:cleanup-browser -- --split all",
+    "node verification/cleanup-baseline/check-line-mask.mjs\n"
+    "node verification/cleanup-baseline/check-line-mask-mutations.mjs\n"
+    "npm run verify:cleanup-browser -- --line-mask\n",
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
     "node verification/translation-display/check.mjs",
@@ -95,6 +98,9 @@ def main():
         lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"persist-credentials": True}),
         lambda w: w["jobs"]["verify"]["steps"].pop(3),
         lambda w: w["jobs"]["verify"]["steps"][5].update({"run": "npm run verify:cleanup-browser -- --split dev"}),
+        lambda w: w["jobs"]["verify"]["steps"][6].update({
+            "run": w["jobs"]["verify"]["steps"][6]["run"].replace("--line-mask", "--split holdout"),
+        }),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
     ]
     for mutate in mutants:
