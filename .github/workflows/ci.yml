@@ -33,6 +33,8 @@ jobs:
         run: npm test
       - name: Verify formal models
         run: npm run verify:formal
+      - name: Measure the synthetic cleanup baseline in Chrome
+        run: npm run verify:cleanup-browser -- --split all
       - name: Verify control heights
         run: npm run verify:controls
       - name: Verify ink masks
