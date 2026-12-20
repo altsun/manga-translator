@@ -8,7 +8,7 @@ import {deflateSync} from "node:zlib";
 import JSZip from "jszip";
 import {exportProject, importProject, preflightProjectExportPages} from "../../src/project.js";
 import {exportWorkspaceProject, importWorkspaceProject} from "../../src/workspace.js";
-import {hydrateProject, makeChapter, makeProject} from "../../src/workspace-model.js";
+import {hydrateProject, makeChapter, makeProject, withLegacyPendingExportIds} from "../../src/workspace-model.js";
 
 assert.equal(JSZip.version,"3.10.2");
 const priorZip=globalThis.JSZip,priorReader=globalThis.FileReader;
@@ -193,6 +193,109 @@ async function legacyPendingRoundTrip(backup){
  }
  return cases;
 }
+// Exhaust a bounded family with known collision-prefix lengths. Existing IDs
+// are reserved even when they appear in a later chapter. The oracle is the
+// first missing member of an explicitly constructed consecutive prefix.
+function verifyLegacyIdPlan(plan){
+ let cases=0;
+ for(const missing of [undefined,null,""])for(const prefix of [0,1,2,3])
+ for(const secondMissing of [undefined,null,""])for(const occupied of [false,true]){
+  const first={pending:true,id:missing,readerPageId:"r1",readerIndex:0};
+  const second={pending:true,id:secondMissing,readerPageId:"r2",readerIndex:1};
+  const existing=Array.from({length:prefix},(_v,i)=>({
+   id:i===0?"legacy-pending:1:1":`legacy-pending:1:1:${i}`,pending:true,
+  }));
+  if(occupied)existing.push({id:"legacy-pending:1:2",pending:true});
+  const chapters=[{pages:[first,second]},{pages:existing}];
+  const before=structuredClone(chapters);
+  const ids=[prefix===0?"legacy-pending:1:1":`legacy-pending:1:1:${prefix}`,
+   occupied?"legacy-pending:1:2:1":"legacy-pending:1:2"];
+  const prepared=plan(chapters);
+  assert.deepEqual(prepared[0].pages,[{...first,id:ids[0]},{...second,id:ids[1]}]);
+  assert.deepEqual(prepared[1].pages,existing);
+  assert.equal(new Set(prepared.flatMap(c=>c.pages.map(p=>p.id))).size,2+existing.length);
+  assert.deepEqual(chapters,before,"export must not mutate source");
+  assert.deepEqual(plan(chapters),prepared,"same input must assign same IDs");
+  assert.deepEqual(plan(prepared),prepared,"repair is idempotent");
+  cases++;
+ }
+ // These are deliberately not repairable: preserve them for strict preflight.
+ for(const broken of [
+  {pending:false},{pending:true,id:7},{pending:true,imageBlob:makeBlob(original)},
+  {pending:true,cleanBlob:makeBlob(pencil)},{pending:true,id:"existing"},
+ ]){
+  const input=[{pages:[broken]}];
+  assert.deepEqual(plan(input),input);
+  cases++;
+ }
+ return cases;
+}
+
+async function legacyIdRoundTrip(backup, oldReader){
+ let cases=0;
+ for(const missing of [undefined,null,""])for(const pending of legacyTruthy){
+  const outer=await zip(backup), manifest=await meta(outer);
+  const placeholder=manifest.chapters[0].pages[1];
+  placeholder.pending=pending;
+  placeholder.id=missing;
+  placeholder.readerPageId="reader-gap";
+  placeholder.readerIndex=1;
+  const collision="legacy-pending:1:2";
+  const later=manifest.chapters[1];
+  later.pages[0].id=collision;
+  later.activePageId=collision;
+  later.pages.push({id:collision+":1",pending:true});
+  const laterInner=await JSZip.loadAsync(await outer.file(later.chapterFile).async("uint8array"));
+  const laterManifest=await meta(laterInner);
+  laterManifest.pages[0].id=collision;
+  laterManifest.activeId=collision;
+  laterInner.file("project.json",JSON.stringify(laterManifest));
+  outer.file(later.chapterFile,await laterInner.generateAsync({type:"blob"}));
+  manifest.chapters[2].pages=[{pending:true,id:null,readerPageId:"only-gap"},
+   {pending:true,id:""}];
+  outer.file("project.json",JSON.stringify(manifest));
+  const historical=await outer.generateAsync({type:"blob"});
+  if(oldReader){
+   const legacy=await oldReader.importWorkspaceProject(historical,expectDecode);
+   assert.equal(legacy.chapters[0].pages[1].id,missing);
+   assert.equal(Boolean(legacy.chapters[0].pages[1].pending),true);
+  }
+  const restored=await importWorkspaceProject(historical,expectDecode);
+  assert.equal(restored.chapters[0].pages[1].id,missing);
+  assert.equal(restored.chapters[0].pages[1].pending,true);
+  const metadataSnapshot=()=>JSON.stringify(restored.chapters.map(c=>({...c,pages:c.pages.map(
+   ({imageBlob,cleanBlob,thumb,...p})=>p)})));
+  const refs=()=>restored.chapters.flatMap(c=>c.pages.flatMap(p=>[p.imageBlob,p.cleanBlob,p.thumb]));
+  const before=metadataSnapshot(),beforeRefs=refs();
+  const rewritten=await exportWorkspaceProject(restored);
+  const after=await meta(await zip(rewritten));
+  const expected=[["cover",collision+":2","cover.clean"],[collision,collision+":1"],
+   ["legacy-pending:3:1","legacy-pending:3:2"]];
+  assert.deepEqual(after.chapters.map(c=>c.pages.map(p=>p.id)),expected);
+  assert.deepEqual(after.chapters.map(c=>c.pages.map(p=>p.pending)),[[false,true,false],[false,true],[true,true]]);
+  assert.equal(after.chapters[2].chapterFile,null);
+  assert.equal(after.activeChapterId,"chapter-one");assert.equal(after.activeId,"cover.clean");
+  assert.equal(metadataSnapshot(),before);
+  assert.ok(refs().every((ref,i)=>ref===beforeRefs[i]));
+  const repeat=await meta(await zip(await exportWorkspaceProject(restored)));
+  assert.deepEqual(repeat.chapters,after.chapters);
+  for(const reader of [importWorkspaceProject,...(oldReader?[oldReader.importWorkspaceProject]:[])]){
+   const reopened=await reader(rewritten,expectDecode);
+   assert.deepEqual(reopened.chapters.map(c=>c.pages.map(p=>p.id)),expected);
+   const gap=reopened.chapters[0].pages[1];
+   assert.equal(gap.imageBlob,null);assert.equal(gap.readerPageId,"reader-gap");assert.equal(gap.readerIndex,1);
+   assert.equal(reopened.activeId,"cover.clean");
+   assert.equal(reopened.chapters[0].pages[0].regions[0].text,marker.text);
+   for(const [p,data] of [[reopened.chapters[0].pages[0].imageBlob,original],
+    [reopened.chapters[0].pages[0].cleanBlob,pencil],
+    [reopened.chapters[0].pages[2].imageBlob,other],[reopened.chapters[1].pages[0].imageBlob,last]])
+    assert.deepEqual(await bytes(p),data);
+  }
+  cases++;
+ }
+ return cases;
+}
+
 function invalidWorkspace(value){
  const good=makeChapter({id:"valid"}),bad=makeChapter({id:"bad"});
  good.pages=[page("present",original)];
@@ -205,6 +308,8 @@ try{
  assert.equal(verifyPendingHydration(hydrateProject),13);
  assert.equal(await legacyPendingRoundTrip(backup),40);
  await historicalFixture();
+ assert.equal(verifyLegacyIdPlan(withLegacyPendingExportIds),77);
+ let previousWorkspace;
  // Optional full old-loader/new-archive cross-check using the unchanged checked-out graph.
  if(process.env.MANGA_HISTORICAL_READER){
   const root=resolve(process.env.MANGA_HISTORICAL_READER,"src");
@@ -215,7 +320,7 @@ try{
    const content=await readFile(resolve(root,file));
    assert.equal(createHash("sha1").update("blob "+content.length+"\0").update(content).digest("hex"),gitBlob);
   }
-  const previousWorkspace=await import(pathToFileURL(resolve(root,"workspace.js")));
+  previousWorkspace=await import(pathToFileURL(resolve(root,"workspace.js")));
   const previousProject=await import(pathToFileURL(resolve(root,"project.js")));
   const restored=await previousWorkspace.importWorkspaceProject(backup,expectDecode);
   const before=await zip(backup);
@@ -230,6 +335,7 @@ try{
    [legacy.pages[0].cleanBlob,pencil],[legacy.pages[1].imageBlob,other]])assert.deepEqual(await bytes(p),data);
   console.log("Verified unchanged historical v1 and v2 importers on new synthetic exports.");
  }
+ assert.equal(await legacyIdRoundTrip(backup,previousWorkspace),24);
  const validWorkspaceVersion=await meta(await zip(backup));assert.equal(validWorkspaceVersion.version,2);
  // A rejected later chapter must not touch the ZIP constructor at all.
  let opened=0;
@@ -239,6 +345,14 @@ try{
    await assert.rejects(()=>exportWorkspaceProject(invalidWorkspace(original)),{code:"export-original-blob"});
   const duplicate=invalidWorkspace(makeBlob(last));duplicate.chapters[1].pages[1].id="kept";
   await assert.rejects(()=>exportWorkspaceProject(duplicate),{code:"export-page-id"});
+  for(const broken of [
+   {pending:false,id:undefined},{pending:true,id:7},{pending:true,id:null,imageBlob:makeBlob(original)},
+   {pending:true,id:"",cleanBlob:makeBlob(pencil)},{pending:true,id:"kept"},
+  ]){
+   const invalid=invalidWorkspace(makeBlob(last));
+   invalid.chapters[1].pages[1]={...broken};
+   await assert.rejects(()=>exportWorkspaceProject(invalid),{code:"export-page-id"});
+  }
   assert.equal(opened,0);
  }finally{globalThis.JSZip=JSZip;}
 
@@ -259,7 +373,17 @@ try{
  const rawPending=await mutate("../../src/workspace-model.js",
   "pending: Boolean(page.pending),","pending: page.pending,");
  assert.throws(()=>verifyPendingHydration(rawPending.hydrateProject),{code:"ERR_ASSERTION"});
- console.log("2048 admission states, 13 placeholder states, 40 legacy native round trips, four defective-export controls passed.");
+ const noRepair=await mutate("../../src/workspace.js",
+  "withLegacyPendingExportIds(project.chapters)","project.chapters");
+ const legacyProject=makeProject({chapters:[{...waiting,pages:[{pending:true}]}]});
+ await assert.rejects(()=>noRepair.exportWorkspaceProject(legacyProject),{code:"export-page-id"});
+ const noReservation=await mutate("../../src/workspace-model.js",
+  'if (typeof page?.id === "string" && page.id.length) used.add(page.id);',"void page;");
+ assert.throws(()=>verifyLegacyIdPlan(noReservation.withLegacyPendingExportIds),{code:"ERR_ASSERTION"});
+ const noPendingGuard=await mutate("../../src/workspace-model.js",
+  "page?.pending !== true || ","");
+ assert.throws(()=>verifyLegacyIdPlan(noPendingGuard.withLegacyPendingExportIds),{code:"ERR_ASSERTION"});
+ console.log("2048 admission states, 13 placeholder states, 40 legacy marker and 24 missing-ID native round trips, 77 allocation cases, seven defective-export controls passed.");
 }finally{
  if(priorZip===undefined)delete globalThis.JSZip;else globalThis.JSZip=priorZip;
  if(priorReader===undefined)delete globalThis.FileReader;else globalThis.FileReader=priorReader;

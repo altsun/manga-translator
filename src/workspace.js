@@ -13,6 +13,7 @@ import {
   projectAssets,
   projectMetadata,
   projectSummary,
+  withLegacyPendingExportIds,
 } from "./workspace-model.js";
 
 const DB_NAME = "manga-translator-v2";
@@ -263,9 +264,10 @@ async function archiveFormat(file) {
  */
 export async function exportWorkspaceProject(project) {
   // Check every chapter before allocating a ZIP or serializing chapter 1.
-  const readyChapters = project.chapters.map((chapter, index) =>
+  const chapters = withLegacyPendingExportIds(project.chapters);
+  const readyChapters = chapters.map((chapter, index) =>
     preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
-  const meta = projectMetadata(project);
+  const meta = projectMetadata({ ...project, chapters });
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   for (const [index, chapter] of meta.chapters.entries()) {
