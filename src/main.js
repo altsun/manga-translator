@@ -134,7 +134,7 @@ import {
   importWorkspaceProject,
   listProjectSummaries,
   loadProjectById,
-  persistProject,
+  persistProject as persistWorkspaceProject,
   restoreWorkspace,
   setLastProjectId,
 } from "./workspace.js";
@@ -329,6 +329,25 @@ function applyTheme(mode) {
 }
 
 let state = makeProject();
+let refusedRestoreDraft = null;
+let refusedRestoreChapters = null;
+function recoveryChapterSignature(project) {
+  return JSON.stringify((project.chapters || []).map((chapter) =>
+    [chapter.id, chapter.kind, chapter.title, chapter.number]));
+}
+function hasAuthoredWorkspaceContent(project) {
+  return Boolean((project.name || "").trim() || projectRealPages(project).length
+    || (project === refusedRestoreDraft && recoveryChapterSignature(project) !== refusedRestoreChapters)
+    || [project.glossary, project.tm, project.styles, project.palette, project.profileHistory]
+      .some((rows) => Array.isArray(rows) && rows.length));
+}
+async function persistProject(project, { explicit = false } = {}) {
+  // Only an empty recovery draft can be skipped. Metadata refreshes are
+  // not authored content; user work, including glossary rows, survives handoff.
+  if (project === refusedRestoreDraft && !explicit && !hasAuthoredWorkspaceContent(project)) return;
+  await persistWorkspaceProject(project);
+  if (project === refusedRestoreDraft) refusedRestoreDraft = null;
+}
 let selectedId = null;
 let drawMode = false;
 let busy = false;
@@ -610,11 +629,12 @@ function applySuggestedLimits(modelId) {
 
 let geminiModelsLoaded = false;
 async function refreshGeminiModels() {
+  const project = state;
   const key = (els.geminiKey.value || "").trim();
   if (!key) return;
   try {
     const models = await listGeminiModels(key);
-    if (!models.length) return;
+    if (state !== project || !models.length) return;
     const keep = state.settings.geminiModel;
     els.geminiModel.innerHTML = models
       .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)} (${escapeHtml(m.id)})</option>`)
@@ -626,7 +646,7 @@ async function refreshGeminiModels() {
     geminiModelsLoaded = true;
     persistSoon();
   } catch (err) {
-    setStatus(`Không lấy được danh sách model Gemini: ${err.message}`);
+    if (state === project) setStatus(`Không lấy được danh sách model Gemini: ${err.message}`);
   }
 }
 
@@ -1242,7 +1262,7 @@ function renderChaptersUI() {
   }
 }
 
-async function activateProject(next, message = "") {
+async function activateProject(next, message = "", { rememberSelection = true } = {}) {
   if (!next) return;
   persistSoon.cancel();
   persistOnly.cancel();
@@ -1253,6 +1273,10 @@ async function activateProject(next, message = "") {
     dropCleanImage(page.id);
   }
   state = next;
+  if (!rememberSelection) {
+    refusedRestoreDraft = next;
+    refusedRestoreChapters = recoveryChapterSignature(next);
+  }
   selectedId = null;
   projectDirty = false;
   closeDrawers();
@@ -1302,7 +1326,7 @@ async function activateProject(next, message = "") {
   await renderActive();
   if (state.display.compare) renderResult();
   resetHistory();
-  setLastProjectId(state.id).catch(() => {});
+  if (rememberSelection) setLastProjectId(state.id).catch(() => {});
   if (message) setStatus(message, false, true);
   refreshIcons();
 }
@@ -1420,7 +1444,7 @@ async function renderLibrary() {
       if (row.id === state.id) { closeLibrary(); return; }
       open.disabled = true;
       try {
-        if (projectRealPages(state).length || (state.name || "").trim()) await persistProject(state);
+        if (hasAuthoredWorkspaceContent(state)) await persistProject(state);
         const next = await loadProjectById(row.id);
         if (!next) throw new Error("Project không còn tồn tại.");
         closeLibrary();
@@ -1550,6 +1574,7 @@ function closeTransferModal() {
   if (transferBusy) return;
   transferGeneration++;
   els.transferModal.classList.add("hidden");
+  showTransferMessage("");
   transferManifest = null;
   transferProject = null;
   transferSelected = new Set();
@@ -1570,11 +1595,137 @@ async function prepareTransferProject(manifest) {
   return { project: candidate, existing: false };
 }
 
+function isWorkspaceIdentityConflict(err) {
+  return err?.code === "workspace-duplicate-page-id";
+}
+
+function showTransferDestinationRecovery(err, { staleOpen = false } = {}) {
+  // A refused lookup ends this transfer. Do not keep a redeemed session or
+  // schedule a later takeover of the editor.
+  transferManifest = null;
+  transferProject = null;
+  transferProjectExisted = false;
+  transferSelected = new Set();
+  els.transferTitle.textContent = "Chưa mở được project cục bộ";
+  els.transferSummary.textContent = staleOpen
+    ? "Liên kết đã xác minh, nhưng cửa sổ này đang mở bản project cũ không còn trong Thư viện."
+    : err?.code === "reader-outgoing-save-pending"
+      ? "Project đang mở còn thay đổi chờ lưu. Trình dịch vẫn giữ project đó; hãy chờ lưu xong rồi tạo liên kết mới."
+      : isWorkspaceIdentityConflict(err)
+      ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
+      : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
+  els.transferChapterList.replaceChildren();
+  els.transferTools.classList.add("hidden");
+  showTransferMessage("Hãy lưu hoặc xuất các thay đổi đang mở. Kiểm tra project trong Thư viện; chỉ xoá project khi có bản sao mở được. Sau khi xử lý, hãy mở lại trình dịch và tạo liên kết mới từ manga-reader.", "error");
+  updateTransferControls();
+}
+
+function isStaleOpenTransferDestination(project, existing) {
+  return !existing && state !== project && state.id === project.id;
+}
+
+// Freeze editor interaction while checkpointing. Reload even when the
+// pre-checkpoint destination has the same ID as the outgoing editor object.
+async function activateReaderDestination(project, existing, generation, nameHint = "") {
+  if (generation !== transferGeneration) return null;
+  if (state === project) return project;
+  if (!projectOpen.begin()) throw new Error("Đang mở project khác. Hãy lưu công việc và tạo liên kết mới.");
+  const outgoing = state;
+  const wasInert = document.body.inert;
+  let ready = null;
+  document.body.inert = true;
+  projectOpen.seal();
+  try {
+    settlePendingTm(outgoing);
+    await persistProject(outgoing);
+    if (generation !== transferGeneration || state !== outgoing) return null;
+    const next = existing ? await loadProjectById(project.id) : project;
+    if (generation !== transferGeneration || state !== outgoing) return null;
+    if (!next) throw new Error("Project đích không còn trong Thư viện.");
+    if (!(next.name || "").trim() && nameHint) next.name = nameHint;
+    // Deferrals still belong to the outgoing editor at this exact point.
+    // Do not turn them into writes to the new destination. The importer
+    // already checkpoints a newly selected destination before chapter work.
+    if (projectOpen.hasDeferred) {
+      throw Object.assign(new Error("Project đang mở có thay đổi chờ lưu."), { code: "reader-outgoing-save-pending" });
+    }
+    // activateProject changes state before its first await. Keep the gate
+    // in saving phase while the new editor renders so new deferrals survive.
+    await activateProject(next, "Đang mở project từ manga-reader…");
+    if (state !== next) return null;
+    ready = next;
+    return next;
+  } finally {
+    const pending = projectOpen.finish();
+    document.body.inert = wasInert;
+    // A refused checkpoint keeps old work on its original editor. Replay
+    // destination work only after activation completed on that same object.
+    if (state === outgoing || (ready && state === ready)) {
+      if (pending.includes("save")) void schedulePersist();
+      else {
+        if (pending.includes("metadata")) persistOnly();
+        if (pending.includes("history")) commitSoon();
+      }
+    }
+  }
+}
+
+async function openRedeemedTransfer(manifest, generation) {
+  if (generation !== transferGeneration) return;
+  let prepared;
+  try {
+    prepared = await prepareTransferProject(manifest);
+  } catch (err) {
+    if (generation !== transferGeneration) return;
+    showTransferDestinationRecovery(err);
+    return;
+  }
+  if (generation !== transferGeneration) return;
+  let { project, existing } = prepared;
+  if (isStaleOpenTransferDestination(project, existing)) {
+    showTransferDestinationRecovery(null, { staleOpen: true });
+    return;
+  }
+  if (existing) {
+    try {
+      project = await activateReaderDestination(project, true, generation, manifest.manga.title);
+    } catch (err) {
+      if (generation === transferGeneration) showTransferDestinationRecovery(err);
+      return;
+    }
+    if (!project || generation !== transferGeneration) return;
+  }
+  showTransferMessage("");
+  transferManifest = manifest;
+  transferProject = project;
+  transferProjectExisted = existing;
+  const initial = manifest.chapters.filter((chapter) => {
+    const status = readerChapterState(project, chapter.id);
+    return status.key !== "complete";
+  }).map((chapter) => chapter.id);
+  transferSelected = new Set(initial);
+  if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
+    transferSelected = new Set([manifest.focusChapter]);
+  }
+  els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
+  els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
+    existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
+  }`;
+  els.transferTools.classList.remove("hidden");
+  renderTransferPicker();
+}
+
 async function handleTransferHash() {
   const hash = location.hash || "";
   if (!hash.includes("readerTransfer=")) return;
-  const launch = parseTransferLaunchHash(hash);
   window.history.replaceState(null, "", location.pathname + location.search);
+  // A busy local handoff cannot adopt another redeemed session. Remove the
+  // raw code from the address bar but leave it unredeemed for an explicit reopen.
+  if (projectOpen.active) {
+    setStatus("Đang chuyển project. Khi thao tác xong, hãy mở lại liên kết gốc: mã này chưa được đổi.");
+    return;
+  }
+  const launch = parseTransferLaunchHash(hash);
   if (transferBusy || busy) {
     alert("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết chuyển từ manga-reader.");
     return;
@@ -1591,27 +1742,7 @@ async function handleTransferHash() {
   try {
     els.transferSummary.textContent = "Đang đổi mã dùng một lần thành phiên nhập…";
     const manifest = await redeemTransfer(launch.readerOrigin, launch.code);
-    if (generation !== transferGeneration) return;
-    const { project, existing } = await prepareTransferProject(manifest);
-    if (generation !== transferGeneration) return;
-    transferManifest = manifest;
-    transferProject = project;
-    transferProjectExisted = existing;
-    const initial = manifest.chapters.filter((chapter) => {
-      const status = readerChapterState(project, chapter.id);
-      return status.key !== "complete";
-    }).map((chapter) => chapter.id);
-    transferSelected = new Set(initial);
-    if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
-      transferSelected = new Set([manifest.focusChapter]);
-    }
-    els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
-    els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
-      existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
-    }`;
-    els.transferTools.classList.remove("hidden");
-    renderTransferPicker();
-    if (existing) await activateProject(project);
+    await openRedeemedTransfer(manifest, generation);
   } catch (err) {
     if (generation !== transferGeneration) return;
     els.transferTitle.textContent = "Không mở được liên kết chuyển";
@@ -1622,23 +1753,24 @@ async function handleTransferHash() {
 
 async function startTransferImport() {
   if (transferBusy || !transferManifest || !transferProject) return;
+  if (isStaleOpenTransferDestination(transferProject, transferProjectExisted)) {
+    showTransferDestinationRecovery(null, { staleOpen: true });
+    return;
+  }
   const selectedIds = transferManifest.chapters
     .map((chapter) => chapter.id)
     .filter((id) => transferSelected.has(id));
   if (!selectedIds.length) return;
-  const project = transferProject;
+  let project = transferProject;
   const generation = transferGeneration;
   transferBusy = true;
   updateTransferControls();
   renderTransferPicker();
   setBusy(true);
   try {
-    if (state.id !== project.id) {
-      if (!transferProjectExisted) await persistProject(project);
-      await activateProject(project, "Đang mở project từ manga-reader…");
-    } else if (!transferProjectExisted) {
-      await persistProject(project);
-    }
+    project = await activateReaderDestination(project, transferProjectExisted, generation, transferManifest.manga.title);
+    if (!project || generation !== transferGeneration) return;
+    transferProject = project;
     transferProjectExisted = true;
     if (generation !== transferGeneration) return;
     project.name = project.name || transferManifest.manga.title || transferManifest.manga.slug;
@@ -6162,7 +6294,7 @@ function removePage(id) {
 async function saveProject() {
   setStatus("Đang lưu…", true);
   try {
-    await persistProject(state);
+    await persistProject(state, { explicit: true });
     setStatus("Đã lưu vào trình duyệt.", false, true);
   } catch (e) {
     setStatus(`Lỗi lưu: ${e.message}`);
@@ -6171,7 +6303,7 @@ async function saveProject() {
 
 async function newProject() {
   settlePendingTm(state);
-  if (projectRealPages(state).length || (state.name || "").trim()) {
+  if (hasAuthoredWorkspaceContent(state)) {
     try {
       await persistProject(state);
     } catch (err) {
@@ -6229,6 +6361,7 @@ async function loadProjectFile(file) {
   try {
     const next = await prepareSavedProject(file, async (archive) => {
       const candidate = await importWorkspaceProject(archive, undefined, {
+        forLocalStorage: true,
         onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
       });
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
@@ -6872,12 +7005,17 @@ async function boot() {
     restoreGeminiCooldown();
     setInterval(updateGeminiUsageUI, 5000);
     await loadAppFonts();
+    let refusedLocalIdentity = false;
     const restored = await restoreWorkspace().catch((e) => {
+      refusedLocalIdentity = isWorkspaceIdentityConflict(e);
       console.warn(e);
       return null;
     });
     if (restored) {
       await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
+    } else if (refusedLocalIdentity) {
+      await activateProject(state, "", { rememberSelection: false });
+      setStatus("Project đã lưu có mã trang bị trùng. Project và lựa chọn trước đó vẫn được giữ. Mở Thư viện để chọn project khác hoặc nhập bản sao lưu còn mở được. Bấm Lưu nếu muốn giữ cài đặt của project trống hiện tại.");
     } else {
       await activateProject(state, "");
     }

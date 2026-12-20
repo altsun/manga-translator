@@ -28,3 +28,7 @@ This is a bounded configuration check, not a model of GitHub's event
 delivery or Cloudflare. It does not establish browser rendering, actual
 OCR, provider availability, or that GitHub Actions has been enabled for
 the fork. The workflow run for the PR is separate acceptance evidence.
+
+The workspace page-ID regression reuses the installed Chrome/ChromeDriver
+runner on the existing event/branch policy; removing it or substituting the
+unrelated cleanup benchmark is rejected by the workflow checker.

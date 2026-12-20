@@ -8,6 +8,7 @@ import {
   restore as restoreLegacyProject,
 } from "./project.js";
 import {
+  assertUniqueWorkspacePageIds,
   hydrateProject,
   migrateLegacyProject,
   projectAssets,
@@ -62,7 +63,11 @@ function nextRevision() {
 }
 
 async function writeProject(project) {
+  // Validate before touching storage, then again after the async open in
+  // case a caller changed the project while the DB was being opened.
+  assertUniqueWorkspacePageIds(project.chapters);
   const db = await openDB();
+  assertUniqueWorkspacePageIds(project.chapters);
   const expected = revisions.get(project) ?? null;
   const revision = nextRevision();
   const updatedAt = new Date().toISOString();
@@ -162,6 +167,9 @@ export async function loadProjectById(id) {
     requestResult(assets.index("projectId").getAll(IDBKeyRange.only(id))),
   ]);
   if (!stored) return null;
+  // An older app may already have collapsed two originals to one key.
+  // Do not silently show the surviving bytes as both originals.
+  assertUniqueWorkspacePageIds(stored.chapters || []);
   const project = hydrateProject(stored, records);
   project.sourceKey = stored.sourceKey || project.sourceKey;
   const assetsByPage = new Map(records.map((record) => [record.pageId, record]));
@@ -295,6 +303,10 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     return migrateLegacyProject(legacy);
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
+  // A ZIP can carry same-ID pages in separate nested archives safely. The
+  // editor opts in to local-storage admission before it checkpoints its
+  // currently open project or decompresses any nested chapter images.
+  if (options.forLocalStorage === true) assertUniqueWorkspacePageIds(data.chapters);
   const zip = await (await loadJSZip()).loadAsync(file);
   const candidate = hydrateProject(data, []);
   candidate.id = uid("project");

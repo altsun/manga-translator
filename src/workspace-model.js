@@ -210,6 +210,27 @@ export function projectMetadata(project) {
   };
 }
 
+// IndexedDB asset keys and restore lookups share one page-ID namespace per
+// project. Keep ID-less legacy placeholders, but never alias explicit IDs.
+export function assertUniqueWorkspacePageIds(chapters) {
+  const firstById = new Map();
+  for (const [chapterIndex, chapter] of chapters.entries()) {
+    if (!Array.isArray(chapter?.pages)) continue;
+    for (const [pageIndex, page] of chapter.pages.entries()) {
+      const id = page?.id;
+      if (typeof id !== "string" || !id) continue;
+      const where = `chương ${chapterIndex + 1}, trang ${pageIndex + 1}`;
+      const first = firstById.get(id);
+      if (first) {
+        const error = new Error(`Mã trang bị trùng (${first}; ${where}). Không thể dùng project này với bộ nhớ cục bộ.`);
+        error.code = "workspace-duplicate-page-id";
+        throw error;
+      }
+      firstById.set(id, where);
+    }
+  }
+}
+
 export function projectAssets(project) {
   const assets = [];
   for (const chapter of project.chapters) {
