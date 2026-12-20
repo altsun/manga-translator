@@ -242,6 +242,8 @@ export function hydrateProject(metadata, assets = []) {
       const asset = byPage.get(page.id);
       return {
         ...page,
+        // Older archives and local metadata used truthiness for placeholders.
+        pending: Boolean(page.pending),
         keepOriginal: normalizeKeepOriginal(page.keepOriginal),
         regions: Array.isArray(page.regions) ? page.regions : [],
         imageBlob: asset?.imageBlob || null,

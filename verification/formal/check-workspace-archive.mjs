@@ -8,7 +8,7 @@ import {deflateSync} from "node:zlib";
 import JSZip from "jszip";
 import {exportProject, importProject, preflightProjectExportPages} from "../../src/project.js";
 import {exportWorkspaceProject, importWorkspaceProject} from "../../src/workspace.js";
-import {makeChapter, makeProject} from "../../src/workspace-model.js";
+import {hydrateProject, makeChapter, makeProject} from "../../src/workspace-model.js";
 
 assert.equal(JSZip.version,"3.10.2");
 const priorZip=globalThis.JSZip,priorReader=globalThis.FileReader;
@@ -155,6 +155,44 @@ async function mutate(relative,search,replace){
  return import("data:text/javascript,"+encodeURIComponent(source.replace(search,replace)
   .replace(/from\s+"(\.\/[^"]+)"/g,(_all,p)=>"from "+JSON.stringify(new URL(p,url).href))));
 }
+const legacyTruthy=[true,"yes","false","0",1,-1,[],{}];
+const legacyFalsy=[false,"",0,null,undefined];
+function verifyPendingHydration(hydrate){
+ let cases=0;
+ for(const [values,wanted] of [[legacyTruthy,true],[legacyFalsy,false]])for(const value of values){
+  const raw={chapters:[{id:"legacy",pages:[{id:"fixture",pending:value}]}]};
+  const result=hydrate(raw).chapters[0].pages[0];
+  assert.equal(result.pending,wanted,"legacy placeholder truthiness must become canonical boolean");
+  assert.equal(raw.chapters[0].pages[0].pending,value,"hydration must not modify source metadata");
+  assert.equal(hydrate({chapters:[{id:"legacy",pages:[result]}]}).chapters[0].pages[0].pending,wanted);
+  cases++;
+ }
+ return cases;
+}
+async function legacyPendingRoundTrip(backup){
+ let cases=0;
+ for(const oldPending of legacyTruthy)for(const oldLoaded of legacyFalsy){
+  const input=await zip(backup),manifest=await meta(input);
+  manifest.chapters[0].pages[0].pending=oldLoaded;
+  manifest.chapters[0].pages[1].pending=oldPending;
+  input.file("project.json",JSON.stringify(manifest));
+  const restored=await importWorkspaceProject(await input.generateAsync({type:"blob"}),expectDecode);
+  const [loaded,waiting]=restored.chapters[0].pages;
+  assert.equal(loaded.pending,false);
+  assert.equal(waiting.pending,true);
+  assert.equal(waiting.imageBlob,null);
+  const rewritten=await zip(await exportWorkspaceProject(restored)),decoded=await meta(rewritten);
+  assert.deepEqual(decoded.chapters[0].pages.map(p=>[p.id,p.pending]),
+   [["cover",false],["waiting",true],["cover.clean",false]]);
+  const inner=await JSZip.loadAsync(await rewritten.file("chapters/0001.mtproj").async("uint8array"),{checkCRC32:true});
+  assert.deepEqual((await meta(inner)).pages.map(p=>p.id),["cover","cover.clean"]);
+  assert.deepEqual(await bytes(loaded.imageBlob),original);
+  loaded.imageBlob=null;
+  await assert.rejects(()=>exportWorkspaceProject(restored),{code:"export-original-blob"});
+  cases++;
+ }
+ return cases;
+}
 function invalidWorkspace(value){
  const good=makeChapter({id:"valid"}),bad=makeChapter({id:"bad"});
  good.pages=[page("present",original)];
@@ -164,6 +202,8 @@ function invalidWorkspace(value){
 try{
  assert.equal(verifyModel(preflightProjectExportPages),2048);
  const backup=await verifySerialized();
+ assert.equal(verifyPendingHydration(hydrateProject),13);
+ assert.equal(await legacyPendingRoundTrip(backup),40);
  await historicalFixture();
  // Optional full old-loader/new-archive cross-check using the unchanged checked-out graph.
  if(process.env.MANGA_HISTORICAL_READER){
@@ -216,7 +256,10 @@ try{
   "chapter.pages.filter(page => !page.pending && page.imageBlob));");
  const failedBackup=await silentlyOmit.exportWorkspaceProject(invalidWorkspace(null));
  await assert.rejects(()=>importWorkspaceProject(failedBackup,expectDecode),/Thiếu ảnh gốc của chương 2/);
- console.log("2048 bounded archive admission states, native v1/v2 round trips, three defective-export controls passed.");
+ const rawPending=await mutate("../../src/workspace-model.js",
+  "pending: Boolean(page.pending),","pending: page.pending,");
+ assert.throws(()=>verifyPendingHydration(rawPending.hydrateProject),{code:"ERR_ASSERTION"});
+ console.log("2048 admission states, 13 placeholder states, 40 legacy native round trips, four defective-export controls passed.");
 }finally{
  if(priorZip===undefined)delete globalThis.JSZip;else globalThis.JSZip=priorZip;
  if(priorReader===undefined)delete globalThis.FileReader;else globalThis.FileReader=priorReader;
