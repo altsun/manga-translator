@@ -1,6 +1,7 @@
 // Optional CI entry point using installed Chrome + ChromeDriver (no npm/browser downloads).
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -10,17 +11,19 @@ import { fileURLToPath } from "node:url";
 import { instrumentInpaint } from "./instrument-inpaint.mjs";
 
 const args = process.argv.slice(2);
-const candidate = args.length === 1 && args[0] === "--line-mask";
-const split = args.length === 0 || candidate ? "dev" : args[1];
+const candidate = args.length === 1 && ["--line-mask", "--line-mask-holdout"].includes(args[0]);
+const split = candidate ? (args[0] === "--line-mask" ? "dev" : "holdout") : (args[1] ?? "dev");
 if ((!candidate && args.length !== 0 && (args.length !== 2 || args[0] !== "--split")) ||
     !["dev", "holdout", "all"].includes(split)) {
-  throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all|--line-mask]");
+  throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all|--line-mask|--line-mask-holdout]");
 }
 const repo = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
 const roots = [resolve(repo, "src"), resolve(repo, "verification", "cleanup-baseline")];
 const probe = candidate ? "/verification/cleanup-baseline/line-probe.mjs"
   : "/verification/cleanup-baseline/browser-probe.mjs";
 const candidateSource = candidate && instrumentInpaint(await readFile(resolve(repo, "src/inpaint.js"), "utf8"));
+const selectorSha = candidate &&
+  createHash("sha256").update(await readFile(resolve(repo, "verification/cleanup-baseline/line-mask.mjs"))).digest("hex");
 const rejected = [];
 const server = createServer(async (req, res) => {
   const url = req.url ?? "";
@@ -148,7 +151,9 @@ try {
   assert.equal(new Set(r.rows.map(row => row.id)).size, expected, "duplicate output fixture IDs");
   if (candidate) {
     assert.equal(r.experiment, "flat-line-mask-v1");
-    assert.ok(r.rows.every(row => row.id.includes("-dev-")), "non-development case entered experiment");
+    assert.equal(r.split, split);
+    assert.ok(r.rows.every(row => row.id.includes(`-${split}-`)), "case entered wrong comparison split");
+    r.environment.selectorSha256 = selectorSha;
     for (const outcomes of Object.values(r.byCategory)) for (const key of ["baseline", "candidate"]) {
       const { accepted, missed, flagged } = outcomes[key];
       assert.equal(accepted + missed + flagged, expected / 5);

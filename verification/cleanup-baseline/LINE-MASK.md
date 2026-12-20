@@ -1,8 +1,8 @@
-# Flat line-mask pilot (development only)
+# Flat line-mask pilot (frozen, synthetic only)
 
 This experiment does not change runtime cleanup, load a model, contact a
-service, or edit a project. The candidate consumes only the 80 development
-fixtures, not the reserved 20. It accepts only single-region cases with the
+service, or edit a project. Development used 80 fixtures. The separately
+named holdout command below runs only the 20 reserved fixtures. It accepts only single-region cases with the
 same flat compositor as the unchanged baseline.
 
 ```sh
@@ -40,3 +40,38 @@ a measure of legibility; `glyphNotClean` reports a separate cleaned-pixel oracle
 - This is synthetic evidence, not a claim about real Japanese lettering,
   detached punctuation, textured balloons, multiple regions, LaMa, mobile or
   the reserved cases. Do not infer a whole-pipeline gain from the comparison.
+
+## Development decision and frozen holdout gate
+
+Development receipt: Actions run [50576851400](https://github.com/altsun/manga-translator/actions/runs/50576851400),
+Chrome 158.0.8127.88 on Linux x64, PR head `434972f` (the checkout merge
+commit adds no file changes). All 80 development cases reported an outcome;
+only 32 are paired flat PNG comparisons. Candidate selector p95 was 0.90 ms across
+all 80, not end-to-end or a speed comparison.
+
+| Dev category | Existing: accepted / missed / flagged | Candidate: accepted / missed / flagged | Paired result |
+| --- | --- | --- | --- |
+| Adjacent art | 0 / 16 / 0 | 16 / 0 / 0 | Protected damage 1,688 → 0; residue 0 → 0 |
+| Plain | 16 / 0 / 0 | 16 / 0 / 0 | No damage or exact residue in either |
+| Overlap | 16 / 0 / 0 | 0 / 0 / 16 | Candidate abstains; fallback remains untested |
+| Reversed | 0 / 0 / 16 | 0 / 0 / 16 | No identical flat output |
+| Screentone | 0 / 0 / 16 | 0 / 0 / 16 | No comparable output |
+
+**Decision:** advance only to a frozen synthetic holdout. The selector Git blob
+`00ed80759d1af3a24be175e443cc3bb7c0ac5ee5` is byte-identical to the development
+receipt. No threshold or selector changes use reserve outcomes. Before looking
+at the next results, require all four reserved adjacent-art and all four plain
+crops to be comparable and accepted, with no modified protected pixel and
+no more than 0.5% exact original-ink residue in each crop. Other categories
+are not credited as passed when they abstain; any unexpected comparable
+regression blocks promotion. If the gate fails, record a revision decision and
+keep these fixtures as regression evidence, rather than tuning or reusing them
+as a blind reserve for another candidate.
+
+```sh
+node verification/cleanup-baseline/chromedriver.mjs --line-mask-holdout > line-mask-holdout.json
+```
+
+This is not an integration decision. A future product gate would also need
+read-only real-page tests and evidence the existing route remains unchanged
+whenever the new selector abstains.

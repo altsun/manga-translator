@@ -89,14 +89,14 @@ function summarize(rows) {
 }
 
 export async function runLineBenchmark(split) {
-  if (split !== 'dev') throw new Error('line experiment is development-only');
+  if (!['dev', 'holdout'].includes(split)) throw new Error('compare one named split at a time');
   const { inpaintImage: instrumentedInpaint } = await import('/src/inpaint-benchmark-variant.js');
   const modelBoundary = new Error('offline benchmark: LaMa required');
   Object.defineProperty(globalThis, 'ort', { configurable: true, get() { throw modelBoundary; } });
   const rows = [];
 
   try {
-    for (const f of createCorpus({ split: 'dev' })) {
+    for (const f of createCorpus({ split })) {
       const { width, height } = f;
       const src = canvas(width, height);
       src.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.source), width, height), 0, 0);

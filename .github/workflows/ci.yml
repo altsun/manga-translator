@@ -40,6 +40,8 @@ jobs:
           node verification/cleanup-baseline/check-line-mask.mjs
           node verification/cleanup-baseline/check-line-mask-mutations.mjs
           npm run verify:cleanup-browser -- --line-mask
+      - name: Measure the frozen line mask on its reserved crops
+        run: npm run verify:cleanup-browser -- --line-mask-holdout
       - name: Verify control heights
         run: npm run verify:controls
       - name: Verify ink masks
