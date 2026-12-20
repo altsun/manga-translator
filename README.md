@@ -56,7 +56,7 @@ The static server (`scripts/serve.mjs`) sets **COOP/COEP** headers to enable mul
 
 - Models (detect ~11MB, inpaint ~60MB) are **downloaded once** and cached by the browser.
 - Offline translation downloads the opus-mt model (~100MB) on first use.
-- To use Gemini: get an API key at Google AI Studio → menu **⋯ → Translation source: Gemini** → paste the key (stored locally).
+- To use Gemini: get an API key at Google AI Studio → menu **⋯ → Translation source (Nguồn dịch cho nút “Dịch”) → Gemini** → paste the key (stored locally).
 
 ## Notes
 
