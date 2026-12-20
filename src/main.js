@@ -1242,7 +1242,7 @@ function renderChaptersUI() {
   }
 }
 
-async function activateProject(next, message = "") {
+async function activateProject(next, message = "", { rememberSelection = true } = {}) {
   if (!next) return;
   persistSoon.cancel();
   persistOnly.cancel();
@@ -1302,7 +1302,7 @@ async function activateProject(next, message = "") {
   await renderActive();
   if (state.display.compare) renderResult();
   resetHistory();
-  setLastProjectId(state.id).catch(() => {});
+  if (rememberSelection) setLastProjectId(state.id).catch(() => {});
   if (message) setStatus(message, false, true);
   refreshIcons();
 }
@@ -1550,6 +1550,7 @@ function closeTransferModal() {
   if (transferBusy) return;
   transferGeneration++;
   els.transferModal.classList.add("hidden");
+  showTransferMessage(""); // Release any redeemed session captured by the retry button.
   transferManifest = null;
   transferProject = null;
   transferSelected = new Set();
@@ -1568,6 +1569,71 @@ async function prepareTransferProject(manifest) {
     return { project: existing, existing: true };
   }
   return { project: candidate, existing: false };
+}
+
+function isWorkspaceIdentityConflict(err) {
+  return err?.code === "workspace-duplicate-page-id";
+}
+
+function showTransferDestinationRecovery(manifest, generation, err) {
+  els.transferTitle.textContent = "Chưa mở được project cục bộ";
+  els.transferSummary.textContent = isWorkspaceIdentityConflict(err)
+    ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
+    : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
+  showTransferMessage("Dữ liệu cũ chưa bị ghi đè. Hãy kiểm tra project trong Thư viện ở tab khác rồi thử lại tại đây. Chỉ xoá project sau khi chắc chắn có bản sao mở được.", "error");
+  if (!els.transferStatus) return;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "secondary";
+  retry.textContent = "Thử mở lại project";
+  retry.addEventListener("click", async () => {
+    if (!retry.isConnected || retry.disabled || generation !== transferGeneration || transferBusy || busy) return;
+    retry.disabled = true;
+    try {
+      // Only the short-lived, already redeemed session is held by this
+      // button. Retrying checks the same local destination, not the launch code.
+      await openRedeemedTransfer(manifest, generation);
+    } catch {
+      if (generation === transferGeneration) {
+        showTransferMessage("Không hiển thị được project. Hãy kiểm tra project trong Thư viện.", "error");
+      }
+    } finally {
+      retry.disabled = false;
+    }
+  });
+  els.transferStatus.append(" ", retry);
+}
+
+async function openRedeemedTransfer(manifest, generation) {
+  if (generation !== transferGeneration) return;
+  let prepared;
+  try {
+    prepared = await prepareTransferProject(manifest);
+  } catch (err) {
+    if (generation === transferGeneration) showTransferDestinationRecovery(manifest, generation, err);
+    return;
+  }
+  if (generation !== transferGeneration) return;
+  const { project, existing } = prepared;
+  showTransferMessage(""); // Drop any pending retry closure before publishing the valid picker.
+  transferManifest = manifest;
+  transferProject = project;
+  transferProjectExisted = existing;
+  const initial = manifest.chapters.filter((chapter) => {
+    const status = readerChapterState(project, chapter.id);
+    return status.key !== "complete";
+  }).map((chapter) => chapter.id);
+  transferSelected = new Set(initial);
+  if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
+    transferSelected = new Set([manifest.focusChapter]);
+  }
+  els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
+  els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
+    existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
+  }`;
+  els.transferTools.classList.remove("hidden");
+  renderTransferPicker();
+  if (existing) await activateProject(project);
 }
 
 async function handleTransferHash() {
@@ -1591,27 +1657,7 @@ async function handleTransferHash() {
   try {
     els.transferSummary.textContent = "Đang đổi mã dùng một lần thành phiên nhập…";
     const manifest = await redeemTransfer(launch.readerOrigin, launch.code);
-    if (generation !== transferGeneration) return;
-    const { project, existing } = await prepareTransferProject(manifest);
-    if (generation !== transferGeneration) return;
-    transferManifest = manifest;
-    transferProject = project;
-    transferProjectExisted = existing;
-    const initial = manifest.chapters.filter((chapter) => {
-      const status = readerChapterState(project, chapter.id);
-      return status.key !== "complete";
-    }).map((chapter) => chapter.id);
-    transferSelected = new Set(initial);
-    if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
-      transferSelected = new Set([manifest.focusChapter]);
-    }
-    els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
-    els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
-      existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
-    }`;
-    els.transferTools.classList.remove("hidden");
-    renderTransferPicker();
-    if (existing) await activateProject(project);
+    await openRedeemedTransfer(manifest, generation);
   } catch (err) {
     if (generation !== transferGeneration) return;
     els.transferTitle.textContent = "Không mở được liên kết chuyển";
@@ -6873,12 +6919,17 @@ async function boot() {
     restoreGeminiCooldown();
     setInterval(updateGeminiUsageUI, 5000);
     await loadAppFonts();
+    let refusedLocalIdentity = false;
     const restored = await restoreWorkspace().catch((e) => {
+      refusedLocalIdentity = isWorkspaceIdentityConflict(e);
       console.warn(e);
       return null;
     });
     if (restored) {
       await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
+    } else if (refusedLocalIdentity) {
+      await activateProject(state, "", { rememberSelection: false });
+      setStatus("Project đã lưu có mã trang bị trùng. Project và lựa chọn trước đó vẫn được giữ. Mở Thư viện để chọn project khác hoặc nhập bản sao lưu còn mở được.");
     } else {
       await activateProject(state, "");
     }

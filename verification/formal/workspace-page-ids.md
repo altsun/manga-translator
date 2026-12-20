@@ -91,3 +91,25 @@ step was **NOT RUN locally** because the Chromium wrapper's executable
 target was absent; hosted CI results must be recorded separately. Tests
 use generated data only, not users' project archives, browser profiles,
 or data. Firefox, WebKit and real manga-reader transfers are out of scope.
+
+## Refused workspace recovery at startup and transfer
+
+Run `node verification/formal/check-workspace-refusal-ui.mjs`. Risk L3:
+a failed local identity check is not a successful restore or an expired remote
+link. The harness executes the real startup, activity, and transfer entry
+points with predeclared storage/UI traces and an inert injected transport.
+On startup the old selection/row remain unchanged and the editor explains
+how to choose another workspace or open a known-good backup. The successful
+restore still records its selection. The duplicate guard remains unchanged.
+
+Transfer cannot identify the local destination until the verified manifest is
+returned. The original launch fragment is still scrubbed before redeeming.
+While the same modal stays open, its Retry button can recheck the same local
+destination using only the already-redeemed session in memory. It does not
+redeem again, persist the session, choose a different destination, or bypass
+the local identity guard. Closing the modal drops the retry button and makes
+outstanding results stale. Reports distinguish a bad/expired link from an
+unavailable or ambiguous local project. No production APIs, real login,
+private archives, or live transfers are used; real browser/IndexedDB behavior
+is tested separately by the existing Chrome fixture, and app routing here
+only uses isolated storage/UI doubles.
