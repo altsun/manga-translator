@@ -296,21 +296,23 @@ async function validateWorkspaceExportRasters(chapters) {
     const decodeWithinBudget = archiveDecodeBudget(decodeArchiveImage);
     for (const [pageIndex, page] of chapter.entries()) {
       if (!page.cleanBlob) continue;
-      let cleanSize;
-      try {
-        cleanSize = await decodeWithinBudget(page.cleanBlob);
-      } catch {
-        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
-      }
       const hasPendingReview = (page.regions || []).some((region) =>
         region.cleanupReview?.status === "pending");
       if (!hasPendingReview) continue;
+      let cleanSize;
+      try {
+        cleanSize = await decodeWithinBudget(page.cleanBlob);
+      } catch (err) {
+        if (err?.name === "TimeoutError") throw err;
+        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+      }
       let width = page.width, height = page.height;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) {
         try {
           const originalSize = await decodeWithinBudget(page.imageBlob);
           width = originalSize.width; height = originalSize.height;
-        } catch {
+        } catch (err) {
+          if (err?.name === "TimeoutError") throw err;
           throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
         }
       }

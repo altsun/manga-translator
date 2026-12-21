@@ -151,8 +151,10 @@ mask or a protected-art conflict are shown next to the card.
   next chapter run so the remaining cleanup targets are not lost. It does not
   add the page to an in-progress queue; start another chapter run. This retry
   reason is stored as snapshot-compatible `cleanupRetryPending`, so Undo/Redo
-  does not lose eligibility. Queue admission is revalidated at dispatch, so Undo
-  that restores a pending review cannot let an already admitted page run. A
+  does not lose eligibility. Queue dispatch rechecks the pending-review guard,
+  so Undo that restores a pending review cannot let an already admitted page
+  run, while a page whose translation was finished while queued still reaches
+  its cleanup stage. A
   successful full-raster rebuild, undo-baseline or
   restore-page calls `clearCleanupRetry`, clearing both the durable field and
   the in-memory WeakSet membership. Retry refuses a replacement mask that does
@@ -308,16 +310,18 @@ decoding, so a multi-chapter backup cannot exceed the former per-chapter
 budget. Thus a modern backup round trip preserves
 ordinary cleanup and committed brush edits, while old standalone chapter
 readers cannot see those withheld pixels.
-Before packaging, the browser writer decodes every nonempty clean layer and
-refuses export if one is unreadable. Legacy clean layers may still differ in
-dimensions from their original, as they could in earlier releases: format-2
-backups with such layers remain importable, and the layer is carried forward
-unchanged. A pending-review page uses the new recovery-raster path instead, so
-the writer requires its clean layer to be page-sized (decoding the original
-when metadata is missing) and refuses export on a mismatch. That matches the
-recovery reader's stricter alignment check without discarding or rejecting
-legacy clean layers during schema-2 recovery. Each chapter gets its own
-writer decode allowance, matching the reader's per-chapter recovery budget.
+Legacy clean layers are packaged without re-decoding them, as in earlier
+releases, so an export timeout cannot block an ordinary backup. They may still
+differ in dimensions from their original: format-2 backups with such layers
+remain importable, and the layer is carried forward unchanged. Only a
+pending-review page needs the new recovery-raster path; for that page the
+browser writer validates its clean layer by bounded decode, requires it to be
+page-sized (decoding the original when metadata is missing), and refuses an
+unreadable or misaligned layer (decode timeouts propagate as timeouts, not as
+unreadable images). That matches the recovery reader's stricter alignment check
+without discarding or rejecting legacy clean layers during schema-2 recovery.
+Each chapter gets its own writer decode allowance, matching the reader's
+per-chapter recovery budget.
 For protected pages the captured outer manifest normalizes a missing or
 unsupported `eraseMode` to `text` (the legacy renderer's fallback behavior)
 before serialization, so the writer never certifies an archive that its own

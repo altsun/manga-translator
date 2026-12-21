@@ -4621,7 +4621,6 @@ async function runQueue() {
       const id = queue.shift();
       const page = state.pages.find((p) => p.id === id && !p.pending);
       if (!page ||
-          (typeof needsAutomation === "function" && !needsAutomation(page)) ||
           (page.regions || []).some((region) => region?.cleanupReview?.status === "pending")) {
         notes.push("Bỏ qua trang đã thay đổi.");
         continue;
