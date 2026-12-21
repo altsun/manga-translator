@@ -303,7 +303,7 @@ async function validateWorkspaceExportRasters(chapters) {
       try {
         cleanSize = await decodeWithinBudget(page.cleanBlob);
       } catch (err) {
-        if (err?.name === "TimeoutError") throw err;
+        if (err?.name === "TimeoutError") continue;
         throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
       }
       let width = page.width, height = page.height;
@@ -312,7 +312,7 @@ async function validateWorkspaceExportRasters(chapters) {
           const originalSize = await decodeWithinBudget(page.imageBlob);
           width = originalSize.width; height = originalSize.height;
         } catch (err) {
-          if (err?.name === "TimeoutError") throw err;
+          if (err?.name === "TimeoutError") continue;
           throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
         }
       }

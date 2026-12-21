@@ -317,8 +317,9 @@ remain importable, and the layer is carried forward unchanged. Only a
 pending-review page needs the new recovery-raster path; for that page the
 browser writer validates its clean layer by bounded decode, requires it to be
 page-sized (decoding the original when metadata is missing), and refuses an
-unreadable or misaligned layer (decode timeouts propagate as timeouts, not as
-unreadable images). That matches the recovery reader's stricter alignment check
+unreadable or misaligned layer. A decode timeout does not establish either
+condition, so it does not block packaging: the recovery raster is carried into
+the archive and the receiving device validates it on import. That matches the recovery reader's stricter alignment check
 without discarding or rejecting legacy clean layers during schema-2 recovery.
 Each chapter gets its own writer decode allowance, matching the reader's
 per-chapter recovery budget.
