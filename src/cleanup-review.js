@@ -108,6 +108,29 @@ export function cleanupReviewCrop(page, region) {
   return cleanupReviewCropFromBounds(page, regionBounds(region));
 }
 
+export function isValidCleanupReviewShape(shape) {
+  if (!shape || typeof shape !== "object") return false;
+  const finite = (value) => Number.isFinite(value);
+  if (shape.kind === "poly") {
+    return Array.isArray(shape.pts) && shape.pts.length >= 3 &&
+      shape.pts.every((point) => Array.isArray(point) && point.length >= 2 &&
+        finite(point[0]) && finite(point[1]));
+  }
+  if (shape.kind === "runs") {
+    return finite(shape.x) && finite(shape.y) && Array.isArray(shape.runs) &&
+      shape.runs.every((run) => Array.isArray(run) && run.length >= 3 &&
+        finite(run[0]) && finite(run[1]) && finite(run[2]) && run[2] > 0);
+  }
+  if (shape.kind === "rect") {
+    if (!finite(shape.w) || shape.w <= 0 || !finite(shape.h) || shape.h <= 0) return false;
+    if (shape.rot !== undefined && !finite(shape.rot)) return false;
+    return shape.rot
+      ? finite(shape.cx) && finite(shape.cy) && finite(shape.rot)
+      : finite(shape.x) && finite(shape.y);
+  }
+  return false;
+}
+
 function shapePolygons(shape) {
   if (!shape) return [];
   if (shape.kind === "runs") return shape.runs.map(([x, y, w]) => [

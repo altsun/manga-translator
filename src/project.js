@@ -379,8 +379,8 @@ function archiveList(value) {
 
 // Validate into a detached candidate before the caller changes the editor
 // or writes anything to IndexedDB. Decode sequentially for large archives.
-export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress } = {}) {
-  const decodeWithinBudget = archiveDecodeBudget(decodeImage);
+export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress, decodeBudget } = {}) {
+  const decodeWithinBudget = decodeBudget ?? archiveDecodeBudget(decodeImage);
   const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");

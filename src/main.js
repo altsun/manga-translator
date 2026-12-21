@@ -118,6 +118,7 @@ import {
   cleanupReviewShapeCrop,
   cleanupReviewShapesOverlap,
   invalidateOverlappingCleanupReviews,
+  isValidCleanupReviewShape,
   mergeCleanupReviewPixels,
   recordCleanupReviewOutcomes,
 } from "./cleanup-review.js";
@@ -6109,21 +6110,6 @@ async function keepCleanupReviewOriginal(region) {
   const page = cleanupReviewPage;
   if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
       region.cleanupReview?.status !== "pending") return;
-  if (region.cleanupReview.imported) {
-    const archivedGeometry = region.cleanupReview.archivedGeometry;
-    if (!archivedGeometry || archivedGeometry !== cleanupReviewRegionGeometry(region)) {
-      setCleanupReviewStatus("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (sẽ gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại quyết định.", true);
-      return;
-    }
-    if (page.cleanBlob) {
-      const candidateShape = region.cleanupReview.shape ?? shapeFor(region);
-      if (!region.cleanupReview.archivedShape ||
-          !cleanupReviewShapeCovers(page, region.cleanupReview.archivedShape, candidateShape)) {
-        setCleanupReviewStatus("Không xác nhận được vùng khôi phục bao phủ toàn bộ vùng xoá cũ của bản sao lưu. Hãy phục hồi ảnh gốc của trang nếu có nền/nét cọ hoặc chạy “Xoá chữ AI” để tạo lại đề xuất.", true);
-        return;
-      }
-    }
-  }
   if (page.cleanupReviewHistoryLost && !confirm(
     "Bản sao lưu này có chỉnh sửa cọ nhưng lịch sử bảo vệ không thể xác minh. Tiếp tục khôi phục có thể ghi đè chỉnh sửa tay trên vùng chồng nhau.\n\nOK = tiếp tục · Cancel = quay lại.",
   )) return;
@@ -6136,6 +6122,22 @@ async function keepCleanupReviewOriginal(region) {
   let message = "";
   let error = false;
   try {
+    if (region.cleanupReview.imported) {
+      const archivedGeometry = region.cleanupReview.archivedGeometry;
+      if (!archivedGeometry || archivedGeometry !== cleanupReviewRegionGeometry(region)) {
+        throw new Error("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ để tạo lại quyết định.");
+      }
+      const archivedShape = region.cleanupReview.archivedShape;
+      if (page.cleanBlob && archivedShape) {
+        const candidateShape = region.cleanupReview.shape ?? shapeFor(region);
+        if (!isValidCleanupReviewShape(archivedShape)) {
+          throw new Error("Dữ liệu hình vùng xoá cũ của bản sao lưu không hợp lệ. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ.");
+        }
+        if (!cleanupReviewShapeCovers(page, archivedShape, candidateShape)) {
+          throw new Error("Không xác nhận được vùng khôi phục bao phủ toàn bộ vùng xoá cũ của bản sao lưu. Hãy phục hồi ảnh gốc của trang nếu có nền/nét cọ hoặc chạy “Xoá chữ AI” để tạo lại đề xuất.");
+        }
+      }
+    }
     let restored = null;
     const shape = region.cleanupReview.shape ?? shapeFor(region);
     if (page.cleanBlob) {

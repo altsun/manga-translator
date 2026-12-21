@@ -315,7 +315,14 @@ export async function exportWorkspaceProject(project) {
           if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
           manifestPage.reviewCleanFile = cleanFile;
         }
-        const safe = { ...page, cleanBlob: null };
+        const safe = {
+          ...page,
+          cleanBlob: null,
+          regions: (page.regions || []).map((region) => ({
+            ...region,
+            style: { ...region.style, eraseMode: "none" },
+          })),
+        };
         delete safe.cleanManualStrokes;
         return safe;
       });
@@ -347,14 +354,17 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;
   for (const [index, chapter] of candidate.chapters.entries()) {
-    const decodeWithinBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
+    const chapterDecodeBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
     const chapterFile = data.chapters[index]?.chapterFile;
     let imported = [];
     if (chapterFile) {
       const entry = zip.file(chapterFile);
       if (!entry) throw new Error(`Thiếu dữ liệu của chương ${index + 1}.`);
       const blob = await entry.async("blob");
-      const result = await importLegacyProject(blob, decodeImage, options);
+      const result = await importLegacyProject(blob, decodeImage, {
+        ...options,
+        decodeBudget: chapterDecodeBudget,
+      });
       imported = result.pages;
     }
     const byId = new Map(imported.map((page) => [page.id, page]));
@@ -362,7 +372,11 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       if (page.pending) return page;
       const found = byId.get(page.id);
       if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
-      return { ...page, ...found, pending: false };
+      const merged = { ...page, ...found, pending: false };
+      if ((page.regions || []).some((region) => region.cleanupReview?.status === "pending")) {
+        merged.regions = page.regions;
+      }
+      return merged;
     });
     const recoveryPages = data.chapters[index]?.pages || [];
     for (const [pageIndex, page] of chapter.pages.entries()) {
@@ -379,7 +393,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       const bytes = await entry.async("uint8array");
       const blob = new Blob([bytes], { type: "image/png" });
       try {
-        const size = await decodeWithinBudget(blob);
+        const size = await chapterDecodeBudget(blob);
         if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
           throw new Error("Invalid decoded image dimensions");
         }

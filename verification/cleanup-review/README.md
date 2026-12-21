@@ -24,12 +24,16 @@ saved `cleanBlob` (`applied`), or removes stale markers after a confident pass.
 An outcome whose fallback footprint has no visible pixel difference from the
 original after kept-mask restoration (`outcome.applied === false`) stays
 unapplied and cannot be accepted.
-Retry copies the same `outcome.applied !== false` result instead of forcing
-`applied: true`.
+Retry derives `applied` from the merged raster as well as `outcome.applied !==
+false`: the merge must change pixels or already contain the candidate in the
+unprotected mask area. A fully protected mask stays unapplied even when
+`outcome.applied` is true; `applied: true` is never forced.
 An explicit `kept` decision survives later passes; `inpaintImage` skips kept
 regions without marking them as failed. The marker lives on the region, so
-workspace storage, `.mtproj` archives, undo snapshots and a later restore keep
-the same state.
+workspace storage, undo snapshots and local restoration keep the same state.
+Archive import is deliberately stricter: it converts accepted and kept
+decisions to untrusted pending markers and clears their trusted shapes/geometry
+(see the import section below).
 
 Automatic cleanup leaves the saved raster untouched when any region needs
 review, so those pending proposals have `applied: false`; manual cleanup saves
@@ -47,8 +51,9 @@ Running **Xoá chữ AI** manually creates that baseline only when at least one
 region is processed. If every region is skipped, no `cleanBlob` is created and
 retry stays disabled until a baseline exists. For skipped outcomes the stored
 `shape` is `null`; with a clean raster, **Giữ bản gốc** restores pixels using
-the region's own admitted geometry (`shapeFor(region)`) without storing that
-larger fallback shape in the marker.
+the region's own admitted geometry (`shapeFor(region)`) and stores that locally
+computed footprint on the kept marker, so the protection follows the same
+pixels even if the region is dragged later.
 
 During a manual rebuild, replacement markers are staged and not written to the
 live page until PNG encoding succeeds, the final publication guard passes and
@@ -92,7 +97,10 @@ remains available when the page has a saved clean raster or brush strokes
 (turn whole-page Giữ nguyên trang off first). Imported markers therefore
 re-open as unapplied and require a fresh decision; repeating a backup import
 preserves the original `archivedGeometry` and `archivedShape` for the Keep
-comparison. Import also discards
+comparison. A shape-less skipped review (no `archivedShape`) still allows
+Keep to restore from admitted region geometry; coverage checks apply only to
+an actual archived proposal shape, and malformed archived shapes are rejected
+inside the controlled error path. Import also discards
 `cleanManualStrokes` and the archive-supplied `cleanupRetryPending` flag, since
 outer-archive brush history is not validated or bound to the admitted raster
 and could otherwise veto Keep/Retry. When history was discarded the page is
@@ -265,10 +273,16 @@ import still pass on explicitly down-versioned fixtures.
 Nested chapter payloads that contain a pending cleanup review omit their
 `cleanBlob` when packaged, because older editors can open an individual
 `.mtproj` chapter standalone; they see the original raster rather than an
-unreviewed cleaned candidate. The version-3 outer workspace stores a separate
+unreviewed cleaned candidate, and those packaged regions get `eraseMode: "none"`
+so an older renderer cannot compute a fresh erasure without the
+review marker. The version-3 outer workspace stores a separate
 `review-clean/...png` recovery file and sets `reviewCleanFile` on that page in
 the manifest; the current importer restores that full raster into `cleanBlob`
-after distrusting the review marker. Thus a modern backup round trip preserves
+and keeps the outer metadata regions for pending pages (the legacy payload's
+suppressed regions do not leak into the current editor). Recovery decoding
+shares a single bounded allowance with the same chapter's legacy image
+decoding, so a multi-chapter backup cannot exceed the former per-chapter
+budget. Thus a modern backup round trip preserves
 ordinary cleanup and committed brush edits, while old standalone chapter
 readers cannot see those withheld pixels.
 
@@ -285,7 +299,7 @@ node verification/cleanup-baseline/chromedriver.mjs --split dev
   pixels/mismatched dimensions, outcome marker replacement, sticky keep
   decisions, applied/withheld candidates, applied invisibility, shape-bound
   crops after a region moves, archive preflight snapshots, and clamped crops
-  (257 unit tests total in the suite).
+  (258 unit tests total in the suite).
 - `verification/cleanup-review/browser.mjs` launches installed headless
   Chrome/ChromeDriver against a loopback-only server with external DNS blocked.
   It seeds three synthetic regions whose wide cross artwork defeats sparse mask
