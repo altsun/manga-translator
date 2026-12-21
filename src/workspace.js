@@ -307,8 +307,10 @@ export async function exportWorkspaceProject(project) {
       legacy.pages = pages.map((page, pageIndex) => {
         const hasPendingReview = (page.regions || []).some((region) =>
           region.cleanupReview?.status === "pending");
-        if (!hasPendingReview) return page;
-        if (page.cleanBlob) {
+        const hasKeptReview = (page.regions || []).some((region) =>
+          region.cleanupReview?.status === "kept");
+        if (!hasPendingReview && !hasKeptReview) return page;
+        if (hasPendingReview && page.cleanBlob) {
           const cleanFile = `review-clean/${String(index + 1).padStart(4, "0")}-${String(pageIndex + 1).padStart(4, "0")}.png`;
           zip.file(cleanFile, page.cleanBlob);
           const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
@@ -317,7 +319,7 @@ export async function exportWorkspaceProject(project) {
         }
         const safe = {
           ...page,
-          cleanBlob: null,
+          ...(hasPendingReview ? { cleanBlob: null } : {}),
           regions: (page.regions || []).map((region) => ({
             ...region,
             style: { ...region.style, eraseMode: "none" },
@@ -373,8 +375,17 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       const found = byId.get(page.id);
       if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
       const merged = { ...page, ...found, pending: false };
-      if ((page.regions || []).some((region) => region.cleanupReview?.status === "pending")) {
-        merged.regions = page.regions;
+      const protectedOuter = (page.regions || []).filter((region) =>
+        region.cleanupReview?.status === "pending" || region.cleanupReview?.status === "kept");
+      if (protectedOuter.length) {
+        const outerById = new Map(protectedOuter.map((region) => [region.id, region]));
+        merged.regions = (found.regions || []).map((region) => {
+          const outer = outerById.get(region.id);
+          if (!outer) return region;
+          const outerEraseMode = outer.style?.eraseMode;
+          const eraseMode = ["text", "bubble", "none"].includes(outerEraseMode) ? outerEraseMode : "none";
+          return { ...region, style: { ...region.style, eraseMode } };
+        });
       }
       return merged;
     });

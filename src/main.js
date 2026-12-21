@@ -3573,7 +3573,7 @@ function renderFields() {
   els.fields.innerHTML = `
     <div class="inline-title">
       <label style="margin:0">Bản dịch</label>
-      <span class="cls">${escapeHtml(CLASS_LABEL_VI[r.cls] || r.cls)} · ${r.w}×${r.h}</span>
+<span class="cls">${escapeHtml(CLASS_LABEL_VI[r.cls] || r.cls)} · ${escapeHtml(String(r.w))}×${escapeHtml(String(r.h))}</span>
     </div>
     <div class="custom-row">
       <label><input type="checkbox" id="fldCustom" ${r.custom ? "checked" : ""}/> Tùy chỉnh riêng khung này</label>

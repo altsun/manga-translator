@@ -273,13 +273,17 @@ import still pass on explicitly down-versioned fixtures.
 Nested chapter payloads that contain a pending cleanup review omit their
 `cleanBlob` when packaged, because older editors can open an individual
 `.mtproj` chapter standalone; they see the original raster rather than an
-unreviewed cleaned candidate, and those packaged regions get `eraseMode: "none"`
-so an older renderer cannot compute a fresh erasure without the
-review marker. The version-3 outer workspace stores a separate
+unreviewed cleaned candidate. Pages with pending or kept review decisions use
+`eraseMode: "none"` for all packaged regions, so an older renderer cannot
+compute fresh erasure (including overlapping fills over kept original pixels)
+without the review marker. The version-3 outer workspace stores a separate
 `review-clean/...png` recovery file and sets `reviewCleanFile` on that page in
 the manifest; the current importer restores that full raster into `cleanBlob`
-and keeps the outer metadata regions for pending pages (the legacy payload's
-suppressed regions do not leak into the current editor). Recovery decoding
+and, for protected outer pages, starts from the nested importer's validated
+regions while restoring only an allow-listed original `eraseMode` by matched
+region ID (the legacy payload's suppressed regions do not leak into the
+current editor and unvalidated outer geometry/style is not substituted).
+Recovery decoding
 shares a single bounded allowance with the same chapter's legacy image
 decoding, so a multi-chapter backup cannot exceed the former per-chapter
 budget. Thus a modern backup round trip preserves
