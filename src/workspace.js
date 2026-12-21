@@ -378,7 +378,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       const protectedOuter = (page.regions || []).filter((region) =>
         region.cleanupReview?.status === "pending" || region.cleanupReview?.status === "kept");
       if (protectedOuter.length) {
-        const outerById = new Map(protectedOuter.map((region) => [region.id, region]));
+        const outerById = new Map((page.regions || []).map((region) => [region.id, region]));
         merged.regions = (found.regions || []).map((region) => {
           const outer = outerById.get(region.id);
           if (!outer) return region;
