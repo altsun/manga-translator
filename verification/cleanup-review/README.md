@@ -319,7 +319,10 @@ browser writer validates its clean layer by bounded decode, requires it to be
 page-sized (decoding the original when metadata is missing), and refuses an
 unreadable or misaligned layer. A decode timeout does not establish either
 condition, so it does not block packaging: the recovery raster is carried into
-the archive and the receiving device validates it on import. Failed decode
+the archive and the receiving device validates it on import. If the recovery
+raster also times out on import, only that raster is skipped (the pending
+marker remains without a candidate) instead of rejecting the entire project.
+Failed decode
 attempts count toward the per-chapter allowance so repeated timeouts stay
 bounded, and any page dimension already known is still compared before
 packaging. That matches the recovery reader's stricter alignment check
@@ -330,6 +333,10 @@ For protected pages the captured outer manifest normalizes a missing or
 unsupported `eraseMode` to `text` (the legacy renderer's fallback behavior)
 before serialization, so the writer never certifies an archive that its own
 erase-mode allow-list would reject; the live project is not mutated.
+When a save loses a cross-tab revision conflict, the status message warns the
+user not to reload while edits are unsaved and states that exporting preserves
+current changes but cannot restore manual-stroke protection history; imported
+Keep/Retry may therefore require fresh confirmation before overlapping work.
 
 ## Verification
 

@@ -90,7 +90,7 @@ async function writeProject(state) {
       const actualRevision = versionReq.result?.revision ?? null;
       if (actualRevision !== savedRevision) {
         requestError = new DOMException(
-          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
           "ProjectRevisionConflict",
         );
         t.abort();

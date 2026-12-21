@@ -132,7 +132,7 @@ async function writeProject(project) {
           const actual = currentRequest.result?.revision ?? null;
           if (actual !== expected) {
             failure = new DOMException(
-              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
               "ProjectRevisionConflict",
             );
             tx.abort();
@@ -467,7 +467,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           throw new Error("Invalid decoded image dimensions");
         }
       } catch (err) {
-        if (err?.name === "TimeoutError") throw err;
+        if (err?.name === "TimeoutError") continue;
         throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đọc được.`);
       }
       page.cleanBlob = blob;
