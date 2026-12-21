@@ -18,6 +18,7 @@ import { cleanupCrop } from "./cleanup-policy.js";
 import { shapeFor } from "./cleanup-policy.js";
 import { balloonLayoutBox } from "./reconstruct-cleanup.js";
 import { paperNumberRegion, repairPaperGhostPixels } from "./paper-ghost.js";
+import { isValidCleanupReviewShape } from "./cleanup-review.js";
 
 let measureCtx = null;
 let overlayMaskSerial = 0;
@@ -31,14 +32,19 @@ function getMeasureCtx() {
   return measureCtx;
 }
 
-function cleanupKeptShapes(regions) {
-  const kept = [];
+function cleanupProtectedShapes(regions) {
+  const protectedShapes = [];
   for (const region of regions || []) {
-    if (region?.cleanupReview?.status !== "kept") continue;
-    const shape = region.cleanupReview.shape ?? shapeFor(region);
-    if (shape) kept.push(shape);
+    const decision = region?.cleanupReview;
+    if (decision?.status !== "kept" &&
+        !(decision?.status === "pending" && decision.applied !== true)) continue;
+    const shape = isValidCleanupReviewShape(decision.shape)
+      ? decision.shape
+      : isValidCleanupReviewShape(decision.archivedShape)
+        ? decision.archivedShape : shapeFor(region);
+    if (shape) protectedShapes.push(shape);
   }
-  return kept;
+  return protectedShapes;
 }
 
 function appendShapePath(ctx, shape) {
@@ -128,7 +134,7 @@ function paintFill(ctx, { shape: s, color, feather }) {
 }
 
 function drawMasks(ctx, regions, readPixels) {
-  const keptShapes = cleanupKeptShapes(regions);
+  const keptShapes = cleanupProtectedShapes(regions);
   if (!keptShapes.length) {
     for (const fill of regionFills(
       regions, ctx.canvas.width, ctx.canvas.height, readPixels,
@@ -175,7 +181,7 @@ export function paintOverlayFills(layer, image, regions) {
     reader.drawImage(image, x, y, w, h, 0, 0, w, h);
     return reader.getImageData(0, 0, w, h).data;
   });
-  const keptShapes = cleanupKeptShapes(regions);
+  const keptShapes = cleanupProtectedShapes(regions);
   let mask = null;
   let maskId = null;
   if (keptShapes.length) {
@@ -280,7 +286,7 @@ function repairPaperNumberGhosts(ctx, originalImage, regions) {
   const height = ctx.canvas.height;
   let sample = null;
   let sampleCtx = null;
-  const keptShapes = cleanupKeptShapes(regions);
+  const keptShapes = cleanupProtectedShapes(regions);
   for (const region of regions) {
     if (!paperNumberRegion(region)) continue;
     const crop = cleanupCrop(region, width, height);

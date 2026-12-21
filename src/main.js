@@ -5120,6 +5120,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     if (!processed || (automatic && skipped > 0)) {
       const markersChanged = applyWithheldMarkers();
       if ((reviewCount || markersChanged) && !keepsOldMarkers) {
+        if (automatic && reviewCount && typeof clearCleanupRetry === "function") clearCleanupRetry(page);
         if (typeof renderRegionsList === "function") renderRegionsList();
         schedulePersist();
         if (reviewCount && !automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
@@ -5136,6 +5137,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     }
     if (automatic && reviewCount > 0) {
       applyWithheldMarkers();
+      if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
       if (typeof renderRegionsList === "function") renderRegionsList();
       schedulePersist();
       setStatus(`Giữ nguyên nền đang lưu: ${reviewCount} vùng cần duyệt đề xuất xoá chữ.`);
@@ -6106,6 +6108,17 @@ function acceptCleanupReview(region) {
   setStatus("Đã dùng kết quả xoá chữ cho vùng đang duyệt.", false, true);
 }
 
+async function cleanupReviewCleanImageForPage(page) {
+  const clean = (await getCleanImage(page)).img;
+  const width = clean.naturalWidth || clean.width;
+  const height = clean.naturalHeight || clean.height;
+  if (!Number.isSafeInteger(page.width) || !Number.isSafeInteger(page.height) ||
+      width !== page.width || height !== page.height) {
+    throw new Error("Nền đã xoá của trang có kích thước khác ảnh gốc. Hãy chạy “Xoá chữ AI” hoặc nhập lại trang có nền đã xoá cùng kích thước.");
+  }
+  return clean;
+}
+
 async function keepCleanupReviewOriginal(region) {
   const page = cleanupReviewPage;
   if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
@@ -6142,7 +6155,7 @@ async function keepCleanupReviewOriginal(region) {
     const shape = region.cleanupReview.shape ?? shapeFor(region);
     if (page.cleanBlob) {
       const original = (await getPageImage(page)).img;
-      const clean = cleanupReviewImageAtPage((await getCleanImage(page)).img, page);
+      const clean = cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page);
       const composed = cleanupReviewComposedCanvas(page, region, clean, original, shape);
       if (!composed?.canvas) throw new Error("Không xác định được vùng ảnh cần khôi phục.");
       restored = await canvasToBlob(composed.canvas, "image/png");
@@ -6238,7 +6251,7 @@ async function retryCleanupReview(region) {
       throw new Error("Trang đã thay đổi. Hãy thử lại.");
     }
     const base = page.cleanBlob
-      ? cleanupReviewImageAtPage((await getCleanImage(page)).img, page)
+      ? cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page)
       : original;
     const composed = cleanupReviewComposedCanvas(page, region, base, result.canvas, outcome.shape);
     if (!composed?.canvas) throw new Error("Không ghép được kết quả thử lại.");

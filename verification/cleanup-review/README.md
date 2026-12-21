@@ -63,6 +63,9 @@ withheld-proposal returns snapshot prior markers and restore them if their
 synchronous follow-up throws. The automatic coordinator now returns `status: "review"`
 instead of `failed` for pending review work, its message points to **Duyệt
 nền**, and it does not keep the page queued for a repeat automatic pass.
+When automatic cleanup hands off a pending review, it clears
+`cleanupRetryPending` before scheduling the save of the pending markers, so a
+reload cannot keep both a pending review and an automatic retry obligation.
 When a manual rerun processes nothing and therefore retains an existing
 `cleanBlob`, the markers that describe that retained raster are left untouched
 instead of being cleared by ignored outcomes. A successful new raster also
@@ -149,7 +152,10 @@ mask or a protected-art conflict are shown next to the card.
   restore-page calls `clearCleanupRetry`, clearing both the durable field and
   the in-memory WeakSet membership. Retry refuses a replacement mask that does
   not cover the previously stored proposal shape, so a narrower run mask
-  cannot orphan pixels erased by an earlier fallback.
+  cannot orphan pixels erased by an earlier fallback. Keep and Retry refuse a
+  legacy clean layer whose decoded dimensions differ from the page instead of
+  resampling unrelated pixels; the user is directed to **Xoá chữ AI** or to
+  import a page-sized layer.
 
 Recording a kept decision or clearing review markers on undo/restore also
 refreshes the overlay, not only the comparison result, so the visible preview
@@ -212,14 +218,15 @@ After that restoration, a fallback whose footprint no longer differs from the
 original is recorded with `outcome.applied = false`; a manual rebuild cannot
 present a fully kept-restored footprint as an applied proposal.
 For a kept skipped region whose `shape` is `null`, restoration uses the
-region's own bounds (`shapeFor(r)`) without storing that large fallback as a
-proposal shape.
+region's own bounds (`shapeFor(r)`) and Keep stores that footprint on the kept
+marker so protection follows the same pixels if the region is dragged later.
 PNG/ZIP rendering excludes the union of effective kept shapes from every other
 region's erasure fill: the canvas renderer paints each fill on a scratch
 canvas and erases all kept shapes with `destination-out` (so overlapping kept
 shapes stay excluded), while the single-pane SVG overlay uses a luminance
 mask. The paper-number ghost repair also restores the pre-repair pixels inside
-the union of kept shapes, including where numeric regions overlap them; it
+the union of kept shapes and unapplied pending shapes, including where numeric
+regions overlap them; it
 fills each kept shape separately so opposite quad winding cannot cancel an
 overlap. The separate translation policy is unchanged.
 
@@ -300,7 +307,8 @@ unchanged. A pending-review page uses the new recovery-raster path instead, so
 the writer requires its clean layer to be page-sized (decoding the original
 when metadata is missing) and refuses export on a mismatch. That matches the
 recovery reader's stricter alignment check without discarding or rejecting
-legacy clean layers during schema-2 recovery.
+legacy clean layers during schema-2 recovery. Each chapter gets its own
+writer decode allowance, matching the reader's per-chapter recovery budget.
 
 ## Verification
 

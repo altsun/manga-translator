@@ -292,8 +292,8 @@ async function archiveFormat(file) {
  */
 async function validateWorkspaceExportRasters(chapters) {
   if (typeof document === "undefined" || typeof Image === "undefined") return;
-  const decodeWithinBudget = archiveDecodeBudget(decodeArchiveImage);
   for (const [chapterIndex, chapter] of chapters.entries()) {
+    const decodeWithinBudget = archiveDecodeBudget(decodeArchiveImage);
     for (const [pageIndex, page] of chapter.entries()) {
       if (!page.cleanBlob) continue;
       let cleanSize;
