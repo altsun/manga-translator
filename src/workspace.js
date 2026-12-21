@@ -290,11 +290,41 @@ async function archiveFormat(file) {
  * Sao lưu toàn bộ project. Mỗi chương dùng lại định dạng kiểm tra ảnh của v1,
  * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
  */
+async function validateWorkspaceExportRasters(chapters) {
+  if (typeof document === "undefined" || typeof Image === "undefined") return;
+  const decodeWithinBudget = archiveDecodeBudget(decodeArchiveImage);
+  for (const [chapterIndex, chapter] of chapters.entries()) {
+    for (const [pageIndex, page] of chapter.entries()) {
+      if (!page.cleanBlob) continue;
+      let cleanSize;
+      try {
+        cleanSize = await decodeWithinBudget(page.cleanBlob);
+      } catch {
+        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+      }
+      let width = page.width, height = page.height;
+      if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) {
+        try {
+          const originalSize = await decodeWithinBudget(page.imageBlob);
+          width = originalSize.width; height = originalSize.height;
+        } catch {
+          throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+        }
+      }
+      if (![cleanSize?.width, cleanSize?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+          cleanSize.width !== width || cleanSize.height !== height) {
+        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} có kích thước khác ảnh gốc; chưa thể sao lưu.`);
+      }
+    }
+  }
+}
+
 export async function exportWorkspaceProject(project) {
   // Check every chapter before allocating a ZIP or serializing chapter 1.
   const chapters = withLegacyPendingExportIds(project.chapters);
   const readyChapters = chapters.map((chapter, index) =>
     preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
+  await validateWorkspaceExportRasters(readyChapters);
   const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const JSZip = await loadJSZip();
   const zip = new JSZip();
@@ -336,7 +366,15 @@ export async function exportWorkspaceProject(project) {
       ? `chapters/${String(index + 1).padStart(4, "0")}.mtproj`
       : null;
   }
-  zip.file("project.json", JSON.stringify({ ...meta, version: WORKSPACE_FORMAT_VERSION, app: "manga-translator" }, null, 2));
+  zip.file("project.json", JSON.stringify({
+    ...meta,
+    version: WORKSPACE_FORMAT_VERSION,
+    app: "manga-translator",
+    // A version-1 standalone reader treats non-v2 workspaces as legacy
+    // projects. This non-array sentinel makes that reader reject v3 instead
+    // of reporting a successful open with zero pages.
+    pages: { workspaceFormat: WORKSPACE_FORMAT_VERSION },
+  }, null, 2));
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 

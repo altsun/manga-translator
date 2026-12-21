@@ -262,13 +262,16 @@ This build is a rollout gate for older editors: the workspace IndexedDB schema
 version is 2 and exported workspace manifests are format version 3 (current
 import still accepts version-2 backups). Older builds cannot open the newer
 workspace format for image export; users must update before exporting a
-workspace that may contain pending cleanup candidates. If an older tab holds a
+workspace that may contain pending cleanup candidates. The v3 manifest carries
+an intentionally non-array top-level `pages` sentinel: a previous workspace
+reader takes its legacy fallback and rejects the archive instead of reporting a
+successful open with zero pages. If an older tab holds a
 version-1 database connection and blocks the upgrade, boot shows a distinct
 message asking the user to close all older editor tabs; the blocked request is
 kept pending, so the new tab continues automatically once those tabs close.
 Newly opened connections close on `versionchange` and clear the cached promise
-so a later open can proceed. The opt-in historical-reader check verifies old readers do
-not hydrate v3 workspace pages, while their v2 ID repair and legacy chapter
+so a later open can proceed. The opt-in historical-reader check verifies old readers
+reject v3 workspace pages, while their v2 ID repair and legacy chapter
 import still pass on explicitly down-versioned fixtures.
 Nested chapter payloads that contain a pending cleanup review omit their
 `cleanBlob` when packaged, because older editors can open an individual
@@ -289,6 +292,11 @@ decoding, so a multi-chapter backup cannot exceed the former per-chapter
 budget. Thus a modern backup round trip preserves
 ordinary cleanup and committed brush edits, while old standalone chapter
 readers cannot see those withheld pixels.
+Before packaging, the browser writer also decodes every nonempty clean layer
+and refuses export if it is unreadable or its dimensions differ from the page
+(using the decoded original when metadata is missing). That matches the
+reader's alignment check, so an editor cannot report a successful backup that
+its own importer would reject.
 
 ## Verification
 

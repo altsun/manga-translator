@@ -333,12 +333,11 @@ try{
   const inner=await before.file("chapters/0001.mtproj").async("uint8array");
   const legacy=await previousProject.importProject(new Blob([inner]),expectDecode);
   assert.equal(legacy.activeId,"cover.clean");
-  let oldPages=-1;
+  let oldRejected=false;
   try{
-   const restored=await previousWorkspace.importWorkspaceProject(backup,expectDecode);
-   oldPages=(restored.chapters||[]).reduce((count,chapter)=>count+(chapter.pages?.length||0),0);
-  }catch{ oldPages=0; }
-  assert.equal(oldPages,0,"historical reader must not hydrate v3 workspace pages");
+   await previousWorkspace.importWorkspaceProject(backup,expectDecode);
+  }catch{ oldRejected=true; }
+  assert.equal(oldRejected,true,"historical reader must reject v3 workspace instead of reporting zero pages");
   for(const [p,data] of [[legacy.pages[0].imageBlob,original],
    [legacy.pages[0].cleanBlob,pencil],[legacy.pages[1].imageBlob,other]])assert.deepEqual(await bytes(p),data);
   console.log("Verified unchanged historical readers: v3 is gated, v2 ID repair and legacy chapter import still pass.");
