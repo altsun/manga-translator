@@ -319,7 +319,10 @@ browser writer validates its clean layer by bounded decode, requires it to be
 page-sized (decoding the original when metadata is missing), and refuses an
 unreadable or misaligned layer. A decode timeout does not establish either
 condition, so it does not block packaging: the recovery raster is carried into
-the archive and the receiving device validates it on import. That matches the recovery reader's stricter alignment check
+the archive and the receiving device validates it on import. Failed decode
+attempts count toward the per-chapter allowance so repeated timeouts stay
+bounded, and any page dimension already known is still compared before
+packaging. That matches the recovery reader's stricter alignment check
 without discarding or rejecting legacy clean layers during schema-2 recovery.
 Each chapter gets its own writer decode allowance, matching the reader's
 per-chapter recovery budget.

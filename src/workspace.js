@@ -312,12 +312,14 @@ async function validateWorkspaceExportRasters(chapters) {
           const originalSize = await decodeWithinBudget(page.imageBlob);
           width = originalSize.width; height = originalSize.height;
         } catch (err) {
-          if (err?.name === "TimeoutError") continue;
-          throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+          if (err?.name !== "TimeoutError") {
+            throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+          }
         }
       }
       if (![cleanSize?.width, cleanSize?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
-          cleanSize.width !== width || cleanSize.height !== height) {
+          (Number.isSafeInteger(width) && cleanSize.width !== width) ||
+          (Number.isSafeInteger(height) && cleanSize.height !== height)) {
         throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} có kích thước khác ảnh gốc; chưa thể sao lưu.`);
       }
     }

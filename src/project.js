@@ -293,7 +293,13 @@ export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
     const budget = Math.min(perImage, total - spent);
     if (budget <= 0) throw archiveDecodeTimeout();
     const start = now();
-    const size = await decode(blob, budget);
+    let size;
+    try {
+      size = await decode(blob, budget);
+    } catch (err) {
+      spent += now() - start;
+      throw err;
+    }
     const elapsed = now() - start;
     spent += elapsed;
     if (elapsed > budget) throw archiveDecodeTimeout();
