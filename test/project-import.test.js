@@ -99,16 +99,20 @@ test("malformed toolbar preferences do not prevent safe project activation", asy
   } finally { globalThis.JSZip = prior; }
 });
 
-test("archive dimensions are taken from each decoded original, not its metadata or clean layer", async () => {
+test("archive dimensions come from each decoded original, not metadata, and clean layer must match", async () => {
   const prior = globalThis.JSZip;
   const entries = { "first.png": "original A", "first.clean.png": "clean A", "second.png": "original B" };
   const metadata = [{ width: { toString: 5 }, height: "not-a-size" }, { width: -1, height: 1000000 }];
-  const sizes = { "original A": { width: 120, height: 300 }, "clean A": { width: 400, height: 400 },
+  const sizes = { "original A": { width: 120, height: 300 }, "clean A": { width: 120, height: 300 },
     "original B": { width: 55, height: 80 } };
   try {
     globalThis.JSZip = { loadAsync: async () => archive(entries, null, null, metadata) };
     const model = await importProject({}, async (blob) => sizes[await blob.text()]);
     assert.deepEqual(model.pages.map(({ width, height }) => [width, height]), [[120, 300], [55, 80]]);
+    await assert.rejects(importProject({}, async (blob) => {
+      const text = await blob.text();
+      return text === "clean A" ? { width: 400, height: 400 } : sizes[text];
+    }), /không đọc được/);
     await assert.rejects(importProject({}, async () => ({ width: 0, height: 10 })), /không đọc được/);
   } finally { globalThis.JSZip = prior; }
 });

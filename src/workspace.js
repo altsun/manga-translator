@@ -382,8 +382,13 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
         merged.regions = (found.regions || []).map((region) => {
           const outer = outerById.get(region.id);
           if (!outer) return region;
-          const outerEraseMode = outer.style?.eraseMode;
-          const eraseMode = ["text", "bubble", "none"].includes(outerEraseMode) ? outerEraseMode : "none";
+          let eraseMode = region.style.eraseMode;
+          if (outer.style && Object.hasOwn(outer.style, "eraseMode")) {
+            if (!["text", "bubble", "none"].includes(outer.style.eraseMode)) {
+              throw new Error("Chế độ xoá chữ trong project không hợp lệ.");
+            }
+            eraseMode = outer.style.eraseMode;
+          }
           return { ...region, style: { ...region.style, eraseMode } };
         });
       }
@@ -405,7 +410,8 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       const blob = new Blob([bytes], { type: "image/png" });
       try {
         const size = await chapterDecodeBudget(blob);
-        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
+        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+            size.width !== page.width || size.height !== page.height) {
           throw new Error("Invalid decoded image dimensions");
         }
       } catch (err) {
