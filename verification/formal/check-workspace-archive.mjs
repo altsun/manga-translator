@@ -287,7 +287,17 @@ async function legacyIdRoundTrip(backup, oldReader){
   const repeat=await meta(await zip(await exportWorkspaceProject(restored)));
   assert.deepEqual(repeat.chapters,after.chapters);
   for(const reader of [importWorkspaceProject,...(oldReader?[oldReader.importWorkspaceProject]:[])]){
-   const reopened=await reader(rewritten,expectDecode);
+   let input=rewritten;
+   if(reader!==importWorkspaceProject){
+    // The pre-gate reader predates v3; give it an otherwise identical v2
+    // manifest so its legacy ID-repair behavior remains covered.
+    const oldArchive=await zip(rewritten);
+    const oldManifest=await meta(oldArchive);
+    oldManifest.version=2;
+    oldArchive.file("project.json",JSON.stringify(oldManifest));
+    input=await oldArchive.generateAsync({type:"blob"});
+   }
+   const reopened=await reader(input,expectDecode);
    assert.deepEqual(reopened.chapters.map(c=>c.pages.map(p=>p.id)),expected);
    const gap=reopened.chapters[0].pages[1];
    assert.equal(gap.imageBlob,null);assert.equal(gap.readerPageId,"reader-gap");assert.equal(gap.readerIndex,1);

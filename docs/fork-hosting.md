@@ -143,3 +143,6 @@ schema version 2 available as the recovery path and ask users to export a
 backup before their first load of the new release. A pre-upgrade v2 archive
 preserves only an earlier copy, not edits made after the upgrade; the old
 reader also cannot hydrate pages from a new v3 archive.
+Format-2 backups remain importable in the schema-2-capable editor, including
+legacy clean layers whose decoded dimensions differ from the original; those
+layers are preserved unchanged rather than silently discarded.

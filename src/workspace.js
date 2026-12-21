@@ -302,6 +302,9 @@ async function validateWorkspaceExportRasters(chapters) {
       } catch {
         throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
       }
+      const hasPendingReview = (page.regions || []).some((region) =>
+        region.cleanupReview?.status === "pending");
+      if (!hasPendingReview) continue;
       let width = page.width, height = page.height;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) {
         try {
@@ -322,10 +325,10 @@ async function validateWorkspaceExportRasters(chapters) {
 export async function exportWorkspaceProject(project) {
   // Check every chapter before allocating a ZIP or serializing chapter 1.
   const chapters = withLegacyPendingExportIds(project.chapters);
+  const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const readyChapters = chapters.map((chapter, index) =>
     preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
   await validateWorkspaceExportRasters(readyChapters);
-  const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   for (const [index, chapter] of meta.chapters.entries()) {

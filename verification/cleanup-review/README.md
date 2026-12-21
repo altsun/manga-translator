@@ -292,11 +292,15 @@ decoding, so a multi-chapter backup cannot exceed the former per-chapter
 budget. Thus a modern backup round trip preserves
 ordinary cleanup and committed brush edits, while old standalone chapter
 readers cannot see those withheld pixels.
-Before packaging, the browser writer also decodes every nonempty clean layer
-and refuses export if it is unreadable or its dimensions differ from the page
-(using the decoded original when metadata is missing). That matches the
-reader's alignment check, so an editor cannot report a successful backup that
-its own importer would reject.
+Before packaging, the browser writer decodes every nonempty clean layer and
+refuses export if one is unreadable. Legacy clean layers may still differ in
+dimensions from their original, as they could in earlier releases: format-2
+backups with such layers remain importable, and the layer is carried forward
+unchanged. A pending-review page uses the new recovery-raster path instead, so
+the writer requires its clean layer to be page-sized (decoding the original
+when metadata is missing) and refuses export on a mismatch. That matches the
+recovery reader's stricter alignment check without discarding or rejecting
+legacy clean layers during schema-2 recovery.
 
 ## Verification
 

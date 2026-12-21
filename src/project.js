@@ -459,13 +459,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
       if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
         throw new Error("Invalid decoded image dimensions");
       }
-      if (cleanBlob) {
-        const cleanSize = await decodeWithinBudget(cleanBlob);
-        if (![cleanSize?.width, cleanSize?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
-            cleanSize.width !== size.width || cleanSize.height !== size.height) {
-          throw new Error("Invalid decoded image dimensions");
-        }
-      }
+      if (cleanBlob) await decodeWithinBudget(cleanBlob);
     } catch (err) {
       if (err?.name === "TimeoutError") throw err;
       throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
