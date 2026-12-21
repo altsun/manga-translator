@@ -4529,6 +4529,10 @@ async function runAuto() {
     setStatus("Trang này đang được giữ nguyên — bấm “Giữ nguyên trang” để tắt trước khi tự động xử lý.");
     return;
   }
+  if ((page.regions || []).some((region) => region.cleanupReview?.status === "pending")) {
+    setStatus("Trang còn vùng cần duyệt nền — hãy mở “Duyệt nền” và quyết định trước khi chạy tự động.");
+    return;
+  }
   autoRunning = true;
   syncPageKeepUI();
   els.btnAuto.disabled = true;

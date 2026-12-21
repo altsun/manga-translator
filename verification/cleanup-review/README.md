@@ -66,6 +66,9 @@ nền**, and it does not keep the page queued for a repeat automatic pass.
 When automatic cleanup hands off a pending review, it clears
 `cleanupRetryPending` before scheduling the save of the pending markers, so a
 reload cannot keep both a pending review and an automatic retry obligation.
+Single-page Auto refuses a page with any pending cleanup review, matching the
+queue eligibility guard, so editing one pending region cannot discard its
+marker by starting a non-review automatic pass.
 When a manual rerun processes nothing and therefore retains an existing
 `cleanBlob`, the markers that describe that retained raster are left untouched
 instead of being cleared by ignored outcomes. A successful new raster also
