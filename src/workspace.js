@@ -3,15 +3,18 @@ import { uid } from "./util.js";
 import {
   createState,
   exportProject as exportLegacyProject,
+  preflightProjectExportPages,
   importProject as importLegacyProject,
   restore as restoreLegacyProject,
 } from "./project.js";
 import {
+  assertUniqueWorkspacePageIds,
   hydrateProject,
   migrateLegacyProject,
   projectAssets,
   projectMetadata,
   projectSummary,
+  withLegacyPendingExportIds,
 } from "./workspace-model.js";
 
 const DB_NAME = "manga-translator-v2";
@@ -60,7 +63,11 @@ function nextRevision() {
 }
 
 async function writeProject(project) {
+  // Validate before touching storage, then again after the async open in
+  // case a caller changed the project while the DB was being opened.
+  assertUniqueWorkspacePageIds(project.chapters);
   const db = await openDB();
+  assertUniqueWorkspacePageIds(project.chapters);
   const expected = revisions.get(project) ?? null;
   const revision = nextRevision();
   const updatedAt = new Date().toISOString();
@@ -160,6 +167,9 @@ export async function loadProjectById(id) {
     requestResult(assets.index("projectId").getAll(IDBKeyRange.only(id))),
   ]);
   if (!stored) return null;
+  // An older app may already have collapsed two originals to one key.
+  // Do not silently show the surviving bytes as both originals.
+  assertUniqueWorkspacePageIds(stored.chapters || []);
   const project = hydrateProject(stored, records);
   project.sourceKey = stored.sourceKey || project.sourceKey;
   const assetsByPage = new Map(records.map((record) => [record.pageId, record]));
@@ -261,14 +271,18 @@ async function archiveFormat(file) {
  * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
  */
 export async function exportWorkspaceProject(project) {
+  // Check every chapter before allocating a ZIP or serializing chapter 1.
+  const chapters = withLegacyPendingExportIds(project.chapters);
+  const readyChapters = chapters.map((chapter, index) =>
+    preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
+  const meta = projectMetadata({ ...project, chapters });
   const JSZip = await loadJSZip();
   const zip = new JSZip();
-  const meta = projectMetadata(project);
-  for (const [index, chapter] of project.chapters.entries()) {
-    const pages = chapter.pages.filter((page) => !page.pending && page.imageBlob);
+  for (const [index, chapter] of meta.chapters.entries()) {
+    const pages = readyChapters[index];
     if (pages.length) {
       const legacy = createState();
-      legacy.name = chapter.title || project.name || "";
+      legacy.name = chapter.title || meta.name || "";
       legacy.pages = pages;
       legacy.activeId = chapter.activePageId || pages[0].id;
       const blob = await exportLegacyProject(legacy);
@@ -289,6 +303,10 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     return migrateLegacyProject(legacy);
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
+  // A ZIP can carry same-ID pages in separate nested archives safely. The
+  // editor opts in to local-storage admission before it checkpoints its
+  // currently open project or decompresses any nested chapter images.
+  if (options.forLocalStorage === true) assertUniqueWorkspacePageIds(data.chapters);
   const zip = await (await loadJSZip()).loadAsync(file);
   const candidate = hydrateProject(data, []);
   candidate.id = uid("project");

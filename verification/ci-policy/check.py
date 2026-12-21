@@ -43,6 +43,10 @@ EXPECTED_RUNS = [
     "node verification/cleanup-baseline/check-line-mask.mjs\n"
     "node verification/cleanup-baseline/check-line-mask-mutations.mjs\n"
     "npm run verify:cleanup-browser -- --line-mask\n",
+    "node verification/cleanup-baseline/check-segmentation-mask.mjs\n"
+    "node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs\n"
+    "npm run verify:cleanup-browser -- --mask-compare\n",
+    "npm run verify:cleanup-browser -- --workspace-page-ids",
     DIAGNOSTIC_RUN,
     "npm run verify:controls",
     "node verification/ink-mask/check.mjs",
@@ -107,7 +111,7 @@ def verify(config):
         (
             setup,
             "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
-            {"node-version": "24", "package-manager-cache": False},
+            {"node-version-file": ".node-version", "package-manager-cache": False},
         ),
     ]:
         assert set(step) == {"name", "uses", "with"}
@@ -179,29 +183,51 @@ def main():
     workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
     cases = verify(workflow)
     path_cases = verify_dependency_paths(workflow)
+    diagnostic_index = next(i for i,step in enumerate(workflow["jobs"]["verify"]["steps"])
+                            if step.get("if") == DIAGNOSTIC_IF)
     mutants = [
         lambda w: w["on"]["pull_request"]["branches"].append("main"),
         lambda w: w["on"].update({"pull_request_target": {"branches": ["fork-main"]}}),
         lambda w: w["permissions"].update({"contents": "write"}),
         lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"persist-credentials": True}),
+        lambda w: w["jobs"]["verify"]["steps"][1].update({
+            "with": {"node-version": "24", "package-manager-cache": False}
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][1]["with"].update({
+            "node-version-file": "unreviewed-node-version"
+        }),
         lambda w: w["jobs"]["verify"]["steps"].pop(3),
         lambda w: w["jobs"]["verify"]["steps"][5].update({"run": "npm run verify:cleanup-browser -- --split dev"}),
         lambda w: w["jobs"]["verify"]["steps"][6].update({
             "run": w["jobs"]["verify"]["steps"][6]["run"].replace("--line-mask", "--split holdout"),
         }),
-        lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"fetch-depth": 0}),
-        lambda w: w["jobs"]["verify"]["steps"][7].pop("if"),
-        lambda w: w["jobs"]["verify"]["steps"][7].update({"if": "always()"}),
+        lambda w: w["jobs"]["verify"]["steps"].pop(7),
+        lambda w: w["jobs"]["verify"]["steps"].pop(8),
         lambda w: w["jobs"]["verify"]["steps"][7].update({
+            "run": w["jobs"]["verify"]["steps"][7]["run"].replace("--mask-compare", "--split all"),
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][7].update({
+            "run": w["jobs"]["verify"]["steps"][7]["run"].replace(
+                "node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs",
+                "true",
+            ),
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][8].update({
+            "run": "npm run verify:cleanup-browser -- --split all",
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"fetch-depth": 0}),
+        lambda w: w["jobs"]["verify"]["steps"][diagnostic_index].pop("if"),
+        lambda w: w["jobs"]["verify"]["steps"][diagnostic_index].update({"if": "always()"}),
+        lambda w: w["jobs"]["verify"]["steps"][diagnostic_index].update({
             "run": DIAGNOSTIC_RUN.replace("HEAD^1 HEAD", "HEAD HEAD"),
         }),
-        lambda w: w["jobs"]["verify"]["steps"][7].update({
+        lambda w: w["jobs"]["verify"]["steps"][diagnostic_index].update({
             "run": DIAGNOSTIC_RUN.replace(" package.json", ""),
         }),
-        lambda w: w["jobs"]["verify"]["steps"][7].update({
+        lambda w: w["jobs"]["verify"]["steps"][diagnostic_index].update({
             "run": DIAGNOSTIC_RUN.replace(" package-lock.json", ""),
         }),
-        lambda w: w["jobs"]["verify"]["steps"].pop(7),
+        lambda w: w["jobs"]["verify"]["steps"].pop(diagnostic_index),
         lambda w: w["jobs"]["verify"]["steps"].append({"name": "Publish", "run": "deploy"}),
     ]
     for mutate in mutants:

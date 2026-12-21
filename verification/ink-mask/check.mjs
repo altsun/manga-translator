@@ -134,7 +134,7 @@ assert.deepEqual(projectInkRuns([[0, 0, 1]], 2096, row, row, 512),
   occupied([[0, 0, 1]], 2096, 512, row, row));
 assert.throws(() => assert.deepEqual(new Uint8Array(4).fill(1), occupied([[0, 0, 1]], 8, 2, 0, 0)));
 const assertEmptyGuard = (code) => {
-  assert.match(code, /if \(!mask\) \{\s*skipped\+\+;\s*continue;\s*\}\s*sess \?\?=/);
+  assert.match(code, /if \(!mask\) \{\s*skipped\+\+;[\s\S]{0,160}?continue;\s*\}\s*sess \?\?=/);
   assert.match(code, /await sess\.run[\s\S]+blendInpaintRegion\(octx, winRes, win, shape, preserveBorder\);\s*processed\+\+/);
 };
 assertEmptyGuard(routine);

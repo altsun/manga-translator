@@ -6,6 +6,7 @@ export function createProjectOpenGate() {
   return {
     get active() { return phase !== "idle"; },
     get awaitingDisplay() { return phase === "published"; },
+    get hasDeferred() { return deferred.size > 0; },
     begin() {
       if (phase !== "idle") return false;
       phase = "preparing";

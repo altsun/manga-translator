@@ -156,6 +156,34 @@ export function sanitizePageForStorage(page) {
   return meta;
 }
 
+// Old v2 metadata may contain pending slots without IDs. Repair only the
+// archive snapshot, never the source workspace. Reserve all existing IDs
+// (including later chapters) because IndexedDB keys are project-wide.
+export function withLegacyPendingExportIds(chapters) {
+  const used = new Set();
+  for (const chapter of chapters) {
+    if (!Array.isArray(chapter.pages)) continue;
+    for (const page of chapter.pages) {
+      if (typeof page?.id === "string" && page.id.length) used.add(page.id);
+    }
+  }
+  return chapters.map((chapter, chapterIndex) => {
+    if (!Array.isArray(chapter.pages)) return chapter;
+    const pages = chapter.pages.map((page, pageIndex) => {
+      // Keep all explicit IDs, and let preflight reject invalid identities
+      // on real pages, non-string IDs, and ID-less rows with image assets.
+      if (page?.pending !== true || (page.id != null && page.id !== "")
+          || page.imageBlob != null || page.cleanBlob != null) return page;
+      const stem = `legacy-pending:${chapterIndex + 1}:${pageIndex + 1}`;
+      let id = stem;
+      for (let suffix = 1; used.has(id); suffix++) id = `${stem}:${suffix}`;
+      used.add(id);
+      return { ...page, id };
+    });
+    return { ...chapter, pages };
+  });
+}
+
 export function projectMetadata(project) {
   const chapters = project.chapters.map((chapter) => ({
     ...chapter,
@@ -180,6 +208,27 @@ export function projectMetadata(project) {
     display: project.display,
     chapters,
   };
+}
+
+// IndexedDB asset keys and restore lookups share one page-ID namespace per
+// project. Keep ID-less legacy placeholders, but never alias explicit IDs.
+export function assertUniqueWorkspacePageIds(chapters) {
+  const firstById = new Map();
+  for (const [chapterIndex, chapter] of chapters.entries()) {
+    if (!Array.isArray(chapter?.pages)) continue;
+    for (const [pageIndex, page] of chapter.pages.entries()) {
+      const id = page?.id;
+      if (typeof id !== "string" || !id) continue;
+      const where = `chương ${chapterIndex + 1}, trang ${pageIndex + 1}`;
+      const first = firstById.get(id);
+      if (first) {
+        const error = new Error(`Mã trang bị trùng (${first}; ${where}). Không thể dùng project này với bộ nhớ cục bộ.`);
+        error.code = "workspace-duplicate-page-id";
+        throw error;
+      }
+      firstById.set(id, where);
+    }
+  }
 }
 
 export function projectAssets(project) {
@@ -242,6 +291,8 @@ export function hydrateProject(metadata, assets = []) {
       const asset = byPage.get(page.id);
       return {
         ...page,
+        // Older archives and local metadata used truthiness for placeholders.
+        pending: Boolean(page.pending),
         keepOriginal: normalizeKeepOriginal(page.keepOriginal),
         regions: Array.isArray(page.regions) ? page.regions : [],
         imageBlob: asset?.imageBlob || null,

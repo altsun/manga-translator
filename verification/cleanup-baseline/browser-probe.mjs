@@ -33,10 +33,51 @@ function receipt(result) {
   };
 }
 
+function assertOutcomes(result, regions) {
+  const outcomes = result.outcomes;
+  if (!Array.isArray(outcomes) || outcomes.length !== regions.length) {
+    throw new Error("inpaint outcomes do not cover the input regions");
+  }
+  const allowed = new Set(["ignored", "flat", "texture", "model", "fallback", "skipped"]);
+  if (outcomes.some((outcome) => !allowed.has(outcome.status))) {
+    throw new Error("inpaint returned an unresolved outcome status");
+  }
+  const processed = outcomes.filter((outcome) =>
+    ["flat", "texture", "model", "fallback"].includes(outcome.status)).length;
+  const skipped = outcomes.filter((outcome) => outcome.status === "skipped").length;
+  if (processed !== result.processed || skipped !== result.skipped) {
+    throw new Error("inpaint outcome counts disagree with aggregate counters");
+  }
+  if (outcomes.some((outcome) => outcome.status === "fallback" && !outcome.review)) {
+    throw new Error("fallback cleanup outcome was not marked for review");
+  }
+}
+
+async function checkFallbackReviewOutcome() {
+  const source = canvas(64, 48);
+  const ctx = source.getContext("2d");
+  ctx.fillStyle = "rgb(250, 250, 250)";
+  ctx.fillRect(0, 0, 64, 48);
+  ctx.fillStyle = "rgb(12, 12, 12)";
+  ctx.fillRect(0, 0, 2, 48);
+  const region = {
+    x: 6, y: 6, w: 48, h: 32, shape: "rect", rot: 0, cls: "text_free", bubble: null,
+    style: { eraseMode: "text", fill: true, keep: false },
+  };
+  const result = await inpaintImage(source, [region]);
+  assertOutcomes(result, [region]);
+  const outcome = result.outcomes[0];
+  if (result.processed !== 1 || result.fallback !== 1 || outcome.status !== "fallback" ||
+      outcome.review !== true || !outcome.shape || outcome.reason !== "fallback-mask") {
+    throw new Error("known fallback soft-mask case did not produce a reviewable outcome");
+  }
+}
+
 export async function runBenchmark(split) {
   if (!["dev", "holdout", "all"].includes(split)) throw new TypeError("unknown corpus split");
   const corpus = createCorpus();
   const fixtures = corpus.filter(f => split === "all" || f.split === split);
+  await checkFallbackReviewOutcome();
   const modelBoundary = new Error("offline benchmark: LaMa required");
   // A lazy ORT lookup occurs only when the actual app pipeline reaches LaMa.
   // No fake inference output or model bytes may contaminate the quality score.
@@ -65,6 +106,7 @@ export async function runBenchmark(split) {
           if (error !== modelBoundary) throw error;
           return { pixels: null, result: null, reason: "model-required", pipelineMs: performance.now() - start };
         }
+        assertOutcomes(result, input);
         const pipelineMs = performance.now() - start;
         const resultReceipt = receipt(result);
         if (!wouldPublish(resultReceipt)) {

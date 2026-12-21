@@ -1,6 +1,7 @@
 # Cloudflare Pages for the fork
 
-Prepare from a clean `fork-main` checkout with Node 20+:
+Prepare from a clean `fork-main` checkout with Node.js **24.x**; use the exact
+build toolchain in [`.node-version`](../.node-version):
 `npm ci --ignore-scripts --no-audit --no-fund`, then `npm run verify:pages`
 and `npm run build`. The build replaces any existing
 `.hosting-dist` atomically, so stale files and old `src/version.js` values cannot
@@ -10,9 +11,10 @@ Cloudflare Pages Direct Upload. If uploading a ZIP, ensure `index.html` and
 directory before each release. Direct Upload is manual; pushing does not publish.
 
 Use that same locked install command and `npm run build` for a Git-connected
-static build, with `.hosting-dist` as the output directory. The repository
-`.npmrc` also disables dependency lifecycle scripts when the hosting provider
-runs its automatic npm install. The output allowlist
+static build, with `.hosting-dist` as the output directory. Use the repository's
+`.node-version` for this build as well; if the provider sets `NODE_VERSION`, keep
+it aligned with that pin. `.npmrc` enforces the Node range and disables dependency
+lifecycle scripts when the hosting provider runs its automatic npm install. The output allowlist
 contains the lazy JSZip and Tesseract entrypoints, Tesseract worker and license
 notices, not `node_modules` or model/WASM binaries. Detection and AI cleanup
 still load the versioned ONNX wrapper, WASM and model separately on demand.

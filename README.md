@@ -1,71 +1,76 @@
 # Manga Translator
 
-[🇬🇧 English](./README.en.md) · 🇻🇳 Tiếng Việt
+🇬🇧 English · [🇻🇳 Tiếng Việt](./README.vi.md)
 
-Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự phát hiện bong bóng/ô chữ, OCR, xoá chữ bằng AI (inpainting), dịch, gõ lại bản dịch và xuất ảnh. Ảnh không rời khỏi máy bạn (trừ khi bạn bật dịch bằng Gemini).
+A manga/comic translator that runs **entirely in your browser**: it detects speech bubbles / text boxes, runs OCR, erases the original text with AI (inpainting), translates, lets you typeset the translation, and exports images. Your images never leave your machine (unless you enable Gemini translation).
 
-## Giao diện
+## Interface
 
-![Manga Translator hiển thị bản gốc bên trái, bản dịch tiếng Việt bên phải và danh sách vùng chữ.](./docs/images/workspace-preview.webp)
+![Manga Translator showing the original on the left, the Vietnamese translation on the right, and a list of text regions.](./docs/images/workspace-preview.webp)
 
-## Tính năng
+## Features
 
-- **Nhận diện bong bóng & ô chữ** bằng model RT-DETR v2 (ONNX, chạy client-side).
-- **OCR** (Tesseract.js) theo từng vùng, kèm tiền xử lý ảnh (xám hoá + Otsu) cho chữ truyện sạch hơn.
-- **Xoá chữ AI** bằng LaMa manga (inpainting), giữ nét vẽ/viền bong bóng.
-- **Cọ tẩy trên bản dịch**: có thể tô trực tiếp trên khung bản gốc hoặc bản dịch; nét cọ được đồng bộ ở cả hai khung và luôn áp dụng lên ảnh gốc/nền sạch của trang.
-- **Xoá chữ gốc triệt để**: phân tích nới ngữ cảnh quanh vùng nhận diện để không bỏ sót nét chữ sát mép; AI dùng mask bám nét cho cả chữ tối trên nền sáng, chữ sáng có viền tối trên nền tối/nhiễu và chữ tối có viền sáng trên nền hoa văn/screentone, ghép mềm mép 1 px và lấy lại hạt grain từ nền sạch lân cận để không lộ quầng mịn quanh chữ; chỉ rơi về vùng chữ đầy đủ có giới hạn khi không thể tách đáng tin cậy.
-- **Trang mục lục / nhiều hàng**: tự tách vùng chữ ngoài bong bóng bị model gom thành cột thành từng hàng, căn cột và đồng bộ cỡ chữ tiêu đề, đồng thời giữ số trang cuối hàng; Gemini nhận từng crop tách biệt có khóa riêng, chia lô và dịch bù riêng các ô còn thiếu thay vì dừng ở trạng thái dở dang.
-- **Dịch**:
-  - Offline miễn phí (Transformers.js — opus-mt Anh↔Việt).
-  - Hoặc **Gemini API** (đọc chữ + dịch theo ngữ cảnh) — tuỳ chọn, cần API key.
-  - **Hồ sơ dịch & xưng hô**: một hồ sơ cho mỗi bộ truyện, gồm văn phong chung/riêng theo loại chữ, hồ sơ nhân vật, quy tắc xưng hô theo cặp hoặc nhóm người nghe, giai đoạn chương/arc và ngữ cảnh chương. Gemini nhận thêm ảnh toàn trang đã che mọi vùng chữ và mép trang làm ngữ cảnh, nhưng vẫn trả kết quả riêng cho từng crop; kết quả chỉ có chữ số luôn được giữ nguyên nét gốc thay vì vẽ đè. AI có thể soạn bản nháp từ mô tả hoặc chữ trong chương; người dùng duyệt và áp dụng, bản dịch bị ảnh hưởng chỉ được đánh dấu “cần dịch lại”, bản sửa tay được giữ nguyên. Glossary có chế độ **Ưu tiên / Khóa cứng**; vi phạm khóa cứng tạo cảnh báo và cần xác nhận trước khi xuất ảnh.
-- **Tự viết hoa theo bản gốc**: mặc định bật khi nguyên văn viết hoa hết và tắt khi nguyên văn có chữ thường; vẫn có thể đặt thủ công cho từng vùng.
-- **Khung đối chiếu** bản gốc | bản dịch, zoom sát từng vùng (double-click vào khung).
-- **Giữ nguyên trang gốc theo từng trang**: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc cho trang bìa/minh hoạ; vẫn giữ lại vùng chữ và nền sạch nếu bật lại.
-- **Sắp xếp danh sách trang** đúng thứ tự (natural sort), báo trạng thái từng trang (chưa nhận diện / chưa dịch / dở dang / đã dịch / giữ gốc) + **lọc nhanh bằng badge**.
-- **Tăng tốc WebGPU** (mặc định bật): chạy model detect/inpaint trên **GPU (Metal)** — nhanh và mát máy hơn WASM; tự quay về CPU nếu trình duyệt không hỗ trợ (menu ⋯).
-- **Nhiều project / nhiều chương**: mỗi project là một truyện (có thể đồng bộ từ `manga-reader`) gồm nhiều chương; thư viện lưu trong IndexedDB, tự nâng cấp project cũ.
-- **Chuyển từ manga-reader**: nút trong trang quản lý truyện mở translator bằng liên kết một lần, ngắn hạn; không có API catalog công khai. Có thể nhập một chương, khoảng chương hoặc cả truyện, tải bù trang thiếu và giữ snapshot cũ nếu nguồn thay đổi.
-- **Thêm ảnh thủ công**: từ máy, URL ảnh trực tiếp hoặc URL trang chương qua Jina Reader (tuỳ chọn, mặc định tắt, vẫn lưu khóa như cũ). Ảnh thủ công đi vào chương nhập tay, không ghép vào chương reader.
-- **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
-- **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự khớp kiểu chữ theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font, độ đậm, màu chữ, viền (kể cả viền sáng trên nền hoa văn) và kiểu nghiêng giống ảnh gốc nhất. **Kiểu chữ mặc định của dự án** lưu cùng project và áp dụng theo từng thuộc tính với thứ tự ưu tiên: chỉnh tay > khớp được từ bản gốc > mặc định dự án > mặc định ứng dụng; có nút khôi phục mặc định ứng dụng mà vẫn giữ các phần chỉnh tay/đã khớp. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
+- **Bubble & text detection** with the RT-DETR v2 model (ONNX, client-side).
+- **OCR** (Tesseract.js) per region, with image preprocessing (grayscale + Otsu) for cleaner comic text.
+- **AI text removal** via LaMa manga (inpainting), preserving line art / bubble borders.
+- **Translation-pane eraser brush**: paint directly on either the original or translated pane; the stroke is mirrored on both panes and always applies to the page's original/clean raster.
+- **Complete source-text cleanup**: analysis adds context around detected boxes so edge-clipped glyphs are not missed; AI uses glyph-following masks for dark-on-light text, light text with a dark outline on dark/textured artwork and dark lettering with a white halo over screentone, blends a one-pixel seam and borrows surrounding film grain back into the restored patch, falling back to a bounded full text box only when segmentation is unreliable.
+- **Table-of-contents / multi-row pages**: standalone text detections that group a whole column are split into aligned rows with column alignment and consistent title typography, while trailing page numbers are preserved; Gemini receives isolated, opaque-keyed crop images in bounded batches and retries missing cells separately instead of leaving the page partially translated.
+- **Translation**:
+  - Offline & free (Transformers.js — opus-mt English↔Vietnamese).
+  - Or **Gemini API** (reads the text and translates with context) — optional, needs an API key.
+  - **Translation & address profile**: one structured profile per series with series/document-type style, character cards, speaker→listener and listener-group address rules, chapter-range relationship phases, and chapter context. Gemini also receives a full-page context image with every detected text region and page margin masked, while keeping one output per crop; numeric-only results preserve the original pixels instead of being painted over. It can draft from a prompt or current-chapter evidence; the user reviews and applies it. Affected old bubbles are only marked stale, manual translations stay untouched, and locked glossary/address violations require acknowledgement before image export.
+- **Source-aware uppercase**: defaults on when the original is all uppercase and off when it contains lowercase, with a per-region manual override.
+- **Compare frame** original | translated, zoom into a single region (double-click a box).
+- **Per-page keep-original mode**: skip automation, leave text untouched and export the original page for covers or illustrations; existing regions and clean backgrounds remain stored if you switch it off later.
+- **Page list** with natural sort and a status badge per page (not detected / untranslated / in progress / translated / kept original). Click a status badge to **filter** the list.
+- **WebGPU acceleration** (on by default): run the detect/inpaint models on the **GPU (Metal)** — faster and cooler than WASM; automatically falls back to CPU when the browser lacks support (menu ⋯).
+- **Quick text-style presets**: save a style (font, size, weight, color, alignment, outline, plus optional prefix/suffix characters) and apply it to a region in one click. The active preset is highlighted; click it again to revert to the project default style.
+- **Undo / redo**.
+- **Multiple projects and chapters**: each project is a manga (optionally linked to `manga-reader`) containing multiple chapters; the IndexedDB library migrates legacy projects automatically.
+- **Import from manga-reader**: admin-only controls open the static translator through a short-lived one-time link; there is no public catalog API. Import a chapter, range, or whole manga, retry missing pages, and keep the old snapshot when a source chapter changes.
+- **Manual images**: files, direct image URLs, or chapter-page extraction through Jina Reader (optional, off by default, key persistence unchanged). Manual pages go to a manual chapter and never mutate a reader chapter.
+- **Auto-save project** (IndexedDB), import/export `.mtproj`, export PNG / ZIP.
+- **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-style matching**: after OCR, the app compares ink masks and samples colors on-device to choose the closest family, weight, text color, outline and italic style for each region. A **project-wide default typography** is saved with the project and resolves every property in this order: manual edit > source-detected style > project default > app default. The inspector can restore the app defaults without clearing manual or detected overrides. Also includes light/dark theme and shared + per-region text styling.
 
-## Công nghệ
+## Tech stack
 
-- Vanilla JavaScript (ES Modules), Canvas 2D, không build step.
-- **ONNX Runtime Web** (WASM, đa luồng, proxy worker): RT-DETR (detect) + LaMa (inpaint).
-- **Tesseract.js** (OCR), **Transformers.js** (dịch offline), **JSZip**.
-- Tuỳ chọn **Google Gemini API** (REST) và **Jina Reader** (đọc HTML trang chương).
+- Vanilla JavaScript (ES Modules), Canvas 2D, no build step.
+- **ONNX Runtime Web** (WASM, multi-threaded, proxy worker): RT-DETR (detect) + LaMa (inpaint).
+- **Tesseract.js** (OCR), **Transformers.js** (offline translation), **JSZip**.
+- Optional **Google Gemini API** (REST) and **Jina Reader** (chapter HTML extraction).
 
-## Chạy local
+## Run locally
 
-Yêu cầu Node.js ≥ 20.
+Development and build tooling require Node.js **24.x** (24.0.0 or later within v24; Node 25/26 are not yet supported). CI and the build configuration read the pin in `.node-version`. No Node.js installation is required to use the browser app.
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
 npm run serve
-# mở http://localhost:5173
+# open http://localhost:5173
 ```
 
-Server tĩnh (`scripts/serve.mjs`) đã set header **COOP/COEP** để bật đa luồng WASM (nhanh hơn). Nếu dùng server khác không có header này, tool vẫn chạy nhưng chậm hơn.
+The static server (`scripts/serve.mjs`) sets **COOP/COEP** headers to enable multi-threaded WASM (faster). On another server without those headers the tool still works, just slower.
 
-## Lần đầu sử dụng
+## First run
 
-- Các model (detect ~11MB, inpaint ~60MB) sẽ **tải một lần** rồi được cache trong trình duyệt.
-- Dịch offline tải model opus-mt (~100MB) lần đầu.
-- Muốn dùng Gemini: lấy API key ở Google AI Studio → menu **⋯ → Nguồn dịch: Gemini** → dán key (lưu trong máy).
+- Models (detect ~11MB, inpaint ~60MB) are **downloaded once** and cached by the browser.
+- Offline translation downloads the opus-mt model (~100MB) on first use.
+- To use Gemini: get an API key at Google AI Studio → menu **⋯ → Translation source (Nguồn dịch cho nút “Dịch”) → Gemini** → paste the key (stored locally).
 
-## Ghi chú
+## Notes
 
-- URL ảnh trực tiếp được tải trực tiếp trước; proxy `images.weserv.nl` mặc định tắt và chỉ gửi URL ra ngoài khi người dùng tự bật. Jina cũng mặc định tắt và không tự fallback sang dịch vụ khác.
-- Dữ liệu project, xuất/nhập `.mtproj`, lịch sử chương và trạng thái thiếu trang được kiểm tra bằng bộ test và mô hình kiểm chứng hình thức trong `verification/formal/`.
-- Vài site dùng Cloudflare nâng cao / URL ký hạn / gallery render bằng JS phức tạp có thể không trích được.
-- Tôn trọng bản quyền: chỉ dùng cho mục đích cá nhân/học tập.
+- Direct image URLs are attempted first; `images.weserv.nl` is off by default and receives a URL only after explicit opt-in. Jina is also off by default and never auto-falls back to another service.
+- Some sites using advanced Cloudflare, signed/expiring URLs, or complex JS galleries may not be extractable.
+- Respect copyright: personal / study use only.
 
-## Deploy (ví dụ Firebase Hosting)
+## Deploy this fork
 
-Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
+See the [Cloudflare Pages setup](./docs/fork-hosting.md) for the manual release process.
+
+## Hosting headers
+
+Set the COOP/COEP headers to keep multi-threading, e.g. `firebase.json`:
 
 ```json
 {
@@ -85,22 +90,22 @@ Cần set header COOP/COEP để có đa luồng, ví dụ `firebase.json`:
 }
 ```
 
-## Kiểm chứng hình thức
+## Formal verification
 
 ```bash
 npm run verify:formal
 ```
 
-Mô hình hữu hạn kiểm tra revision đồng thời nhiều project, cô lập chương reader/nhập tay, tải bù trang, dừng khi lỗi nghiêm trọng, chính sách retry/proxy ảnh, pipeline downsample riêng cho preview bản dịch, quy tắc tự viết hoa theo nguyên văn, chính sách giữ nguyên trang gốc, ánh xạ cọ tẩy giữa hai khung và mục tiêu ảnh gốc, chính sách vùng phân tích/xoá dự phòng khi tách chữ, mask thích ứng cho chữ sáng trên nền tối, ghép mềm và bù hạt grain gốc theo độ phân giải native, suy ra màu/viền/nghiêng và bảo vệ chỉnh tay, tách vùng nhiều hàng, dịch bù Gemini và hồ sơ dịch/xưng hô (ưu tiên quy tắc, phạm vi chương, cảnh báo khóa cứng và bảo vệ bản sửa tay). Đặc tả, giả định, ánh xạ mã nguồn và giới hạn nằm tại `verification/formal/SPEC.md`, `verification/inpaint-texture/SPEC.md`, `verification/source-style/SPEC.md` và `verification/formal/translation-profile.md`; kết quả PASS không bao gồm hành vi pixel/GPU/IndexedDB thực tế của Chromium.
+The finite-state checker covers concurrent project revisions, reader/manual chapter isolation, resumable page fills, fatal-stop behavior, image retry/proxy policy, the preview-only high-quality downsample pipeline, source-aware uppercase defaults, per-page keep-original policy, eraser mapping between the two panes and original-raster targeting, analysis/fallback cleanup routing, adaptive light-on-dark masks, native-resolution feathered compositing with source grain restoration, color/outline/italic inference with manual-edit protection, multi-row detection splitting, Gemini batching/retry completion, and translation-profile rule priority, chapter scope, locked-rule warnings, and manual-edit protection. Specification, code mapping, assumptions, and limits are in `verification/formal/SPEC.md`, `verification/inpaint-texture/SPEC.md`, `verification/source-style/SPEC.md` and `verification/formal/translation-profile.md`; the PASS result does not model Chromium pixel/GPU/IndexedDB internals.
 
-Chiều cao nút, ô chọn và ô nhập liệu ở thanh trên cùng thanh chương có mô hình kiểm tra hữu hạn riêng cho cascade CSS và box model:
+Toolbar and chapter-bar control sizes have a separate finite-state CSS cascade/box-model check:
 
 ```bash
 npm run verify:controls
 ```
 
-Mô hình kiểm tra mọi nút, ô chọn và ô nhập chữ đang hiển thị ở hai hàng này trên các tổ hợp kích thước màn hình, theme và trạng thái tương tác hữu hạn. Đặc tả, giả định, kết quả và bước kiểm tra bổ sung trên Chromium nằm tại `verification/control-heights/SPEC.md`.
+It checks every visible button, select, and text input in those rows across bounded viewport, theme, and interaction states. Specification, model assumptions, and the optional Chromium regression are in `verification/control-heights/SPEC.md`.
 
-## Giấy phép
+## License
 
-MIT — xem [LICENSE](./LICENSE).
+MIT — see [LICENSE](./LICENSE).
