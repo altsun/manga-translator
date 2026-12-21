@@ -343,11 +343,18 @@ export async function exportWorkspaceProject(project) {
         const hasKeptReview = (page.regions || []).some((region) =>
           region.cleanupReview?.status === "kept");
         if (!hasPendingReview && !hasKeptReview) return page;
+        const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
+        if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
+        for (const region of manifestPage.regions || []) {
+          const mode = region.style?.eraseMode;
+          region.style = {
+            ...region.style,
+            eraseMode: ["text", "bubble", "none"].includes(mode) ? mode : "text",
+          };
+        }
         if (hasPendingReview && page.cleanBlob) {
           const cleanFile = `review-clean/${String(index + 1).padStart(4, "0")}-${String(pageIndex + 1).padStart(4, "0")}.png`;
           zip.file(cleanFile, page.cleanBlob);
-          const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
-          if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
           manifestPage.reviewCleanFile = cleanFile;
         }
         const safe = {

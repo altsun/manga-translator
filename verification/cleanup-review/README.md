@@ -318,6 +318,10 @@ when metadata is missing) and refuses export on a mismatch. That matches the
 recovery reader's stricter alignment check without discarding or rejecting
 legacy clean layers during schema-2 recovery. Each chapter gets its own
 writer decode allowance, matching the reader's per-chapter recovery budget.
+For protected pages the captured outer manifest normalizes a missing or
+unsupported `eraseMode` to `text` (the legacy renderer's fallback behavior)
+before serialization, so the writer never certifies an archive that its own
+erase-mode allow-list would reject; the live project is not mutated.
 
 ## Verification
 
