@@ -39,9 +39,7 @@ function cleanupProtectedShapes(regions) {
     if (decision?.status !== "kept" &&
         !(decision?.status === "pending" && decision.applied !== true)) continue;
     const shape = isValidCleanupReviewShape(decision.shape)
-      ? decision.shape
-      : isValidCleanupReviewShape(decision.archivedShape)
-        ? decision.archivedShape : shapeFor(region);
+      ? decision.shape : shapeFor(region);
     if (shape) protectedShapes.push(shape);
   }
   return protectedShapes;

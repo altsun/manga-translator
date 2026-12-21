@@ -4616,7 +4616,9 @@ async function runQueue() {
     while (queue.length && !queueCancel) {
       const id = queue.shift();
       const page = state.pages.find((p) => p.id === id && !p.pending);
-      if (!page) {
+      if (!page ||
+          (typeof needsAutomation === "function" && !needsAutomation(page)) ||
+          (page.regions || []).some((region) => region?.cleanupReview?.status === "pending")) {
         notes.push("Bỏ qua trang đã thay đổi.");
         continue;
       }
@@ -6177,7 +6179,9 @@ async function keepCleanupReviewOriginal(region) {
         unverifiedRaster: false,
       };
       if (restored) invalidateOverlappingCleanupReviews(page, region, shape);
-      if (!page.cleanBlob && typeof markCleanupRetry === "function") markCleanupRetry(page);
+      if (!page.cleanBlob &&
+          !(page.regions || []).some((item) => item.cleanupReview?.status === "pending") &&
+          typeof markCleanupRetry === "function") markCleanupRetry(page);
     });
     renderPages();
     renderResult();

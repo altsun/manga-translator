@@ -17,6 +17,7 @@ function setCleanupRetry(page, enabled) {
 }
 export function needsAutomation(page) {
   return pageAutomationEligible(page) &&
+    !(page?.regions || []).some((region) => region?.cleanupReview?.status === "pending") &&
     (pageStatus(page) !== "done" ||
       ((retryCleanup.has(page) || page.cleanupRetryPending === true) && !page.cleanBlob));
 }

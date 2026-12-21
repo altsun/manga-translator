@@ -143,12 +143,14 @@ mask or a protected-art conflict are shown next to the card.
   region geometry is missing or no longer matches the geometry captured with
   its pending marker, so moving a region cannot orphan its earlier erasure.
   Retry leaves the proposal pending; accept the retried result or keep the
-  original before deleting the region. If Keep resolves a pending review while
-  no clean raster exists, `markCleanupRetry` makes the page eligible for the
+  original before deleting the region. Only when Keep resolves the last pending
+  review on a page with no clean raster does `markCleanupRetry` make it eligible for the
   next chapter run so the remaining cleanup targets are not lost. It does not
   add the page to an in-progress queue; start another chapter run. This retry
   reason is stored as snapshot-compatible `cleanupRetryPending`, so Undo/Redo
-  does not lose eligibility. A successful full-raster rebuild, undo-baseline or
+  does not lose eligibility. Queue admission is revalidated at dispatch, so Undo
+  that restores a pending review cannot let an already admitted page run. A
+  successful full-raster rebuild, undo-baseline or
   restore-page calls `clearCleanupRetry`, clearing both the durable field and
   the in-memory WeakSet membership. Retry refuses a replacement mask that does
   not cover the previously stored proposal shape, so a narrower run mask
@@ -229,6 +231,10 @@ the union of kept shapes and unapplied pending shapes, including where numeric
 regions overlap them; it
 fills each kept shape separately so opposite quad winding cannot cancel an
 overlap. The separate translation policy is unchanged.
+For an imported pending decision, renderer protection uses the admitted region
+geometry (`shapeFor(region)`) rather than the archive-provided `archivedShape`;
+that archived shape is consulted only for the Keep coverage check and cannot
+suppress unrelated fills or page-number repair.
 
 Archive export snapshots each page's mutable `regions`, `brushMask` and
 `cleanManualStrokes` at preflight before awaiting JSZip. Workspace export also
