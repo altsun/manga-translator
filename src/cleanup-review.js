@@ -108,12 +108,53 @@ export function cleanupReviewCrop(page, region) {
   return cleanupReviewCropFromBounds(page, regionBounds(region));
 }
 
+function shapePolygons(shape) {
+  if (!shape) return [];
+  if (shape.kind === "runs") return shape.runs.map(([x, y, w]) => [
+    [shape.x + x, shape.y + y], [shape.x + x + w, shape.y + y],
+    [shape.x + x + w, shape.y + y + 1], [shape.x + x, shape.y + y + 1],
+  ]);
+  if (shape.kind === "poly") return [shape.pts];
+  if (shape.rot) return [rectCorners({
+    x: shape.cx - shape.w / 2, y: shape.cy - shape.h / 2,
+    w: shape.w, h: shape.h, rot: shape.rot,
+  })];
+  return [[
+    [shape.x, shape.y], [shape.x + shape.w, shape.y],
+    [shape.x + shape.w, shape.y + shape.h], [shape.x, shape.y + shape.h],
+  ]];
+}
+
+function polygonsOverlap(a, b) {
+  for (const polygon of [a, b]) {
+    for (let index = 0; index < polygon.length; index++) {
+      const p = polygon[index], q = polygon[(index + 1) % polygon.length];
+      const nx = -(q[1] - p[1]), ny = q[0] - p[0];
+      if (nx === 0 && ny === 0) continue;
+      let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+      for (const point of a) {
+        const value = point[0] * nx + point[1] * ny;
+        minA = Math.min(minA, value); maxA = Math.max(maxA, value);
+      }
+      for (const point of b) {
+        const value = point[0] * nx + point[1] * ny;
+        minB = Math.min(minB, value); maxB = Math.max(maxB, value);
+      }
+      if (maxA <= minB || maxB <= minA) return false;
+    }
+  }
+  return true;
+}
+
 export function cleanupReviewShapesOverlap(a, b) {
   const first = cleanupReviewShapeBounds(a);
   const second = cleanupReviewShapeBounds(b);
   if (!first || !second) return false;
-  return first.x < second.x + second.w && first.x + first.w > second.x &&
-    first.y < second.y + second.h && first.y + first.h > second.y;
+  if (!(first.x < second.x + second.w && first.x + first.w > second.x &&
+      first.y < second.y + second.h && first.y + first.h > second.y)) return false;
+  const left = shapePolygons(a), right = shapePolygons(b);
+  for (const p of left) for (const q of right) if (polygonsOverlap(p, q)) return true;
+  return false;
 }
 
 export function invalidateOverlappingCleanupReviews(page, changedRegion, shape) {
@@ -124,10 +165,10 @@ export function invalidateOverlappingCleanupReviews(page, changedRegion, shape) 
     const review = region.cleanupReview;
     if (!cleanupReviewShapesOverlap(shape, review?.shape)) continue;
     if (review.status === "accepted") {
-      region.cleanupReview = { ...review, status: "pending", applied: false };
+      region.cleanupReview = { ...review, status: "pending", applied: false, unverifiedRaster: true };
       invalidated++;
     } else if (review.status === "pending" && review.applied === true) {
-      region.cleanupReview = { ...review, applied: false };
+      region.cleanupReview = { ...review, applied: false, unverifiedRaster: true };
       invalidated++;
     }
   }
@@ -139,6 +180,7 @@ export function invalidateOverlappingCleanupReviews(page, changedRegion, shape) 
 export function distrustImportedCleanupReview(project) {
   for (const chapter of project?.chapters || []) {
     for (const page of chapter.pages || []) {
+      delete page.cleanupRetryPending;
       if (Array.isArray(page.cleanManualStrokes) && page.cleanManualStrokes.length) {
         page.cleanupReviewHistoryLost = true;
       }
@@ -152,6 +194,7 @@ export function distrustImportedCleanupReview(project) {
             shape: null,
             geometry: null,
             archivedGeometry: review.archivedGeometry ?? review.geometry ?? null,
+            archivedShape: review.shape ?? review.archivedShape ?? null,
             imported: true,
           };
         } else if (review?.status === "accepted") {
@@ -162,6 +205,7 @@ export function distrustImportedCleanupReview(project) {
             shape: null,
             geometry: null,
             archivedGeometry: review.archivedGeometry ?? review.geometry ?? null,
+            archivedShape: review.shape ?? review.archivedShape ?? null,
             imported: true,
           };
         } else if (review?.status === "kept") {
@@ -172,6 +216,7 @@ export function distrustImportedCleanupReview(project) {
             shape: null,
             geometry: null,
             archivedGeometry: review.archivedGeometry ?? review.geometry ?? null,
+            archivedShape: review.shape ?? review.archivedShape ?? null,
             imported: true,
           };
         }

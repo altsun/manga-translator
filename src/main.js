@@ -57,7 +57,14 @@ import {
   translateGeminiTargets,
 } from "./gemini-batch.js";
 import { sameGeminiHeartMarks } from "./gemini-hearts.js";
-import { automaticMessage, markCleanupRetry, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
+import {
+  automaticMessage,
+  clearCleanupRetry,
+  markCleanupRetry,
+  needsAutomation,
+  needsAutoOcr,
+  processAutomaticPage,
+} from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
   buildRegions,
@@ -107,6 +114,7 @@ import { shapeFor } from "./cleanup-policy.js";
 import {
   cleanupReviewCrop,
   cleanupReviewRegionGeometry,
+  cleanupReviewShapeBounds,
   cleanupReviewShapeCrop,
   cleanupReviewShapesOverlap,
   invalidateOverlappingCleanupReviews,
@@ -5095,23 +5103,25 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
       !(automatic && reviewCount > 0);
     const keepsOldMarkers = !publishesNewRaster && !!cleanBlob;
     const applyWithheldMarkers = () => {
-      if (keepsOldMarkers || typeof recordCleanupReviewOutcomes !== "function") return;
+      if (keepsOldMarkers || typeof recordCleanupReviewOutcomes !== "function") return false;
+      const beforeMarkers = JSON.stringify(page.regions.map((region) => region.cleanupReview ?? null));
       reviewRollback = {
         regions: page.regions.slice(),
         markers: page.regions.map((region) => region.cleanupReview ?? null),
         cleanBlob,
       };
       recordCleanupReviewOutcomes(page, outcomes, { applied: false });
+      return JSON.stringify(page.regions.map((region) => region.cleanupReview ?? null)) !== beforeMarkers;
     };
     // A partial automatic raster would suppress all future retries, because
     // cleanBlob is also the only evidence of prior manual brush edits. An
     // uncertain automatic result stays untouched and waits for manual review.
     if (!processed || (automatic && skipped > 0)) {
-      applyWithheldMarkers();
-      if (reviewCount && !keepsOldMarkers) {
+      const markersChanged = applyWithheldMarkers();
+      if ((reviewCount || markersChanged) && !keepsOldMarkers) {
         if (typeof renderRegionsList === "function") renderRegionsList();
         schedulePersist();
-        if (!automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
+        if (reviewCount && !automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
       }
       if (keepsOldMarkers) {
         const failedCount = Math.max(skipped, reviewCount);
@@ -5137,7 +5147,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     page.cleanBlob = cleaned;
     delete page.cleanManualStrokes;
     delete page.cleanupReviewHistoryLost;
-    delete page.cleanupRetryPending;
+    if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
     dropCleanImage(page.id);
     if (typeof recordCleanupReviewOutcomes === "function") {
       recordCleanupReviewOutcomes(page, outcomes, { applied: true });
@@ -5188,7 +5198,7 @@ function undoInpaint() {
   page.cleanBlob = null;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
-  delete page.cleanupRetryPending;
+  if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
   if (typeof clearCleanupReview === "function") clearCleanupReview(page);
   if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage === page) closeCleanupReview(true);
   dropCleanImage(page.id);
@@ -5210,7 +5220,7 @@ function restorePageClean(pageId) {
   page.cleanBlob = null;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
-  delete page.cleanupRetryPending;
+  if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
   page.brushMask = null;
   if (typeof clearCleanupReview === "function") clearCleanupReview(page);
   if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage === page) closeCleanupReview(true);
@@ -5292,11 +5302,12 @@ function confirmCleanupReviewForExport(chapters, label) {
   const pending = pendingCleanupReviewRegions(chapters);
   if (!pending.length) return true;
   const applied = pending.filter((region) => region.cleanupReview?.applied === true).length;
-  const unverified = pending.filter((region) => region.cleanupReview?.imported === true).length;
+  const unverified = pending.filter((region) =>
+    region.cleanupReview?.imported === true || region.cleanupReview?.unverifiedRaster === true).length;
   const message = `Trước khi ${label}, còn ${pending.length} vùng xoá nền chưa được duyệt.\n` +
     `${applied} vùng đang dùng đề xuất đã áp dụng nhưng chưa được bạn chấp nhận.\n\n` +
     (unverified
-      ? `${unverified} vùng nhập từ bản sao lưu có thể vẫn còn nền đã xoá chưa được xác minh — ảnh xuất có thể chứa nội dung xoá chưa được duyệt.\n\n`
+      ? `${unverified} vùng nhập từ bản sao lưu hoặc bị thay đổi cục bộ có thể vẫn còn nền đã xoá chưa được xác minh — ảnh xuất có thể chứa nội dung xoá chưa được duyệt.\n\n`
       : "") +
     `OK = xuất ảnh với ngoại lệ (không thay đổi quyết định đã lưu) · Cancel = dừng xuất; chọn trang có vùng chờ duyệt và mở Duyệt nền.`;
   return confirm(message);
@@ -5749,6 +5760,27 @@ function cleanupReviewRasterMask(crop, draw) {
   return mask;
 }
 
+function cleanupReviewShapeCovers(page, oldShape, newShape) {
+  const bounds = cleanupReviewShapeBounds(oldShape);
+  if (!bounds) return false;
+  const x = Math.max(0, Math.floor(bounds.x));
+  const y = Math.max(0, Math.floor(bounds.y));
+  const right = Math.min(page.width, Math.ceil(bounds.x + bounds.w));
+  const bottom = Math.min(page.height, Math.ceil(bounds.y + bounds.h));
+  if (right <= x || bottom <= y) return false;
+  const crop = { x, y, w: right - x, h: bottom - y };
+  const oldMask = cleanupReviewRasterMask(crop, (ctx) => {
+    pathShape(ctx, oldShape);
+    ctx.fill();
+  });
+  const newMask = cleanupReviewRasterMask(crop, (ctx) => {
+    pathShape(ctx, newShape);
+    ctx.fill();
+  });
+  for (let p = 0; p < oldMask.length; p++) if (oldMask[p] && !newMask[p]) return false;
+  return true;
+}
+
 function cleanupReviewManualMask(page, crop) {
   const strokes = Array.isArray(page.cleanManualStrokes) ? page.cleanManualStrokes : [];
   if (!strokes.length) return null;
@@ -6066,7 +6098,7 @@ function acceptCleanupReview(region) {
   const project = state;
   const before = cloneModel(project);
   applyCleanupReviewMutation(project, before, () => {
-    region.cleanupReview = { ...region.cleanupReview, status: "accepted" };
+    region.cleanupReview = { ...region.cleanupReview, status: "accepted", unverifiedRaster: false };
   });
   renderRegionsList();
   void renderCleanupReview();
@@ -6080,8 +6112,16 @@ async function keepCleanupReviewOriginal(region) {
   if (region.cleanupReview.imported) {
     const archivedGeometry = region.cleanupReview.archivedGeometry;
     if (!archivedGeometry || archivedGeometry !== cleanupReviewRegionGeometry(region)) {
-      setCleanupReviewStatus("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang (sẽ gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại quyết định.", true);
+      setCleanupReviewStatus("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (sẽ gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại quyết định.", true);
       return;
+    }
+    if (page.cleanBlob) {
+      const candidateShape = region.cleanupReview.shape ?? shapeFor(region);
+      if (!region.cleanupReview.archivedShape ||
+          !cleanupReviewShapeCovers(page, region.cleanupReview.archivedShape, candidateShape)) {
+        setCleanupReviewStatus("Không xác nhận được vùng khôi phục bao phủ toàn bộ vùng xoá cũ của bản sao lưu. Hãy phục hồi ảnh gốc của trang nếu có nền/nét cọ hoặc chạy “Xoá chữ AI” để tạo lại đề xuất.", true);
+        return;
+      }
     }
   }
   if (page.cleanupReviewHistoryLost && !confirm(
@@ -6115,10 +6155,15 @@ async function keepCleanupReviewOriginal(region) {
         page.cleanBlob = restored;
         dropCleanImage(page.id);
       }
-      region.cleanupReview = { ...region.cleanupReview, status: "kept", shape: structuredClone(shape) };
+      region.cleanupReview = {
+        ...region.cleanupReview,
+        status: "kept",
+        shape: structuredClone(shape),
+        unverifiedRaster: false,
+      };
       if (restored) invalidateOverlappingCleanupReviews(page, region, shape);
+      if (!page.cleanBlob && typeof markCleanupRetry === "function") markCleanupRetry(page);
     });
-    if (!page.cleanBlob && typeof markCleanupRetry === "function") markCleanupRetry(page);
     renderPages();
     renderResult();
     renderOverlay();
@@ -6147,11 +6192,11 @@ async function retryCleanupReview(region) {
     return;
   }
   if (!region.cleanupReview.geometry) {
-    setCleanupReviewStatus("Đề xuất này chưa có vị trí vùng đáng tin cậy. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang (gỡ nền đã xoá và chỉnh sửa cọ) trước khi thử lại.", true);
+    setCleanupReviewStatus("Đề xuất này chưa có vị trí vùng đáng tin cậy. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) trước khi thử lại.", true);
     return;
   }
   if (region.cleanupReview.geometry !== cleanupReviewRegionGeometry(region)) {
-    setCleanupReviewStatus("Vùng đã di chuyển hoặc đổi hình sau lần xoá trước. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang (gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại đề xuất.", true);
+    setCleanupReviewStatus("Vùng đã di chuyển hoặc đổi hình sau lần xoá trước. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại đề xuất.", true);
     return;
   }
   if (page.cleanupReviewHistoryLost && !confirm(
@@ -6202,6 +6247,10 @@ async function retryCleanupReview(region) {
         proposalKey() !== startProposalKey) {
       throw new Error("Trang đã thay đổi. Hãy thử lại.");
     }
+    if (region.cleanupReview.shape &&
+        !cleanupReviewShapeCovers(page, region.cleanupReview.shape, outcome.shape)) {
+      throw new Error("Kết quả thử lại không bao phủ vùng đã xoá trước đó. Chưa thay đổi ảnh; hãy chạy Xoá chữ AI hoặc giữ bản gốc.");
+    }
     const applied = (composed.changed || composed.candidatePresent) && outcome.applied !== false;
     applyCleanupReviewMutation(project, before, () => {
       page.cleanBlob = retried;
@@ -6213,6 +6262,7 @@ async function retryCleanupReview(region) {
         applied,
         shape: structuredClone(outcome.shape),
       };
+      region.cleanupReview.unverifiedRaster = !applied;
       if (applied || composed.changed) invalidateOverlappingCleanupReviews(page, region, outcome.shape);
     });
     renderPages();

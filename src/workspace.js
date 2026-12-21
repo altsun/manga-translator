@@ -3,6 +3,8 @@ import { uid } from "./util.js";
 import { distrustImportedCleanupReview } from "./cleanup-review.js";
 import {
   createState,
+  archiveDecodeBudget,
+  decodeArchiveImage,
   exportProject as exportLegacyProject,
   preflightProjectExportPages,
   importProject as importLegacyProject,
@@ -301,7 +303,22 @@ export async function exportWorkspaceProject(project) {
     if (pages.length) {
       const legacy = createState();
       legacy.name = chapter.title || meta.name || "";
-      legacy.pages = pages;
+      for (const metaPage of meta.chapters[index].pages) delete metaPage.reviewCleanFile;
+      legacy.pages = pages.map((page, pageIndex) => {
+        const hasPendingReview = (page.regions || []).some((region) =>
+          region.cleanupReview?.status === "pending");
+        if (!hasPendingReview) return page;
+        if (page.cleanBlob) {
+          const cleanFile = `review-clean/${String(index + 1).padStart(4, "0")}-${String(pageIndex + 1).padStart(4, "0")}.png`;
+          zip.file(cleanFile, page.cleanBlob);
+          const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
+          if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
+          manifestPage.reviewCleanFile = cleanFile;
+        }
+        const safe = { ...page, cleanBlob: null };
+        delete safe.cleanManualStrokes;
+        return safe;
+      });
       legacy.activeId = chapter.activePageId || pages[0].id;
       const blob = await exportLegacyProject(legacy);
       zip.file(`chapters/${String(index + 1).padStart(4, "0")}.mtproj`, blob);
@@ -330,6 +347,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;
   for (const [index, chapter] of candidate.chapters.entries()) {
+    const decodeWithinBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
     const chapterFile = data.chapters[index]?.chapterFile;
     let imported = [];
     if (chapterFile) {
@@ -346,6 +364,31 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
       return { ...page, ...found, pending: false };
     });
+    const recoveryPages = data.chapters[index]?.pages || [];
+    for (const [pageIndex, page] of chapter.pages.entries()) {
+      const reviewCleanFile = recoveryPages[pageIndex]?.reviewCleanFile;
+      delete page.reviewCleanFile;
+      if (!reviewCleanFile) continue;
+      const pendingReview = (page.regions || []).some((region) =>
+        region.cleanupReview?.status === "pending");
+      if (!pendingReview) {
+        throw new Error(`Dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đi kèm đề xuất cần duyệt.`);
+      }
+      const entry = zip.file(reviewCleanFile);
+      if (!entry) throw new Error(`Thiếu dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1}.`);
+      const bytes = await entry.async("uint8array");
+      const blob = new Blob([bytes], { type: "image/png" });
+      try {
+        const size = await decodeWithinBudget(blob);
+        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
+          throw new Error("Invalid decoded image dimensions");
+        }
+      } catch (err) {
+        if (err?.name === "TimeoutError") throw err;
+        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đọc được.`);
+      }
+      page.cleanBlob = blob;
+    }
   }
   return distrustImportedCleanupReview(candidate);
 }

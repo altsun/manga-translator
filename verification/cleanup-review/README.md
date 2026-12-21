@@ -72,20 +72,28 @@ Archive metadata is untrusted: importing a project downgrades every pending
 marker's `applied` claim to false and clears archive-supplied pending/kept
 shapes and active geometry, because a serialized flag or polygon alone cannot
 prove the candidate or mask belongs to the admitted raster/region. The
-archive's old `geometry` is retained only as `archivedGeometry` for a
-provenance check. Imported kept and accepted decisions are converted to pending
+archive's old `geometry` and `shape` are retained only as `archivedGeometry`
+and `archivedShape` for provenance/coverage checks. Imported kept and accepted
+decisions are converted to pending
 with `applied: false` and no trusted shape, so the receiving editor must make a
 new decision rather than inheriting archive authority. For a pending imported
 proposal, Retry is refused because its trusted footprint is missing; run
-**Xoá chữ AI** to create a new trusted proposal (if the region is eligible), or
-use the page's restore-original action, which removes the saved cleanup and
-its brush edits. **Giữ bản gốc**
+**Xoá chữ AI** to create a new trusted proposal (if the region is eligible).
+When the page has a saved clean raster or brush strokes and whole-page
+**Giữ nguyên trang** is off, its restore-original action is also available and
+removes the saved cleanup and brush edits. If there is no clean raster or
+brush stroke (for example a withheld automatic proposal), restore is
+unavailable; rebuild cleanup instead. **Giữ bản gốc**
 restores from region geometry only when `archivedGeometry` matches the current
-region geometry; a moved region or missing archived geometry is refused and
-directed to those recovery paths. Imported markers therefore re-open as
-unapplied and require a fresh decision; repeating a backup import preserves the
-original `archivedGeometry` for the Keep comparison. Import also discards
-`cleanManualStrokes`, since
+region geometry and the proposed shape covers `archivedShape`; a moved region,
+missing geometry or insufficient coverage is refused and directed to rebuild
+cleanup. A geometry mismatch still blocks **Giữ bản gốc**, but page restore
+remains available when the page has a saved clean raster or brush strokes
+(turn whole-page Giữ nguyên trang off first). Imported markers therefore
+re-open as unapplied and require a fresh decision; repeating a backup import
+preserves the original `archivedGeometry` and `archivedShape` for the Keep
+comparison. Import also discards
+`cleanManualStrokes` and the archive-supplied `cleanupRetryPending` flag, since
 outer-archive brush history is not validated or bound to the admitted raster
 and could otherwise veto Keep/Retry. When history was discarded the page is
 marked `cleanupReviewHistoryLost`; Keep and Retry require an explicit
@@ -129,7 +137,11 @@ mask or a protected-art conflict are shown next to the card.
   next chapter run so the remaining cleanup targets are not lost. It does not
   add the page to an in-progress queue; start another chapter run. This retry
   reason is stored as snapshot-compatible `cleanupRetryPending`, so Undo/Redo
-  does not lose eligibility.
+  does not lose eligibility. A successful full-raster rebuild, undo-baseline or
+  restore-page calls `clearCleanupRetry`, clearing both the durable field and
+  the in-memory WeakSet membership. Retry refuses a replacement mask that does
+  not cover the previously stored proposal shape, so a narrower run mask
+  cannot orphan pixels erased by an earlier fallback.
 
 Recording a kept decision or clearing review markers on undo/restore also
 refreshes the overlay, not only the comparison result, so the visible preview
@@ -217,8 +229,10 @@ exception; OK proceeds without marking the regions accepted, and Cancel stops
 the export without navigating. Select the page with the pending review and
 open its Duyệt nền control (for ZIP the prompt may concern another page).
 Editable project backup remains available without
-that gate. The dialog separately reports imported pending regions whose raster
-contents are unverified, rather than treating them as zero applied cleanup.
+that gate. Invalidation of an overlapping applied or accepted proposal marks
+`unverifiedRaster` because some of its pixels may remain in the saved raster;
+the dialog separately reports these and imported pending regions as unverified
+raster contents, rather than treating them as zero applied cleanup.
 PNG export refuses while a cleanup operation is busy and holds `busy` through
 encoding, so it cannot combine the old raster with new review markers. ZIP
 snapshots each page's image/clean blob and review markers at start and cancels
@@ -248,6 +262,15 @@ Newly opened connections close on `versionchange` and clear the cached promise
 so a later open can proceed. The opt-in historical-reader check verifies old readers do
 not hydrate v3 workspace pages, while their v2 ID repair and legacy chapter
 import still pass on explicitly down-versioned fixtures.
+Nested chapter payloads that contain a pending cleanup review omit their
+`cleanBlob` when packaged, because older editors can open an individual
+`.mtproj` chapter standalone; they see the original raster rather than an
+unreviewed cleaned candidate. The version-3 outer workspace stores a separate
+`review-clean/...png` recovery file and sets `reviewCleanFile` on that page in
+the manifest; the current importer restores that full raster into `cleanBlob`
+after distrusting the review marker. Thus a modern backup round trip preserves
+ordinary cleanup and committed brush edits, while old standalone chapter
+readers cannot see those withheld pixels.
 
 ## Verification
 
@@ -288,3 +311,15 @@ These controls use synthetic flat-paper fallback cases only. The browser smoke
 does not load LaMa, live Gemini, real projects or real manga; it covers the
 fallback-mask UI path and storage decisions, not full model quality, all
 possible failure reasons, or real-page acceptance.
+
+### Undo/Redo Keep transaction check
+
+Run `node verification/cleanup-review/check-keep-retry-history.mjs`. The
+independent oracle checks 80 finite states over page eligibility, translation,
+raster and marker values. Actual automation on isolated fixture pages exercises
+a restored retry, failure, successful cleanup and reset. Proof of the Keep
+wiring: the history helper snapshots before and after the callback, so setting
+the marker inside the callback makes it part of the post-Keep snapshot. The
+verifier checks the committed wiring and rejects the old ordering. This covers
+same-session history; it does not promise persisted retries after reopening, or
+replace synthetic browser acceptance.

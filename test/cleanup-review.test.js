@@ -5,6 +5,7 @@ import {
   cleanupReviewRegionGeometry,
   cleanupReviewShapeBounds,
   cleanupReviewShapeCrop,
+  cleanupReviewShapesOverlap,
   distrustImportedCleanupReview,
   invalidateOverlappingCleanupReviews,
   mergeCleanupReviewPixels,
@@ -230,15 +231,27 @@ test("raster-changing review actions invalidate overlapping pending proposals", 
   ] };
   assert.equal(invalidateOverlappingCleanupReviews(page, page.regions[0], shape(0)), 2);
   assert.equal(page.regions[1].cleanupReview.applied, false);
+  assert.equal(page.regions[1].cleanupReview.unverifiedRaster, true);
   assert.equal(page.regions[2].cleanupReview.applied, true);
   assert.equal(page.regions[3].cleanupReview.applied, false);
   assert.equal(page.regions[4].cleanupReview.status, "pending");
   assert.equal(page.regions[4].cleanupReview.applied, false);
+  assert.equal(page.regions[4].cleanupReview.unverifiedRaster, true);
   assert.equal(invalidateOverlappingCleanupReviews(page, page.regions[0], null), 0);
+  const left = { kind: "poly", pts: [[0, 0], [10, 0], [0, 10]] };
+  const right = { kind: "poly", pts: [[10, 0], [10, 10], [0, 10]] };
+  assert.equal(cleanupReviewShapesOverlap(left, right), false,
+    "intersecting bounds whose proposal pixels only touch must not invalidate");
+  const triangle = { kind: "poly", pts: [[10, 10], [190, 10], [10, 190]] };
+  const repeated = { kind: "poly", pts: [[10, 10], [190, 10], [190, 10], [10, 190]] };
+  const inside = { kind: "rect", x: 50, y: 20, w: 5, h: 5, rot: 0 };
+  assert.equal(cleanupReviewShapesOverlap(repeated, inside), true);
+  assert.equal(cleanupReviewShapesOverlap(repeated, inside),
+    cleanupReviewShapesOverlap(triangle, inside));
 });
 
 test("imported pending proposals are not trusted as applied", () => {
-  const project = { chapters: [{ pages: [{ cleanManualStrokes: [
+  const project = { chapters: [{ pages: [{ cleanupRetryPending: true, cleanManualStrokes: [
     { size: 4, pts: [[0, 0]], protectWindow: { x: 0, y: 0, w: 50, h: 50 }, protectBlur: true },
   ], regions: [
     { cleanupReview: { status: "pending", applied: true, geometry: "old-geometry",
@@ -271,6 +284,8 @@ test("imported pending proposals are not trusted as applied", () => {
   assert.equal(regions[3].cleanupReview.geometry, null);
   assert.equal(Object.hasOwn(project.chapters[0].pages[0], "cleanManualStrokes"), false,
     "unverified brush history is discarded on import");
+  assert.equal(Object.hasOwn(project.chapters[0].pages[0], "cleanupRetryPending"), false,
+    "archive producer cannot seed chapter automation retry state");
   assert.equal(project.chapters[0].pages[0].cleanupReviewHistoryLost, true,
     "discarded brush protection is marked for an explicit import-time choice");
   assert.equal(project.chapters[0].pages[0].regions[0].cleanupReview.status, "pending");

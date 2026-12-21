@@ -23,6 +23,9 @@ export function needsAutomation(page) {
 export function markCleanupRetry(page) {
   if (page && !page.cleanBlob) setCleanupRetry(page, true);
 }
+export function clearCleanupRetry(page) {
+  if (page) setCleanupRetry(page, false);
+}
 
 // Never infer success from a handler resolving: providers may yield blanks,
 // incomplete maps or no output. A cleanup raster is page-wide, so postpone it

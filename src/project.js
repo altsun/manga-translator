@@ -301,7 +301,7 @@ export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
   };
 }
 
-async function decodeArchiveImage(blob, timeoutMs) {
+export async function decodeArchiveImage(blob, timeoutMs) {
   const image = new Image();
   const url = URL.createObjectURL(blob);
   let timeout;
