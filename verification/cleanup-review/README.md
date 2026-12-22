@@ -319,13 +319,16 @@ browser writer validates its clean layer by bounded decode, requires it to be
 page-sized (decoding the original when metadata is missing), and refuses an
 unreadable or misaligned layer. A decode timeout does not establish either
 condition, so it does not block packaging: the recovery raster is carried into
-the archive and the receiving device validates it on import. If the recovery
-raster also times out on import, only that raster is skipped (the pending
-marker remains without a candidate) instead of rejecting the entire project.
-Failed decode
-attempts count toward the per-chapter allowance so repeated timeouts stay
-bounded, and any page dimension already known is still compared before
-packaging. That matches the recovery reader's stricter alignment check
+the archive and the receiving device validates it on import. Recovery rasters
+not attempted because the chapter budget was already spent are retained for a
+later bounded validation attempt (a fresh allowance per unattempted raster).
+Only a raster whose decode was actually attempted and timed out is skipped;
+the pending marker remains without a candidate, the whole project still
+opens, and the status names the affected chapter/page and tells the user to
+keep the original backup for a faster-device retry. Failed decode attempts
+count toward the per-chapter allowance so repeated timeouts stay bounded, and
+any page dimension already known is still compared before packaging. That
+matches the recovery reader's stricter alignment check
 without discarding or rejecting legacy clean layers during schema-2 recovery.
 Each chapter gets its own writer decode allowance, matching the reader's
 per-chapter recovery budget.

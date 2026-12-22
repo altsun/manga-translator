@@ -7310,7 +7310,13 @@ async function loadProjectFile(file) {
     await renderPages();
     await renderActive({ throwOnError: true });
     if (typeof setLastProjectId === "function") setLastProjectId(state.id).catch(() => {});
-    setStatus(`Đã mở ${typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length} trang.`, false, true);
+    const openedCount = typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length;
+    const importWarnings = state.importWarnings || [];
+    if (importWarnings.length) {
+      setStatus(`Đã mở ${openedCount} trang. Cảnh báo: ${importWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`);
+    } else {
+      setStatus(`Đã mở ${openedCount} trang.`, false, true);
+    }
   } catch (e) {
     console.error(e);
     const detail = e?.message || "Không thể đọc hoặc lưu project.";

@@ -291,7 +291,11 @@ export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
   let spent = 0;
   return async (blob) => {
     const budget = Math.min(perImage, total - spent);
-    if (budget <= 0) throw archiveDecodeTimeout();
+    if (budget <= 0) {
+      const error = archiveDecodeTimeout();
+      Object.defineProperty(error, "unattempted", { value: true });
+      throw error;
+    }
     const start = now();
     let size;
     try {

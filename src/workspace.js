@@ -407,6 +407,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   const candidate = hydrateProject(data, []);
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;
+  const recoveryWarnings = [];
   for (const [index, chapter] of candidate.chapters.entries()) {
     const chapterDecodeBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
     const chapterFile = data.chapters[index]?.chapterFile;
@@ -447,6 +448,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       return merged;
     });
     const recoveryPages = data.chapters[index]?.pages || [];
+    const deferredRecovery = [];
     for (const [pageIndex, page] of chapter.pages.entries()) {
       const reviewCleanFile = recoveryPages[pageIndex]?.reviewCleanFile;
       delete page.reviewCleanFile;
@@ -467,11 +469,37 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           throw new Error("Invalid decoded image dimensions");
         }
       } catch (err) {
-        if (err?.name === "TimeoutError") continue;
+        if (err?.name === "TimeoutError") {
+          if (err.unattempted) {
+            deferredRecovery.push({ index, pageIndex, page, blob });
+          } else {
+            recoveryWarnings.push(`Chương ${index + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+          }
+          continue;
+        }
         throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đọc được.`);
       }
       page.cleanBlob = blob;
     }
+    for (const { index: chapterIndex, pageIndex, page, blob } of deferredRecovery) {
+      const retryBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
+      try {
+        const size = await retryBudget(blob);
+        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+            size.width !== page.width || size.height !== page.height) {
+          throw new Error("Invalid decoded image dimensions");
+        }
+      } catch (err) {
+        if (err?.name === "TimeoutError") {
+          recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+          continue;
+        }
+        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được.`);
+      }
+      page.cleanBlob = blob;
+    }
   }
-  return distrustImportedCleanupReview(candidate);
+  const result = distrustImportedCleanupReview(candidate);
+  Object.defineProperty(result, "importWarnings", { value: recoveryWarnings, enumerable: false });
+  return result;
 }
