@@ -3,6 +3,14 @@ import { eraseShape } from "./regions.js";
 export const CLEANUP_CONTEXT = 6;
 export const FALLBACK_PAD = 3;
 
+// Effective cleanup shape of a region (rect/rot/quad), including the padded
+// full-box fallback used when only the region geometry is available.
+export function shapeFor(r) {
+  if (r.shape === "quad" && r.quad) return { kind: "poly", pts: r.quad.map((p) => [p[0], p[1]]) };
+  if (r.rot) return { kind: "rect", cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w + 6, h: r.h + 6, rot: r.rot };
+  return { kind: "rect", x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6, rot: 0 };
+}
+
 export function isDetectedTextRegion(r) {
   return r?.cls === "text_bubble" || r?.cls === "text_free";
 }

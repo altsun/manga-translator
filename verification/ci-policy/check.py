@@ -46,6 +46,7 @@ EXPECTED_RUNS = [
     "node verification/cleanup-baseline/check-segmentation-mask.mjs\n"
     "node verification/cleanup-baseline/check-segmentation-mask-mutations.mjs\n"
     "npm run verify:cleanup-browser -- --mask-compare\n",
+    "npm run verify:cleanup-review",
     "npm run verify:cleanup-browser -- --workspace-page-ids",
     DIAGNOSTIC_RUN,
     "npm run verify:controls",
@@ -203,6 +204,7 @@ def main():
         }),
         lambda w: w["jobs"]["verify"]["steps"].pop(7),
         lambda w: w["jobs"]["verify"]["steps"].pop(8),
+        lambda w: w["jobs"]["verify"]["steps"].pop(9),
         lambda w: w["jobs"]["verify"]["steps"][7].update({
             "run": w["jobs"]["verify"]["steps"][7]["run"].replace("--mask-compare", "--split all"),
         }),
@@ -213,6 +215,9 @@ def main():
             ),
         }),
         lambda w: w["jobs"]["verify"]["steps"][8].update({
+            "run": "true",
+        }),
+        lambda w: w["jobs"]["verify"]["steps"][9].update({
             "run": "npm run verify:cleanup-browser -- --split all",
         }),
         lambda w: w["jobs"]["verify"]["steps"][0]["with"].update({"fetch-depth": 0}),

@@ -15,10 +15,13 @@ import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 import { planTableTitleLayouts } from "./table-title-layout.js";
 import { nestedLabelDuplicates } from "./nested-labels.js";
 import { cleanupCrop } from "./cleanup-policy.js";
+import { shapeFor } from "./cleanup-policy.js";
 import { balloonLayoutBox } from "./reconstruct-cleanup.js";
 import { paperNumberRegion, repairPaperGhostPixels } from "./paper-ghost.js";
+import { isValidCleanupReviewShape } from "./cleanup-review.js";
 
 let measureCtx = null;
+let overlayMaskSerial = 0;
 function getMeasureCtx() {
   if (!measureCtx) {
     const c = document.createElement("canvas");
@@ -27,6 +30,55 @@ function getMeasureCtx() {
     measureCtx = c.getContext("2d");
   }
   return measureCtx;
+}
+
+function cleanupProtectedShapes(regions) {
+  const protectedShapes = [];
+  for (const region of regions || []) {
+    const decision = region?.cleanupReview;
+    if (decision?.status !== "kept" &&
+        !(decision?.status === "pending" && decision.applied !== true)) continue;
+    const shape = isValidCleanupReviewShape(decision.shape)
+      ? decision.shape : shapeFor(region);
+    if (shape) protectedShapes.push(shape);
+  }
+  return protectedShapes;
+}
+
+function appendShapePath(ctx, shape) {
+  if (shape.kind === "runs") {
+    for (const [x, y, w] of shape.runs) ctx.rect(shape.x + x, shape.y + y, w, 1);
+  } else if (shape.kind === "poly") {
+    shape.pts.forEach((point, index) => index
+      ? ctx.lineTo(point[0], point[1]) : ctx.moveTo(point[0], point[1]));
+    ctx.closePath();
+  } else if (shape.rot) {
+    ctx.save();
+    ctx.translate(shape.cx, shape.cy);
+    ctx.rotate((shape.rot * Math.PI) / 180);
+    ctx.rect(-shape.w / 2, -shape.h / 2, shape.w, shape.h);
+    ctx.restore();
+  } else {
+    ctx.rect(shape.x, shape.y, shape.w, shape.h);
+  }
+}
+
+function shapeSvgPath(shape, fill) {
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  let d;
+  if (shape.kind === "runs") {
+    d = shape.runs.map(([x, y, w]) => rectanglePath(shape.x + x, shape.y + y, w, 1)).join("");
+  } else if (shape.kind === "poly") {
+    d = `M${shape.pts.map(([x, y]) => `${x} ${y}`).join("L")}z`;
+  } else if (shape.rot) {
+    d = rectanglePath(-shape.w / 2, -shape.h / 2, shape.w, shape.h);
+    path.setAttribute("transform", `translate(${shape.cx} ${shape.cy}) rotate(${shape.rot})`);
+  } else {
+    d = rectanglePath(shape.x, shape.y, shape.w, shape.h);
+  }
+  path.setAttribute("d", d);
+  path.setAttribute("fill", fill);
+  return path;
 }
 
 export function computeLayout(region, preferredSize) {
@@ -51,6 +103,9 @@ export function tableTitleLayouts(regions, page, preferredSize) {
 function regionFills(regions, width, height, readPixels) {
   // Build selections from the original, independent of prior overlapping fills.
   return regions.flatMap((r) => {
+    const decision = r?.cleanupReview;
+    if (decision?.status === "kept" ||
+        (decision?.status === "pending" && decision.applied !== true)) return [];
     const shape = usesDetectedInk(r) ? detectedInkFill(r, width, height, readPixels) : eraseShape(r);
     if (!shape) return [];
     return [{ shape, color: r.style.fillColor || "#ffffff",
@@ -58,25 +113,52 @@ function regionFills(regions, width, height, readPixels) {
   });
 }
 
+function paintFill(ctx, { shape: s, color, feather }) {
+  if (feather > 0) ctx.filter = `blur(${feather}px)`;
+  ctx.fillStyle = color;
+  if (s.kind === "poly" || s.kind === "runs") {
+    pathShape(ctx, s);
+    ctx.fill();
+  } else if (s.rot) {
+    ctx.save();
+    ctx.translate(s.cx, s.cy);
+    ctx.rotate((s.rot * Math.PI) / 180);
+    ctx.fillRect(-s.w / 2, -s.h / 2, s.w, s.h);
+    ctx.restore();
+  } else {
+    ctx.fillRect(s.x, s.y, s.w, s.h);
+  }
+  if (feather > 0) ctx.filter = "none";
+}
+
 function drawMasks(ctx, regions, readPixels) {
-  for (const { shape: s, color, feather } of regionFills(
+  const keptShapes = cleanupProtectedShapes(regions);
+  if (!keptShapes.length) {
+    for (const fill of regionFills(
+      regions, ctx.canvas.width, ctx.canvas.height, readPixels,
+    )) paintFill(ctx, fill);
+    return;
+  }
+  const scratch = document.createElement("canvas");
+  scratch.width = ctx.canvas.width;
+  scratch.height = ctx.canvas.height;
+  const scratchCtx = scratch.getContext("2d");
+  for (const fill of regionFills(
     regions, ctx.canvas.width, ctx.canvas.height, readPixels,
   )) {
-    if (feather > 0) ctx.filter = `blur(${feather}px)`;
-    ctx.fillStyle = color;
-    if (s.kind === "poly" || s.kind === "runs") {
-      pathShape(ctx, s);
-      ctx.fill();
-    } else if (s.rot) {
-      ctx.save();
-      ctx.translate(s.cx, s.cy);
-      ctx.rotate((s.rot * Math.PI) / 180);
-      ctx.fillRect(-s.w / 2, -s.h / 2, s.w, s.h);
-      ctx.restore();
-    } else {
-      ctx.fillRect(s.x, s.y, s.w, s.h);
+    scratchCtx.clearRect(0, 0, scratch.width, scratch.height);
+    scratchCtx.globalCompositeOperation = "source-over";
+    scratchCtx.filter = "none";
+    paintFill(scratchCtx, fill);
+    scratchCtx.globalCompositeOperation = "destination-out";
+    scratchCtx.fillStyle = "#000";
+    for (const shape of keptShapes) {
+      scratchCtx.beginPath();
+      appendShapePath(scratchCtx, shape);
+      scratchCtx.fill();
     }
-    if (feather > 0) ctx.filter = "none";
+    scratchCtx.globalCompositeOperation = "source-over";
+    ctx.drawImage(scratch, 0, 0);
   }
 }
 
@@ -97,25 +179,42 @@ export function paintOverlayFills(layer, image, regions) {
     reader.drawImage(image, x, y, w, h, 0, 0, w, h);
     return reader.getImageData(0, 0, w, h).data;
   });
+  const keptShapes = cleanupProtectedShapes(regions);
+  let mask = null;
+  let maskId = null;
+  if (keptShapes.length) {
+    maskId = `cleanup-kept-mask-${++overlayMaskSerial}`;
+    mask = document.createElementNS("http://www.w3.org/2000/svg", "mask");
+    mask.setAttribute("id", maskId);
+    mask.setAttribute("maskUnits", "userSpaceOnUse");
+    mask.setAttribute("x", "0");
+    mask.setAttribute("y", "0");
+    mask.setAttribute("width", String(W));
+    mask.setAttribute("height", String(H));
+    const background = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    background.setAttribute("x", "0");
+    background.setAttribute("y", "0");
+    background.setAttribute("width", String(W));
+    background.setAttribute("height", String(H));
+    background.setAttribute("fill", "white");
+    mask.append(background, ...keptShapes.map((shape) => shapeSvgPath(shape, "black")));
+  }
   const shapes = fills.map(({ shape: s, color, feather }) => {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    let d;
-    if (s.kind === "runs") {
-      d = s.runs.map(([x, y, w]) => rectanglePath(s.x + x, s.y + y, w, 1)).join("");
-    } else if (s.kind === "poly") {
-      d = `M${s.pts.map(([x, y]) => `${x} ${y}`).join("L")}z`;
-    } else if (s.rot) {
-      d = rectanglePath(-s.w / 2, -s.h / 2, s.w, s.h);
-      path.setAttribute("transform", `translate(${s.cx} ${s.cy}) rotate(${s.rot})`);
-    } else {
-      d = rectanglePath(s.x, s.y, s.w, s.h);
-    }
-    path.setAttribute("d", d);
-    path.setAttribute("fill", color);
+    const path = shapeSvgPath(s, color);
     if (feather > 0) path.style.filter = `blur(${feather}px)`;
-    return path;
+    if (!mask) return path;
+    const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    group.setAttribute("mask", `url(#${maskId})`);
+    group.append(path);
+    return group;
   });
-  layer.replaceChildren(...shapes);
+  if (mask) {
+    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    defs.append(mask);
+    layer.replaceChildren(defs, ...shapes);
+  } else {
+    layer.replaceChildren(...shapes);
+  }
 }
 
 function drawRegionText(ctx, region, layout, c, frame = regionSize(region)) {
@@ -185,6 +284,7 @@ function repairPaperNumberGhosts(ctx, originalImage, regions) {
   const height = ctx.canvas.height;
   let sample = null;
   let sampleCtx = null;
+  const keptShapes = cleanupProtectedShapes(regions);
   for (const region of regions) {
     if (!paperNumberRegion(region)) continue;
     const crop = cleanupCrop(region, width, height);
@@ -205,6 +305,27 @@ function repairPaperNumberGhosts(ctx, originalImage, regions) {
       const clean = ctx.getImageData(crop.x, crop.y, crop.w, crop.h).data;
       const repaired = repairPaperGhostPixels(original, clean, crop.w, crop.h, crop.focus);
       if (!repaired) continue;
+      if (keptShapes.length) {
+        const keptMask = document.createElement("canvas");
+        keptMask.width = crop.w;
+        keptMask.height = crop.h;
+        const maskCtx = keptMask.getContext("2d");
+        maskCtx.translate(-crop.x, -crop.y);
+        maskCtx.fillStyle = "#000";
+        for (const shape of keptShapes) {
+          maskCtx.beginPath();
+          appendShapePath(maskCtx, shape);
+          maskCtx.fill();
+        }
+        const mask = maskCtx.getImageData(0, 0, crop.w, crop.h).data;
+        for (let p = 0; p < mask.length; p += 4) {
+          if (!mask[p + 3]) continue;
+          repaired[p] = clean[p];
+          repaired[p + 1] = clean[p + 1];
+          repaired[p + 2] = clean[p + 2];
+          repaired[p + 3] = clean[p + 3];
+        }
+      }
       const output = ctx.createImageData(crop.w, crop.h);
       output.data.set(repaired);
       ctx.putImageData(output, crop.x, crop.y);

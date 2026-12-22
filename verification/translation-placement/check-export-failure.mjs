@@ -263,7 +263,7 @@ for (const error of [false,true]) {
 }
 
 const ignoresList = handlers.replace(
-  "if (state !== project) return false;\n    return jobs.every(({ page, chapter }) => project.chapters.includes(chapter) && chapter.pages.includes(page));",
+  "if (state !== project) return false;\n    return jobs.every(({ page, chapter, imageBlob, cleanBlob, reviewKey: startReviewKey }) =>\n      project.chapters.includes(chapter) && chapter.pages.includes(page) &&\n      page.imageBlob === imageBlob && page.cleanBlob === cleanBlob && reviewKey(page) === startReviewKey);",
   "return state === project;",
 );
 const lateListCheck = handlers.replace(

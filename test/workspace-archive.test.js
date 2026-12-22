@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { exportWorkspaceProject, importWorkspaceProject } from "../src/workspace.js";
+import { makeRegion } from "../src/regions.js";
 import {
   activeChapter,
   addManualChapter,
   createOrAppendReaderChapter,
   createReaderProject,
   fillReaderPage,
+  makeProject,
 } from "../src/workspace-model.js";
 
 class FakeZip {
@@ -102,6 +104,52 @@ test("v2 project backup preserves every chapter, snapshot metadata and pending g
     assert.equal(restored.translationProfile.style.notes, "Giọng học đường");
     assert.equal(restored.profileHistory.length, 1);
     assert.equal(restored.profileHistory[0].reason, "Khởi tạo");
+  } finally {
+    globalThis.JSZip = prior;
+  }
+});
+
+test("pending cleanup review raster is withheld from legacy chapter and restored via v3 recovery entry", async () => {
+  const prior = globalThis.JSZip;
+  globalThis.JSZip = FakeZip;
+  try {
+    const project = makeProject({ name: "review backup" });
+    addManualChapter(project, "Chương");
+    const chapter = project.chapters.at(-1);
+    const pendingRegion = {
+      ...makeRegion({ cls: "text_free", box: { x: 1, y: 1, w: 2, h: 2 }, id: "r1" }),
+      cleanupReview: { status: "pending", applied: true, shape: { kind: "rect", x: 0, y: 0, w: 2, h: 2 } },
+    };
+    pendingRegion.style = { ...pendingRegion.style, eraseMode: "legacy-weird" };
+    chapter.pages = [{ id: "waiting", pending: true, imageBlob: null }, {
+      id: "p1", name: "p1.png", width: 10, height: 10, pending: false,
+      imageBlob: new Blob(["original"], { type: "image/png" }),
+      cleanBlob: new Blob(["clean"], { type: "image/png" }),
+      regions: [pendingRegion],
+    }];
+    chapter.activePageId = "p1";
+    const archive = await exportWorkspaceProject(project);
+    const outer = JSON.parse(archive.__fakeZip["project.json"]);
+    const outerChapter = outer.chapters.find((item) => item.pages.some((page) => page.id === "p1"));
+    const outerPage = outerChapter.pages.find((page) => page.id === "p1");
+    const recovery = outerPage.reviewCleanFile;
+    assert.match(recovery, /^review-clean\/\d{4}-0001\.png$/);
+    assert.ok(archive.__fakeZip[recovery]);
+    assert.equal(outerPage.regions[0].style.eraseMode, "text",
+      "protected outer regions normalize unsupported legacy erase modes");
+    assert.equal(pendingRegion.style.eraseMode, "legacy-weird", "export must not mutate live regions");
+    const inner = await FakeZip.loadAsync(archive.__fakeZip[outerChapter.chapterFile]);
+    const chapterMeta = JSON.parse(inner.files["project.json"]);
+    assert.ok(!chapterMeta.pages.find((page) => page.id === "p1").cleanFile,
+      "old standalone chapter reader must not receive the pending raster");
+    assert.equal(chapterMeta.pages.find((page) => page.id === "p1").regions[0].style.eraseMode, "none",
+      "standalone chapter suppresses erasure");
+    const restored = await importWorkspaceProject(archive, async () => ({ width: 10, height: 10 }));
+    const restoredPage = restored.chapters.flatMap((item) => item.pages).find((page) => page.id === "p1");
+    assert.equal(await restoredPage.cleanBlob.text(), "clean");
+    assert.equal(restoredPage.regions[0].cleanupReview.status, "pending");
+    assert.equal(restoredPage.regions[0].cleanupReview.applied, false);
+    assert.equal(restoredPage.regions[0].style.eraseMode, "text");
   } finally {
     globalThis.JSZip = prior;
   }

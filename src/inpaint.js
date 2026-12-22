@@ -10,6 +10,7 @@ import {
   chooseCleanup,
   detectedEraseEligible,
   fallbackEraseShape,
+  shapeFor,
 } from "./cleanup-policy.js";
 
 const MODEL_URL =
@@ -75,11 +76,6 @@ function clampRect(r, W, H) {
 }
 
 // Vùng cần xoá để inpaint: dùng theo hình của vùng (rect/xoay/tứ giác), luôn xoá chữ gốc.
-function shapeFor(r) {
-  if (r.shape === "quad" && r.quad) return { kind: "poly", pts: r.quad.map((p) => [p[0], p[1]]) };
-  if (r.rot) return { kind: "rect", cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w + 6, h: r.h + 6, rot: r.rot };
-  return { kind: "rect", x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6, rot: 0 };
-}
 function shapeBounds(s) {
   const pts = s.kind === "poly" ? s.pts : rectCorners({ x: 0, y: 0, w: 0, h: 0, ...rectAsRect(s) });
   const xs = pts.map((p) => p[0]);
@@ -95,6 +91,9 @@ function rectAsRect(s) {
 
 function expand(r, p) {
   return { x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p };
+}
+export function inpaintRasterWindow(bounds, width, height, contextPad = CONTEXT_PAD) {
+  return clampRect(expand(bounds, contextPad), width, height);
 }
 
 // Đưa cửa sổ (win) vào ảnh vuông SxS, phần trống lấp bằng lặp viền (edge replicate).
@@ -180,7 +179,8 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     ![k.x, k.y, k.w, k.h].every(Number.isFinite) ||
     x < k.x + k.w && x + w > k.x && y < k.y + k.h && y + h > k.y);
   for (const [regionIndex, r] of regions.entries()) {
-    if (r.style?.keep || r.style?.eraseMode === "none") continue;
+    if (r.style?.keep || r.style?.eraseMode === "none" ||
+        r.cleanupReview?.status === "kept") continue;
     const shape = shapeFor(r);
     const bb = shapeBounds(shape);
     if (bb.w < 3 || bb.h < 3) continue;
@@ -452,6 +452,62 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
     onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
   }
 
+  for (const r of regions) {
+    const keptShape = r.cleanupReview?.status === "kept"
+      ? (r.cleanupReview.shape ?? shapeFor(r)) : null;
+    if (!keptShape) continue;
+    octx.save();
+    try {
+      pathShape(octx, keptShape);
+      octx.clip();
+      octx.globalCompositeOperation = "copy";
+      octx.drawImage(image, 0, 0);
+    } finally {
+      octx.restore();
+    }
+  }
+  for (const outcome of outcomes) {
+    if (outcome.status !== "fallback" || !outcome.shape) continue;
+    const bb = shapeBounds(outcome.shape);
+    const x = Math.max(0, Math.floor(bb.x));
+    const y = Math.max(0, Math.floor(bb.y));
+    const right = Math.min(W, Math.ceil(bb.x + bb.w));
+    const bottom = Math.min(H, Math.ceil(bb.y + bb.h));
+    const w = right - x, h = bottom - y;
+    if (w < 1 || h < 1) {
+      outcome.applied = false;
+      continue;
+    }
+    const output = octx.getImageData(x, y, w, h).data;
+    const originalCanvas = newCanvas(w, h);
+    originalCanvas.getContext("2d").drawImage(image, x, y, w, h, 0, 0, w, h);
+    const original = originalCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+    const maskCanvas = newCanvas(w, h);
+    const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+    if (!maskCtx.canvas) continue;
+    const previousFill = maskCtx.fillStyle;
+    maskCtx.fillStyle = "#fff";
+    let local = outcome.shape;
+    if (local.kind === "runs") local = { ...local, x: local.x - x, y: local.y - y };
+    else if (local.kind === "poly") local = { ...local, pts: local.pts.map(([px, py]) => [px - x, py - y]) };
+    else if (local.rot) local = { ...local, cx: local.cx - x, cy: local.cy - y };
+    else local = { ...local, x: local.x - x, y: local.y - y };
+    pathShape(maskCtx, local);
+    maskCtx.fill();
+    const mask = maskCtx.getImageData(0, 0, w, h).data;
+    maskCtx.fillStyle = previousFill;
+    let visible = false;
+    for (let p = 0; p < w * h; p++) {
+      if (!mask[p * 4 + 3]) continue;
+      const k = p * 4;
+      if (output[k] !== original[k] || output[k + 1] !== original[k + 1] ||
+          output[k + 2] !== original[k + 2] || output[k + 3] !== original[k + 3]) {
+        visible = true;
+        break;
+      }
+    }
+    if (!visible) outcome.applied = false;
+  }
   onProgress?.({ phase: "done", ratio: 1 });
   return { canvas: output, processed, skipped, flat, fallback, reconstructed, outcomes };
 }
@@ -482,7 +538,7 @@ export async function inpaintRaster(image, maskCanvas, { onProgress, contextPad 
   }
   if (maxx < 0) return null;
   const bb = { x: minx, y: miny, w: maxx - minx + 1, h: maxy - miny + 1 };
-  const win = clampRect(expand(bb, contextPad), W, H);
+  const win = inpaintRasterWindow(bb, W, H, contextPad);
   const S = Math.max(64, Math.max(win.w, win.h));
   const ox = Math.floor((S - win.w) / 2);
   const oy = Math.floor((S - win.h) / 2);

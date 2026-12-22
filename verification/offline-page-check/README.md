@@ -78,17 +78,12 @@ HTML and fixture output go into a temporary directory, not the static stage.
 
 | Property | Reproducible evidence | Scope |
 | --- | --- | --- |
-| First-parent change routing with preserved gates | `python3 verification/ci-policy/check.py` | 80 bounded event/branch states, 9 independent synthetic Git path cases and 22 rejected policy mutants. A known PR-side input change and an unrelated change are reachable; a missing parent fails closed. |
+| First-parent change routing with preserved gates | `python3 verification/ci-policy/check.py` | 80 bounded event/branch states, 9 independent synthetic Git path cases and 24 rejected policy mutants. A known PR-side input change and an unrelated change are reachable; a missing parent fails closed. |
 | Only positions 13 and 14; bounded per-page work | `node check.mjs --write-synthetic-only` after the temp-directory build above | 42 scoped position changes, 12,000 selector admissions and one rejected budget mutant. The independent positional oracle fixes the two allowed indices; this is not an unbounded parser proof. |
 | ZIP/PNG/CSP validation and real exporter fixtures | Same Node command | Exact historical source pin, real JSZip 3.10.2, native Unicode export, CSP hash, headers/CRC/expansion caps and static PNG/APNG checks. |
 | Standalone artifacts never enter the static output | `node verification/pages-hosting/check.mjs` | 8 diagnostic artifact subsets, known public app entry, and 3 rejected staged artifact leak controls. This is the local stager, not a deployment guarantee. |
 | Real Chrome storage/CSP and unchanged input checks | `node check-chrome.mjs` in the same temp directory | Requires installed matching Chrome and ChromeDriver. Static/model results cannot replace this gate. |
 
-The bounded checks and the synthetic Node checks passed locally on Node
-24.24.0 / PyYAML 6.0.3 against the integration tree made from PR head
-`3aa39a5bcfa223648f3c337768752f0388a3592a` plus protocol-compatible
-`fork-main` `b96a83a8f7c39575cd1c12434562055005835c93`. The local
-environment lacked Chrome/ChromeDriver; the original Chrome gate and full
-hosted suite were not run there. Run them against the final PR head before
-recommending merge. No private project, upload, hosting, or model calls
-are required to replay these checks.
+Historical hosted receipt: [Chrome verification job](https://github.com/altsun/manga-translator/actions/runs/50718932536/job/156506440236) on PR head `7102e4fce4d0fb642d33c999da3545f17b34e0fb`, before fork-main advanced to `e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f`. The hosted run verified pages 13 and 14 only, unchanged synthetic inputs, zero observed storage or page network, CSP controls and no static staging leaks.
+
+Local candidate rebases no history and changes no diagnostic executable. The composed policy passed 80 event/branch cases, nine Git path fixtures and 24 targeted mutants. Fresh integrated Chrome, archive replay and hosted CI are still required on the resulting exact revision; the historical pass is not proof for that revision. No private project, upload, hosting or model calls are required.

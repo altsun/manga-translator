@@ -90,7 +90,7 @@ async function writeProject(state) {
       const actualRevision = versionReq.result?.revision ?? null;
       if (actualRevision !== savedRevision) {
         requestError = new DOMException(
-          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
           "ProjectRevisionConflict",
         );
         t.abort();
@@ -115,6 +115,7 @@ async function writeProject(state) {
             cleanBlob: page.cleanBlob || null,
             sourceUrl: page.sourceUrl || null,
             brushMask: page.brushMask || null,
+            ...(page.cleanManualStrokes ? { cleanManualStrokes: page.cleanManualStrokes } : {}),
             keepOriginal: normalizeKeepOriginal(page.keepOriginal),
             regions: page.regions,
           });
@@ -236,7 +237,11 @@ export function preflightProjectExportPages(pages, { chapter = null, allowPendin
       fail("export-clean-blob", "ảnh đã xóa chữ không hợp lệ", index);
     }
     // Capture identity and blob references before the first asynchronous wait.
-    ready.push({ ...page });
+    const snapshot = { ...page };
+    if (Array.isArray(page.regions)) snapshot.regions = structuredClone(page.regions);
+    if (page.brushMask) snapshot.brushMask = structuredClone(page.brushMask);
+    if (page.cleanManualStrokes) snapshot.cleanManualStrokes = structuredClone(page.cleanManualStrokes);
+    ready.push(snapshot);
   }
   return ready;
 }
@@ -284,19 +289,40 @@ const archiveDecodeTimeout = () => new DOMException("Đọc ảnh quá thời gi
 export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
     perImage = IMAGE_DECODE_LIMIT_MS, now = () => performance.now() } = {}) {
   let spent = 0;
-  return async (blob) => {
+  const decodeWithinBudget = async (blob) => {
     const budget = Math.min(perImage, total - spent);
-    if (budget <= 0) throw archiveDecodeTimeout();
+    if (budget <= 0) {
+      const error = archiveDecodeTimeout();
+      Object.defineProperty(error, "unattempted", { value: true });
+      throw error;
+    }
     const start = now();
-    const size = await decode(blob, budget);
+    let size;
+    try {
+      size = await decode(blob, budget);
+    } catch (err) {
+      spent += now() - start;
+      if (err?.name === "TimeoutError" && budget < perImage) {
+        Object.defineProperty(err, "shortened", { value: true });
+      }
+      throw err;
+    }
     const elapsed = now() - start;
     spent += elapsed;
-    if (elapsed > budget) throw archiveDecodeTimeout();
+    if (elapsed > budget) {
+      const error = archiveDecodeTimeout();
+      if (budget < perImage) Object.defineProperty(error, "shortened", { value: true });
+      throw error;
+    }
     return size;
   };
+  Object.defineProperty(decodeWithinBudget, "remaining", {
+    get: () => Math.max(0, total - spent),
+  });
+  return decodeWithinBudget;
 }
 
-async function decodeArchiveImage(blob, timeoutMs) {
+export async function decodeArchiveImage(blob, timeoutMs) {
   const image = new Image();
   const url = URL.createObjectURL(blob);
   let timeout;
@@ -374,8 +400,8 @@ function archiveList(value) {
 
 // Validate into a detached candidate before the caller changes the editor
 // or writes anything to IndexedDB. Decode sequentially for large archives.
-export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress } = {}) {
-  const decodeWithinBudget = archiveDecodeBudget(decodeImage);
+export async function importProject(file, decodeImage = decodeArchiveImage, { onProgress, decodeBudget } = {}) {
+  const decodeWithinBudget = decodeBudget ?? archiveDecodeBudget(decodeImage);
   const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
   if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");

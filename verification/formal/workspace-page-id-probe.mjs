@@ -16,7 +16,7 @@ const request = r => new Promise((ok,no) => {
   r.onsuccess=()=>ok(r.result);
   r.onerror=()=>no(r.error);
 });
-const database = () => request(indexedDB.open("manga-translator-v2", 1));
+const database = () => request(indexedDB.open("manga-translator-v2", 2));
 const hash = async b => b
   ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
       b instanceof Blob ? await b.arrayBuffer() : b)), n => n.toString(16).padStart(2,"0")).join("")

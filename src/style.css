@@ -925,3 +925,22 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
   .chapterbar #btnKeepPage, .chapterbar #btnResetPage { grid-column: span 3; }
   .chapterbar .chapter-status { grid-column: 1 / -1; }
 }
+
+.cleanup-review-open { width: 100%; margin: 0 0 8px; }
+.cleanup-review-open.hidden { display: none; }
+.cleanup-review-box { width: min(960px, 100%); max-height: calc(100vh - 36px); display: flex; flex-direction: column; gap: 10px; }
+.cleanup-review-list { display: grid; gap: 10px; overflow-y: auto; padding: 2px; min-height: 120px; }
+.cleanup-review-card { border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); padding: 10px; display: grid; gap: 9px; }
+.cleanup-review-card-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.cleanup-review-card-head .title { font-weight: 700; overflow-wrap: anywhere; }
+.cleanup-review-card-head .reason { color: var(--muted); font-size: 11px; }
+.cleanup-review-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cleanup-review-figure { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 11px; color: var(--muted); }
+.cleanup-review-figure canvas { display: block; width: 100%; height: auto; min-height: 70px; max-height: 210px; object-fit: contain; background: var(--thumb-bg); border: 1px solid var(--line); border-radius: 6px; }
+.cleanup-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cleanup-review-actions .primary { margin-left: auto; }
+.cleanup-review-empty { padding: 24px 10px; text-align: center; color: var(--muted); }
+@media (max-width: 640px) {
+  .cleanup-review-figures { grid-template-columns: 1fr; }
+  .cleanup-review-actions .primary { margin-left: 0; }
+}
