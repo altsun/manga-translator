@@ -28,11 +28,17 @@ Run:
 
 ```sh
 node verification/balloon-contour/check.mjs
+node verification/balloon-contour/browser.mjs
 ```
 
 The check uses synthetic proportional glyph metrics (including Vietnamese
 combining marks and wide/narrow characters), an independent ellipse-chord
 oracle, 22 contour/admission cases across shapes/offsets/vertical alignments,
 7 excluded-style controls, font-size reporting, and an overwide-line negative
-control. It does not replace a real-page visual review or native-size browser
-export acceptance; those remain follow-up validation before release rollout.
+control. It does not replace a real-page visual review or a full fixture-corpus
+acceptance run; those remain follow-up validation before rollout.
+The browser check renders a Vietnamese synthetic bubble through the real
+`exportPageBlob` path in headless Chrome, verifies the PNG keeps its native
+180×140 page dimensions, reports the fitted font size/lines, measures actual
+font bounds against per-line contour allowances, and checks that no dark glyph
+pixel touches the clipping-frame boundary.
