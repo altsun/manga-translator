@@ -197,20 +197,22 @@ test("one- or two-pixel antialias contacts do not carry rim protection into glyp
   const { antialiasBridgeFixture } = await import("../verification/reconstruct-cleanup/fixtures.mjs");
   let states = 0;
   for (const transpose of [false, true]) for (const first of [1, 2, 3]) for (const second of [1, 2, 3]) {
-    const f = antialiasBridgeFixture({ first, second, transpose });
-    const runs = balloonInk(f.original, f.w, f.h, f.focus);
-    const mask = new Uint8Array(f.w * f.h);
-    for (const [x, y, n] of runs || []) mask.fill(1, y * f.w + x, y * f.w + x + n);
-    const firstKept = first >= 3, secondKept = firstKept && second >= 3;
-    for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
-      const p = y * f.w + x;
-      if (f.rim(x, y)) assert.equal(mask[p], 0);
-      if (f.firstMark(x, y)) assert.equal(mask[p], firstKept ? 0 : 1);
-      if (f.secondMark(x, y)) assert.equal(mask[p], secondKept ? 0 : 1);
+    for (const shadowSeam of first === 1 && second === 1 ? [false, true] : [false]) {
+      const f = antialiasBridgeFixture({ first, second, transpose, shadowSeam });
+      const runs = balloonInk(f.original, f.w, f.h, f.focus);
+      const mask = new Uint8Array(f.w * f.h);
+      for (const [x, y, n] of runs || []) mask.fill(1, y * f.w + x, y * f.w + x + n);
+      const firstKept = first >= 3, secondKept = firstKept && second >= 3;
+      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+        const p = y * f.w + x;
+        if (f.rim(x, y)) assert.equal(mask[p], 0);
+        if (f.firstMark(x, y)) assert.equal(mask[p], firstKept ? 0 : 1);
+        if (f.secondMark(x, y)) assert.equal(mask[p], secondKept ? 0 : 1);
+      }
+      states++;
     }
-    states++;
   }
-  assert.equal(states, 18);
+  assert.equal(states, 20);
 });
 
 

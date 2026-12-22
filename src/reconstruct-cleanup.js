@@ -73,38 +73,57 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
   };
   const growRim = (seeds) => {
     for (const p of seeds) {
-      if (gray[p] <= 175) acceptComponent(p);
-      else if (!contour[p]) { contour[p] = 1; anchors.push(p); }
+      if (gray[p] <= 175) {
+        if (!blocked[p]) acceptComponent(p);
+      } else if (!contour[p]) { contour[p] = 1; anchors.push(p); }
     }
-    let changed = true;
-    while (changed) {
-      changed = false;
-      const dist = new Uint8Array(gray.length).fill(255);
-      const buckets = [[], [], [], []];
-      const add = (p, d) => {
-        if (d >= dist[p]) return;
-        dist[p] = d;
-        buckets[d].push(p);
-      };
-      for (const p of anchors) add(p, 0);
-      for (let d = 0; d <= 3; d++) {
-        const bucket = buckets[d];
-        for (let i = 0; i < bucket.length; i++) {
-          const p = bucket[i];
-          if (dist[p] !== d) continue;
-          visit(p, (q) => {
-            if (gray[q] >= 231) return;
-            if (gray[q] <= 175) {
-              if (contour[q]) return;
-              if (d === 0 || (d >= 3 && !blocked[q])) {
-                changed = acceptComponent(q) || changed;
-              } else if (d < 3) blockComponent(q);
-            } else {
-              add(q, Math.min(3, d + 1));
+    // 0-1 worklist: a weak sample costs one, an accepted dark component
+    // becomes a zero-cost anchor. Each weak pixel relaxes at most three times.
+    const dist = new Uint8Array(gray.length).fill(255);
+    const capacity = gray.length * 6 + 16;
+    const deque = new Int32Array(capacity);
+    let head = 0, tail = 0, count = 0;
+    const pushFront = (p) => {
+      head = (head + capacity - 1) % capacity;
+      deque[head] = p;
+      count++;
+    };
+    const pushBack = (p) => {
+      deque[tail] = p;
+      tail = (tail + 1) % capacity;
+      count++;
+    };
+    const popFront = () => {
+      const p = deque[head];
+      head = (head + 1) % capacity;
+      count--;
+      return p;
+    };
+    for (const p of anchors) { dist[p] = 0; pushBack(p); }
+    while (count) {
+      const p = popFront();
+      const d = dist[p];
+      visit(p, (q) => {
+        if (gray[q] >= 231) return;
+        if (gray[q] <= 175) {
+          if (contour[q]) return;
+          if (d === 0 || (d >= 3 && !blocked[q])) {
+            const before = anchors.length;
+            if (acceptComponent(q)) {
+              for (let i = before; i < anchors.length; i++) {
+                dist[anchors[i]] = 0;
+                pushFront(anchors[i]);
+              }
             }
-          });
+          } else if (d < 3) blockComponent(q);
+        } else {
+          const nd = Math.min(3, d + 1);
+          if (nd < dist[q]) {
+            dist[q] = nd;
+            pushBack(q);
+          }
         }
-      }
+      });
     }
   };
   const borderSeeds = [];

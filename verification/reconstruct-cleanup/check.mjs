@@ -309,24 +309,27 @@ function checkBalloonCompletion(subject) {
 function checkAntialiasBridges(subject) {
   let states=0, cleaned=0, protectedMarks=0;
   for(const transpose of [false,true]) for(const first of [1,2,3]) for(const second of [1,2,3]) {
-    const f=antialiasBridgeFixture({first,second,transpose});
-    const runs=subject.balloonInk(f.original,f.w,f.h,f.focus);
-    const mask=new Uint8Array(f.w*f.h);
-    for(const [x,y,n] of runs||[]) mask.fill(1,y*f.w+x,y*f.w+x+n);
-    const firstKept=first>=3, secondKept=firstKept&&second>=3;
-    for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++) {
-      const p=y*f.w+x;
-      if(f.rim(x,y)) assert.equal(mask[p],0,"short antialias bridge: rim stays original");
-      if(f.firstMark(x,y)) assert.equal(mask[p],firstKept?0:1,
-        "short antialias bridge must not protect nearby glyph");
-      if(f.secondMark(x,y)) assert.equal(mask[p],secondKept?0:1,
-        "each faint bridge must be a witnessed seam");
+    const shadowSeams=first===1&&second===1?[false,true]:[false];
+    for(const shadowSeam of shadowSeams) {
+      const f=antialiasBridgeFixture({first,second,transpose,shadowSeam});
+      const runs=subject.balloonInk(f.original,f.w,f.h,f.focus);
+      const mask=new Uint8Array(f.w*f.h);
+      for(const [x,y,n] of runs||[]) mask.fill(1,y*f.w+x,y*f.w+x+n);
+      const firstKept=first>=3, secondKept=firstKept&&second>=3;
+      for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++) {
+        const p=y*f.w+x;
+        if(f.rim(x,y)) assert.equal(mask[p],0,"short antialias bridge: rim stays original");
+        if(f.firstMark(x,y)) assert.equal(mask[p],firstKept?0:1,
+          "short antialias bridge must not protect nearby glyph");
+        if(f.secondMark(x,y)) assert.equal(mask[p],secondKept?0:1,
+          "each faint bridge must be a witnessed seam");
+      }
+      if(runs?.length) assert.deepEqual(subject.balloonPaperColor(f.original,f.w,f.h,runs),
+        [f.paper,f.paper,f.paper],"witnessed paper behind the remaining marks");
+      if(firstKept) protectedMarks++;
+      if(!firstKept&&!secondKept) cleaned++;
+      states++;
     }
-    if(runs?.length) assert.deepEqual(subject.balloonPaperColor(f.original,f.w,f.h,runs),
-      [f.paper,f.paper,f.paper],"witnessed paper behind the remaining marks");
-    if(firstKept) protectedMarks++;
-    if(!firstKept&&!secondKept) cleaned++;
-    states++;
   }
   return {states,cleaned,protectedMarks};
 }
@@ -366,6 +369,8 @@ await rejectMutation("queue.subarray(0, tail).every(p => legacy[p])",
   "queue.subarray(0, tail).some(p => legacy[p])", checkBalloonCompletion, "partial legacy claim");
 await rejectMutation("return { runs, needsLegacy, legacyConflict };",
   "return { runs, needsLegacy, legacyConflict: false };", checkBalloonCompletion, "legacy contour claims");
-await rejectMutation("add(q, Math.min(3, d + 1));",
-  "add(q, 3);", checkAntialiasBridges, "bridge");
-console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 14});
+await rejectMutation("const nd = Math.min(3, d + 1);",
+  "const nd = 3;", checkAntialiasBridges, "bridge");
+await rejectMutation("        if (!blocked[p]) acceptComponent(p);",
+  "        acceptComponent(p);", checkAntialiasBridges, "bridge");
+console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 15});

@@ -306,7 +306,7 @@ must remain unchanged and the model must not run. No check uses a real
 project file, learned model, network or saved editor state, and none asserts
 that LaMa always reconstructs the true background.
 
-## Antialias contacts at the rim are not contour seams (0.14.101)
+## Antialias contacts at the rim are not contour seams (0.14.102)
 
 **Failure witness.** On the reported chapter 3 page 1, the final `O-` of
 "MIYA-KONO-JOU-SAN." survived cleanup while every other glyph in the same
@@ -327,18 +327,32 @@ join the rim when they touch an anchored dark component or a contiguous
 separable weak (210–230) chain of at least three samples. One- or two-sample
 weak contacts block the component as glyph antialias instead of letting the
 rim flood consume it, and a blocked component cannot later become protected
-through another long path; direct adjacency to a newly anchored component
-still absorbs it. Links below the 210 component cutoff remain part of the same
+through another long path, including a witnessed faint seam; direct adjacency
+to a newly anchored component still absorbs it. Links below the 210 component cutoff remain part of the same
 ink component and keep the existing protection. The 231–244 faint-seam
-witness is unchanged, and seam endpoints act as anchors for a fresh grow pass.
+witness is otherwise unchanged, and unblocked seam endpoints act as anchors
+for a fresh grow pass. A single 0–1 worklist carries all reachable components
+in one pass instead of rescanning the crop per accepted component.
 
 **Runnable evidence.** `node verification/reconstruct-cleanup/check.mjs` adds
-18 bounded states: two orientations × first bridge length {1,2,3} × second
-bridge length {1,2,3}. Independent geometry knows the rim, both marks and
-each bridge. Only the first mark behind a three-sample bridge is protected,
-and the second only when both bridges are witnessed. Remaining ink still gets
-its independently labelled paper swatch. One mutant that skips intermediate
-weak-run distances (`add(q, 3)`) is rejected.
-`node --test test/reconstruct-cleanup.test.mjs` repeats the same 18-state
-oracle. The previous cleanup, completion, publication and contour checks still
-pass (13 existing mutants plus the new one).
+20 bounded states: two orientations × first bridge length {1,2,3} × second
+bridge length {1,2,3}, plus two shadow-seam states where a qualifying
+231–244 seam is added to the already blocked first mark. Independent geometry
+knows the rim, both marks and each bridge. Only the first mark behind a
+three-sample bridge is protected, and the second only when both bridges are
+witnessed. Remaining ink still gets its independently labelled paper swatch.
+A mutant that collapses intermediate weak-run distances (`const nd = 3`) and a
+mutant that drops the blocked-seed guard when re-anchoring from a faint seam
+are both rejected. `node --test test/reconstruct-cleanup.test.mjs` repeats the same
+20-state oracle. The previous cleanup, completion, publication and contour
+checks still pass (13 existing mutants plus the two new ones).
+
+**Limits.** A compact dark shape attached to the rim by only one or two
+separable weak samples is now treated as ink even when a human would call the
+shape artwork. This is the deliberate ambiguity behind the reported residual
+glyph: the old rule protected that shape and the new rule erases it. In
+particular, a large artwork lobe behind such a short contact no longer raises
+the former `legacyConflict` skip; the existing completion arbitration only
+keeps its protection when the component stays on the contour path. The
+evidence is for the stated synthetic geometry, not semantic artwork
+classification or a claim that every short contour detail is safe.
