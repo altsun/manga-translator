@@ -30,26 +30,34 @@ current image-folder flow. No parser choice is made here.
 
 ## Local language model gate
 
-The current offline path is Transformers.js opus-mt English↔Vietnamese with an
-approximately 100 MB first-use model download. Before any local-model trial,
+The current offline path is Transformers.js opus-mt English↔Vietnamese. Its
+first-use download is per model, per direction (the README describes
+approximately 100 MB for a model; this record has not measured it), and a
+session that uses both directions downloads a model for each direction.
+
+An approved, bounded trial may run an external/dev-only candidate before the
+full evaluation is proposed, so capacity and quality can actually be
+collected. Maintainer approval is required for that trial, and the trial must
+stay outside app dependencies/runtime configuration and artifacts. It should
 measure representative supported devices: available RAM/VRAM/storage, browser
 and GPU/backend, cold model load time, per-chapter latency, peak memory, battery
-or thermal throttling. Then compare translation quality against the existing
-offline path on an editor-labelled set (same language pairs, domain and page
-crops), reporting accuracy/adequacy and failure examples rather than download
-size alone. Keep private pages and credentials out of artifacts.
+or thermal throttling. It should also compare translation quality against the
+existing offline path on an editor-labelled set (same language pairs, domain and
+page crops), reporting accuracy/adequacy and failure examples rather than
+download size alone. Keep private pages and credentials out of artifacts.
 
 Only if a representative device can run the candidate and quality improves
-enough to justify the resource cost should a model evaluation be proposed.
-Adding a new local runtime/model requires explicit approval before
-implementation or configuration.
+enough to justify the resource cost should a full model evaluation be proposed.
+Adding a new local runtime/model to the app still requires explicit approval
+before implementation or configuration; approval for a bounded measurement
+trial is not approval to ship it.
 
 ## Revisit checklist
 
 - baseline commit and date;
 - measured preparation-time breakdown (or device-capacity and translation
   quality evidence);
-- fixture manifest, independent labels and licences/privacy review;
+- fixture manifest, independent labels and licenses/privacy review;
 - browser/hardware and raw counts;
 - decision: adopt, revise, or defer, linked from `ROADMAP.md`.
 
