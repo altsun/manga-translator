@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultStyle, fitText } from "../src/regions.js";
+import { defaultStyle, fitText, wrapText } from "../src/regions.js";
 import { balloonLayoutBox } from "../src/reconstruct-cleanup.js";
 
 const metrics = () => ({
@@ -74,4 +74,28 @@ test("manual font size, breaks and fixed-size text are preserved", () => {
   assert.equal(out.size, 21);
   assert.deepEqual(out.lines, ["First line", "Second line"]);
   assert.equal(Object.hasOwn(out, "lineWidths"), false);
+});
+
+test("zero line height bypasses contour enumeration without stalling", () => {
+  const region = balloon({
+    text: "abcdefghijklmnopqrstuvwxyz",
+    style: { ...defaultStyle(24), autoFit: true, lineHeight: 0 },
+  });
+  const out = computeLayout(region, 24);
+  assert.equal(Object.hasOwn(out, "lineWidths"), false);
+  assert.equal(Number.isFinite(out.total), true);
+});
+
+test("contour hyphenation validates the right half against the next line width", () => {
+  const ctx = {
+    font: "",
+    measureText(text) {
+      return {
+        width: [...text].reduce((sum, char) => sum + (char === "-" ? 5 : 10), 0),
+      };
+    },
+  };
+  const widths = [80, 35];
+  const out = wrapText(ctx, ["abcdefghij"], (index) => widths[index] ?? 0, true);
+  assert.deepEqual(out, ["abcdefg-", "hij"]);
 });

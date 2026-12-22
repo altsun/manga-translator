@@ -13,6 +13,13 @@ wraps using those per-line widths. It tries font sizes from the existing cap
 down and keeps the existing hyphenation/readability rule. The returned layout
 includes `lineWidths` for contour layouts; draw code reads the same wrapped
 lines and font size.
+Band vertical positions use the actual render-frame height (`region.h`), while
+the inset box height remains the fit limit. This keeps top/bottom alignment
+consistent with `drawRegionText`. Candidate line counts are capped at 64 and
+non-positive/non-finite `lineHeight` bypasses contour fitting, so malformed
+imported styles fall back to the finite boxed search. Auto-hyphenation checks
+the left half against the current line width and the right half against the
+following line's width.
 
 Eligibility is deliberately conservative: `text_bubble`, rectangular
 axis-aligned region, detected bubble box, auto-fit, centered alignment, no

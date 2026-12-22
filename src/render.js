@@ -98,7 +98,7 @@ function balloonTextContour(region, width, height) {
   const cx = bubble.x + bubble.w / 2 - (region.x + width / 2);
   const cy = bubble.y + bubble.h / 2 - (region.y + height / 2);
   if (rx < 4 || ry < 4 || Math.abs(cx) >= rx || Math.abs(cy) >= ry) return null;
-  return { rx, ry, cx, cy };
+  return { rx, ry, cx, cy, frameH: height };
 }
 
 export function computeLayout(region, preferredSize) {

@@ -444,7 +444,7 @@ function japaneseMoraCuts(units) {
 // Insert one automatic hyphen at the most balanced legal letter boundary.
 // The caller only enables this when auto-fit would otherwise shrink below the
 // readable ratio, so fixed-size text and modest auto-fit reductions stay intact.
-function autoHyphenateToken(ctx, token, maxWidth) {
+function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth) {
   if (/[-‐]/u.test(token)) return null;
   const units = graphemeUnits(token);
   if (units.length < AUTO_HYPHEN_MIN_GRAPHEMES ||
@@ -475,7 +475,7 @@ function autoHyphenateToken(ctx, token, maxWidth) {
     const right = units.slice(cut).join("");
     const leftW = ctx.measureText(left).width;
     const rightW = ctx.measureText(right).width;
-    if (leftW > maxWidth || rightW > maxWidth) continue;
+    if (leftW > maxWidth || rightW > nextWidth) continue;
     const score = {
       widthDelta: Math.abs(leftW - rightW),
       centerDelta: Math.abs(cut - units.length / 2),
@@ -503,7 +503,9 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false) {
   const place = (part, hyphenate = false) => {
     if (line && !fits(line + part)) push();
     if (!line && hyphenate && !fits(part)) {
-      const parts = autoHyphenateToken(ctx, part, widthAt(lines.length));
+      const parts = autoHyphenateToken(
+        ctx, part, widthAt(lines.length), widthAt(lines.length + 1),
+      );
       if (parts) {
         line = parts[0];
         push();
@@ -548,10 +550,11 @@ function wrapPreservingBreaks(ctx, text, maxWidth, allowHyphenation = false) {
 
 function contourLineWidths(contour, style, boxH, lh, count, safeW) {
   const total = count * lh;
+  const frameH = Number.isFinite(contour.frameH) ? contour.frameH : boxH;
   const start = style.valign === "top"
-    ? -boxH / 2 + lh / 2
+    ? -frameH / 2 + lh / 2
     : style.valign === "bottom"
-      ? boxH / 2 - total + lh / 2
+      ? frameH / 2 - total + lh / 2
       : (boxH - total) / 2 - boxH / 2 + lh / 2;
   return Array.from({ length: count }, (_, index) => {
     const y = start + index * lh;
@@ -619,9 +622,10 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
   const cap = Math.floor(clamp(Math.min(boxH, preferred), min, 160));
   const layoutAt = (size, allowHyphenation) => {
     ctx.font = fontString(style, size);
-    if (contour && contour.ry > 0 && contour.rx > 0) {
-      const lh = size * style.lineHeight;
-      const maxLines = Math.max(1, Math.floor(boxH / lh + 1e-6));
+    const lh = size * style.lineHeight;
+    if (contour && contour.ry > 0 && contour.rx > 0 &&
+        Number.isFinite(lh) && lh > 0) {
+      const maxLines = Math.max(1, Math.min(64, Math.floor(boxH / lh + 1e-6)));
       let firstOverflow = null;
       for (let count = 1; count <= maxLines; count++) {
         const widths = contourLineWidths(contour, style, boxH, lh, count, safeW);
@@ -647,7 +651,6 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
       return { size, lines, lh, total, widest, fits: false, lineWidths: widths };
     }
     const lines = wrapPreservingBreaks(ctx, raw, safeW, allowHyphenation);
-    const lh = size * style.lineHeight;
     const total = lines.length * lh;
     const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
     return {

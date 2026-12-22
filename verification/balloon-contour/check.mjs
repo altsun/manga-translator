@@ -22,7 +22,7 @@ try {
   const text = "Tiếng Việt có dấu: câu thoại vừa theo bong bóng.";
 
   function expectedChords(region, layout) {
-    const { w, h } = balloonLayoutBox(region, region.w, region.h);
+    const { w } = balloonLayoutBox(region, region.w, region.h);
     const safeW = Math.max(8, w - 4);
     const insetX = Math.max(4, Math.round(region.bubble.w * 0.08));
     const insetY = Math.max(4, Math.round(region.bubble.h * 0.08));
@@ -32,11 +32,12 @@ try {
     const cy = region.bubble.y + region.bubble.h / 2 - (region.y + region.h / 2);
     const count = layout.lines.length;
     const total = count * layout.lh;
+    const frameH = region.h;
     const start = region.style.valign === "top"
-      ? -h / 2 + layout.lh / 2
+      ? -frameH / 2 + layout.lh / 2
       : region.style.valign === "bottom"
-        ? h / 2 - total + layout.lh / 2
-        : (h - total) / 2 - h / 2 + layout.lh / 2;
+        ? frameH / 2 - total + layout.lh / 2
+        : -total / 2 + layout.lh / 2;
     return Array.from({ length: count }, (_, index) => {
       const y = start + index * layout.lh;
       const edge = Math.max(Math.abs(y - cy - layout.lh / 2), Math.abs(y - cy + layout.lh / 2));
