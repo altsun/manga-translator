@@ -72,6 +72,14 @@ if __name__ == "__main__":
                    x["flat"] == 1 and x["processed"] == 1 and x["calls"] == 0 and
                    x["wrong"] == 0 and x["initialPaper"] is None
                    for x in result["shortRimGlyph"]), "small glyphs still clean through native Canvas"
+        assert len(result["overlapCases"]) == 2
+        for overlap in result["overlapCases"]:
+            assert overlap["wrong"] == 0 and overlap["protectedArea"] == 0
+            assert overlap["processed"] == 1 and overlap["flat"] == 1 and overlap["calls"] == 0
+            assert overlap["skipped"] == 2
+            assert all(x=={"status":"skipped","reason":"legacy-conflict","review":True,"hasShape":False}
+                       for x in overlap["outcome"][:2]), "refused artwork and overlapping manual target must both stop"
+            assert overlap["outcome"][2]["status"] == "flat"
         early=result["initialPaperPositive"]
         assert early["initialPaper"] == [255,255,255] and early["wrong"] == 0
         assert early["processed"] == 1 and early["flat"] == 1 and early["calls"] == 0

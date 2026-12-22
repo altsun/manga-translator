@@ -4,7 +4,7 @@ import * as app from "../../src/reconstruct-cleanup.js";
 import { checkAutomaticCompletion } from "./publication.mjs";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, antialiasBridgeFixture, shortRimLobeFixture, completionFixture } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, antialiasBridgeFixture, shortRimLobeFixture, subCoreRimFixture, acceptedRimSeamFixture, completionFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -326,6 +326,10 @@ function checkAntialiasBridges(subject) {
       }
       if(runs?.length) assert.deepEqual(subject.balloonPaperColor(f.original,f.w,f.h,runs),
         [f.paper,f.paper,f.paper],"witnessed paper behind the remaining marks");
+      if(shadowSeam) for(let i=2;i<=4;i++) {
+        const [x,y]=transpose?[17,i]:[i,17];
+        assert.equal(f.original[(y*f.w+x)*4],242,"shadow seam witness must rotate with the crop");
+      }
       if(firstKept) protectedMarks++;
       if(!firstKept&&!secondKept) cleaned++;
       states++;
@@ -366,8 +370,40 @@ function checkShortRimArt(subject) {
   return {kept,cleaned};
 }
 
+function checkSubCoreRim(subject) {
+  let kept=0, control=0;
+  for(const mirror of [false,true]) for(const shade of [175,190,209,210,230]) {
+    const f=subCoreRimFixture({shade,mirror});
+    const marked=subject.balloonInk(f.original,f.w,f.h,f.focus)||[];
+    let count=0;
+    for(const [x,y,n] of marked) for(let i=0;i<n;i++) if(f.protectedLobe(x+i,y)) count++;
+    assert.equal(count,shade<210?0:77,"sub-210 component must carry the independent downstream contour");
+    if(shade<210) kept++;
+    else control++;
+  }
+  return {kept,control};
+}
+function checkAcceptedRimSeam(subject) {
+  let preserved=0, glyphs=0;
+  for(const transpose of [false,true]) {
+    const f=acceptedRimSeamFixture({transpose});
+    const mask=new Uint8Array(f.w*f.h);
+    for(const [x,y,n] of subject.balloonInk(f.original,f.w,f.h,f.focus)||[])
+      mask.fill(1,y*f.w+x,y*f.w+x+n);
+    for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++) {
+      if(f.seam(x,y)||f.rim(x,y)||f.lobe(x,y))
+        assert.equal(mask[y*f.w+x],0,"accepted contour witness must survive fringe expansion");
+      if(f.glyph(x,y)||f.spur(x,y))
+        assert.equal(mask[y*f.w+x],1,"ordinary glyph and unused weak spur remain erasable");
+      if(f.seam(x,y)) preserved++;
+      if(f.glyph(x,y)) glyphs++;
+    }
+  }
+  return {preserved,glyphs};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), antialiasBridges:checkAntialiasBridges(app), completion:checkBalloonCompletion(app), shortRimArt:checkShortRimArt(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), antialiasBridges:checkAntialiasBridges(app), completion:checkBalloonCompletion(app), shortRimArt:checkShortRimArt(app), subCoreRim:checkSubCoreRim(app), acceptedSeam:checkAcceptedRimSeam(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -409,4 +445,8 @@ await rejectMutation("shortRimContact && tail * 20 > gray.length", "shortRimCont
   checkShortRimArt, "large short-rim artwork");
 await rejectMutation("shortRimContact && tail * 20 > gray.length", "tail * 20 > 0",
   checkShortRimArt, "small short-rim glyph");
-console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 17});
+await rejectMutation("const coreCutoff = 210;", "const coreCutoff = 209;",
+  checkSubCoreRim, "sub-210 component");
+await rejectMutation("              protectWitness(p);", "              void p;",
+  checkAcceptedRimSeam, "accepted contour witness");
+console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 19});

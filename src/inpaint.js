@@ -173,6 +173,7 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
   let skipped = 0;
   let fallback = 0;
   const targets = [];
+  const protectedCrops = [];
   const outcomes = regions.map(() => ({ status: "ignored", review: false }));
   const kept = regions.filter(r => r.style?.keep).map(r => shapeBounds(shapeFor(r)));
   const intersectsKept = ({ x, y, w, h }) => kept.some(k =>
@@ -211,6 +212,9 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         if (!paper && !intersectsKept(cropBox)) {
           const plan = balloonMaskPlan(pixels, cropBox.w, cropBox.h, cropBox.focus, runs);
           if (plan?.ambiguousRimContact) {
+            // Protect the inspected crop, not just the detector region: the
+            // refused component may extend beyond its proposed erase shape.
+            protectedCrops.push(cropBox);
             skipped++;
             outcomes[regionIndex] = { status: "skipped", review: true, reason: "legacy-conflict" };
             continue;
@@ -318,6 +322,22 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       regionIndex, fallback: isFallback,
     } = ordered[i];
     const outcome = outcomes[regionIndex];
+    // All refusal decisions are known before any rendering. Check each
+    // route's full write envelope, not the shape's nominal detector box.
+    const win = texture || paper ? null : clampRect(expand(bb, contextPad), W, H);
+    const footprint = texture ? sample : paper ? expand(bb, 1) : win;
+    if (protectedCrops.length && protectedCrops.some(({ x, y, w, h }) =>
+        ![footprint.x, footprint.y, footprint.w, footprint.h].every(Number.isFinite) ||
+        footprint.x < x + w && footprint.x + footprint.w > x &&
+        footprint.y < y + h && footprint.y + footprint.h > y)) {
+      skipped++;
+      if (isFallback) fallback--;
+      if (outcome) {
+        delete outcome.shape;
+        Object.assign(outcome, { status: "skipped", review: true, reason: "legacy-conflict" });
+      }
+      continue;
+    }
     if (texture) {
       const current = octx.getImageData(sample.x, sample.y, sample.w, sample.h);
       textureOwnership ??= new Uint8Array(W * H);
@@ -344,7 +364,6 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
       onProgress?.({ phase: "inpaint", ratio: (i + 1) / targets.length });
       continue;
     }
-    const win = clampRect(expand(bb, contextPad), W, H);
     if (win.w <= 0 || win.h <= 0) {
       skipped++;
       if (outcome) Object.assign(outcome, { status: "skipped", review: true, reason: "invalid-window" });

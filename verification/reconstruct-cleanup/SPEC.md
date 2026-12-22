@@ -392,3 +392,36 @@ counters were the same with the `95fb0d91` (pre-PR), `b324b077` and
 `python3 verification/reconstruct-cleanup/browser.py --chromium <path>`
 and the checked-in synthetic source. No real project, remote model, Windows
 browser or production run is covered.
+
+### Rim reachability, weak-path ownership and manual overlap
+
+Dark rim growth walks complete sub-210 components, not just the darker
+(≤175) seeds used by the separate faint-boundary witness. Only 210–230
+samples consume weak-link distance. Record the predecessor on each strict
+relaxation; reserve weak samples only when a qualifying route actually
+admits another contour component. A predecessor has a lower distance, or
+at saturated distance three it was settled earlier at that distance; a
+strict decrease can only shorten that chain. Chain traversal stops at
+a zero-cost anchor or an already reserved prefix. There is one predecessor
+per pixel and the reserved prefix is traversed at most once in a grow pass.
+Unused spurs remain available to glyph fringe expansion.
+
+The check models six sub-210 cases plus four separable controls and the
+same accepted weak arm in both orientations. It independently labels a
+downstream lobe, the complete protected arm, and an unused gray spur that
+must be erased. Regressing sub-210 growth or omitting weak ownership fails
+the checker. The crossed shadow fixture rotates the focus and the actual
+three faint samples, so both orientations witness a real alternative route.
+
+Before rendering any target, retain the full analysis crop of every
+oversized ambiguous lobe. Skip a target whose write envelope intersects
+that crop rather than reporting it completed and allowing a later manual
+save to alter protected pixels. The envelopes conservatively cover the
+flat fill (with raster margin), texture sample, and model destination
+window. Independent Canvas fixtures test both orderings: an explicit
+overlapping manual target is skipped alongside the refused lobe, the full
+left crop is unchanged, and a distant glyph still cleans. Partial overlap
+is intentionally deferred to manual review instead of clipping an erase
+into partial success; a model with overlapping context may be deferred
+even when its actual mask would be disjoint. Existing explicit brush and
+Keep behavior, real imagery, and native Windows Canvas are not re-tested.

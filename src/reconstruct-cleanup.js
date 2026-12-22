@@ -57,7 +57,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
       contour[p] = 1;
       blocked[p] = 0;
       anchors.push(p);
-      visit(p, (q) => { if (gray[q] <= 175 && !contour[q]) stack.push(q); });
+      visit(p, (q) => { if (gray[q] < coreCutoff && !contour[q]) stack.push(q); });
     }
     return true;
   };
@@ -67,19 +67,25 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     blocked[seed] = 1;
     for (let i = 0; i < stack.length; i++) {
       visit(stack[i], (q) => {
-        if (gray[q] <= 175 && !contour[q] && !blocked[q]) { blocked[q] = 1; stack.push(q); }
+        if (gray[q] < coreCutoff && !contour[q] && !blocked[q]) { blocked[q] = 1; stack.push(q); }
       });
     }
   };
   const growRim = (seeds) => {
     for (const p of seeds) {
-      if (gray[p] <= 175) {
+      if (gray[p] < coreCutoff) {
         if (!blocked[p]) acceptComponent(p);
       } else if (!contour[p]) { contour[p] = 1; anchors.push(p); }
     }
     // 0-1 worklist: a weak sample costs one, an accepted dark component
     // becomes a zero-cost anchor. Each weak pixel relaxes at most three times.
     const dist = new Uint8Array(gray.length).fill(255);
+    // Every strict distance relaxation witnesses a predecessor. Only links
+    // actually used to admit a contour component may protect weak samples.
+    const previous = new Int32Array(gray.length);
+    const protectWitness = (start) => {
+      for (let p = start; dist[p] !== 0 && !contour[p]; p = previous[p]) contour[p] = 1;
+    };
     const capacity = gray.length * 6 + 16;
     const deque = new Int32Array(capacity);
     let head = 0, tail = 0, count = 0;
@@ -105,11 +111,12 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
       const d = dist[p];
       visit(p, (q) => {
         if (gray[q] >= 231) return;
-        if (gray[q] <= 175) {
+        if (gray[q] < coreCutoff) {
           if (contour[q]) return;
           if (d === 0 || (d >= 3 && !blocked[q])) {
             const before = anchors.length;
             if (acceptComponent(q)) {
+              protectWitness(p);
               for (let i = before; i < anchors.length; i++) {
                 dist[anchors[i]] = 0;
                 pushFront(anchors[i]);
@@ -120,6 +127,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
           const nd = Math.min(3, d + 1);
           if (nd < dist[q]) {
             dist[q] = nd;
+            previous[q] = p;
             pushBack(q);
           }
         }

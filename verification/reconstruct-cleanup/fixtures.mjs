@@ -116,14 +116,16 @@ export function contourLinkFixture({tones=[242,242,242], transpose=false, diagon
 // witnessed three-sample bridge may carry rim protection into either mark.
 export const antialiasBridgeBox = {x:4,y:6,w:48,h:30};
 export function antialiasBridgeFixture({first=2,second=1,transpose=false,paper=255,shadowSeam=false}={}) {
-  const w=56,h=42,focus=antialiasBridgeBox;
+  const w=transpose?42:56,h=transpose?56:42;
+  const focus=transpose?{x:6,y:4,w:30,h:48}:antialiasBridgeBox;
   const turn=fn=>transpose?(x,y)=>fn(y,x):fn;
   const rim=turn((x,y)=>x<=3);
   const firstMark=turn((x,y)=>x>=4+first&&x<8+first&&y>=16&&y<20);
   const secondMark=turn((x,y)=>x>=8+first+second&&x<15+first+second&&y>=13&&y<24);
   const bridge1=turn((x,y)=>y===18&&x>=4&&x<4+first);
   const bridge2=turn((x,y)=>y===18&&x>=8+first&&x<8+first+second);
-  const original=raster(w,h,(x,y)=>shadowSeam&&y===17&&x>=2&&x<=4?242:
+  const seam=turn((x,y)=>y===17&&x>=2&&x<=4);
+  const original=raster(w,h,(x,y)=>shadowSeam&&seam(x,y)?242:
     rim(x,y)||firstMark(x,y)||secondMark(x,y)?15:
       bridge1(x,y)||bridge2(x,y)?((x+y)%2?224:227):paper);
   return {w,h,focus,paper,rim,firstMark,secondMark,bridge1,bridge2,original};
@@ -154,4 +156,37 @@ export function shortRimLobeFixture({samples=1, artwork=true, oversized=false, m
   for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(lobe(x,y)||glyph(x,y)) legacy.push([x,y,1]);
   const original=raster(w,h,(x,y)=>rim(x,y)||lobe(x,y)||glyph(x,y)?15:bridge(x,y)?224:255);
   return {w,h,focus,lobe,glyph,rim,bridge,legacy,original};
+}
+
+// Procedural contour witnesses, with labels derived from the drawing recipe.
+// The dark downstream lobe is connected through a genuine 3-sample bridge;
+// only the shade of the *preceding* single connector is varied.
+export function subCoreRimFixture({shade=190,mirror=false}={}) {
+  const w=56,h=42,focus=antialiasBridgeBox;
+  const turn=fn=>(x,y)=>fn(mirror?w-1-x:x,y);
+  const rim=turn(x=>x<=3);
+  const anchor=turn((x,y)=>x>=5&&x<=8&&y>=16&&y<=19);
+  const protectedLobe=turn((x,y)=>x>=12&&x<=18&&y>=13&&y<=23);
+  const bridge=turn((x,y)=>x>=9&&x<=11&&y===18);
+  const connector=turn((x,y)=>x===4&&y===18);
+  const original=raster(w,h,(x,y)=>rim(x,y)||anchor(x,y)||protectedLobe(x,y)?15:
+    connector(x,y)?shade:bridge(x,y)?224:255);
+  return {w,h,focus,original,protectedLobe};
+}
+
+// A witnessed weak arm beside an erasable glyph and an unused weak spur.
+// The spur has no accepted dark terminal and remains ordinary glyph fringe.
+export function acceptedRimSeamFixture({transpose=false}={}) {
+  const w=transpose?42:56,h=transpose?56:42;
+  const focus=transpose?{x:6,y:4,w:30,h:48}:antialiasBridgeBox;
+  const t=fn=>transpose?(x,y)=>fn(y,x):fn;
+  const rim=t((x,y)=>x<=3||(x===17&&y>=14));
+  const seam=t((x,y)=>x>=4&&x<=20&&y===10);
+  const lobe=t((x,y)=>x>=21&&x<=24&&y>=8&&y<=11);
+  const glyph=t((x,y)=>(x>=12&&x<=14&&y>=12&&y<=15)||(x>=35&&x<=38&&y>=15&&y<=18));
+  const spur=t((x,y)=>x===11&&y===14);
+  const fringe=t((x,y)=>(x===14&&y===11)||((x===15||x===16)&&y===14));
+  const original=raster(w,h,(x,y)=>rim(x,y)||lobe(x,y)||glyph(x,y)?15:
+    seam(x,y)||spur(x,y)||fringe(x,y)?224:255);
+  return {w,h,focus,original,rim,seam,lobe,glyph,spur};
 }

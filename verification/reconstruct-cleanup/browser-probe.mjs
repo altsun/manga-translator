@@ -97,11 +97,35 @@ export async function probe() {
   const early={w:56,h:42,lobe:earlyGlyph,focus:{x:6,y:6,w:44,h:30}};
   early.original=raster(early.w,early.h,(x,y)=>earlyGlyph(x,y)?15:255);
   early.truth=raster(early.w,early.h,()=>255);
+  // An explicit manual target covers the oversized refused lobe. A distant
+  // supported glyph stays live: skipping the entire image would not pass.
+  const overlapCases=[];
+  for(const refuseFirst of [false,true]) {
+    const f=shortRimLobeFixture();
+    const w=192,h=f.h, farGlyph=(x,y)=>x>=151&&x<155&&y>=18&&y<23;
+    const canvas=document.createElement("canvas");
+    canvas.width=w; canvas.height=h;
+    const fromLeft=(x,y)=>f.original[(y*f.w+x)*4];
+    const original=raster(w,h,(x,y)=>x<f.w?fromLeft(x,y):farGlyph(x,y)?15:255);
+    const expected=raster(w,h,(x,y)=>x<f.w?fromLeft(x,y):255);
+    canvas.getContext("2d").putImageData(new ImageData(original,w,h),0,0);
+    const detected=box=>({...box,shape:"rect",cls:"text_bubble",bubble:box,style:{eraseMode:"text"}});
+    const refused=detected(f.focus);
+    const overlap={shape:"rect",x:4,y:6,w:25,h:30,style:{eraseMode:"all"}};
+    const distant=detected({x:141,y:8,w:25,h:24});
+    const before=calls;
+    const result=await inpaintImage(canvas,[...(refuseFirst?[refused,overlap]:[overlap,refused]),distant]);
+    const bytes=result.canvas.getContext("2d").getImageData(0,0,w,h).data;
+    const wrong=bytes.reduce((n,v,k)=>n+(v!==expected[k]),0);
+    const protectedArea=bytes.reduce((n,v,k)=>n+((k/4|0)%w<f.w&&v!==original[k]),0);
+    const outcome=result.outcomes.map(({status,reason,review,shape})=>({status,reason:reason??null,review,hasShape:!!shape}));
+    overlapCases.push({wrong,protectedArea,calls:calls-before,flat:result.flat,processed:result.processed,skipped:result.skipped,outcome});
+  }
   const mixedTip=onPaper({ring:"weak"});
   mixedTip.glyphRuns=mixedTip.runs;
   return {
     initialPaperPositive:await run(early,early.focus,"text_bubble"),
-    shortRimArt, shortRimGlyph, completeModel, blockedModel, actualMask,
+    overlapCases, shortRimArt, shortRimGlyph, completeModel, blockedModel, actualMask,
     paperTip:await run(onPaper(),onPaper().focus,"text_bubble"),
     mixedTip:await run(mixedTip,mixedTip.focus,"text_bubble"),
     strongContour:await contour({tones:[220,220,220]}),
