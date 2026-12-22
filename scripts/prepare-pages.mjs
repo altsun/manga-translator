@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
@@ -7,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +29,47 @@ function ownedStagePath(root, candidate) {
   } catch (error) {
     if (error?.code === 'ENOENT') return false;
     throw error;
+  }
+}
+
+function readGit(root, args, input) {
+  return execFileSync('git', ['-C', root, ...args], {
+    encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
+    timeout: 5_000, input,
+  }).trim();
+}
+
+function readCleanRevision(root, ownTemporary) {
+  const git = (...args) => readGit(root, args);
+  try {
+    if (realpathSync(git('rev-parse', '--show-toplevel')) !== root) return null;
+    const revision = git('rev-parse', '--verify', 'HEAD^{commit}');
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) return null;
+    const filter = ownTemporary ? ['--', '.', `:(exclude)${basename(ownTemporary)}`] : [];
+    if (git('status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none', ...filter)) return null;
+    return revision;
+  } catch {
+    // Source archives, dirty checkouts, and unavailable Git must not look like a known build.
+    return null;
+  }
+}
+
+function stagedInputsMatchRevision(root, revision, web, assets) {
+  const paths = ['index.html', 'hosting/_headers', ...assets.map(name => `src/${name}`)];
+  const stagedPaths = paths.map(path => join(web, path === 'hosting/_headers' ? '_headers' : path));
+  try {
+    const tree = readGit(root, ['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', revision, '--', ...paths]);
+    const expected = new Map(tree.split('\0').filter(Boolean).map(entry => {
+      const [, oid, path] = /^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/u.exec(entry) ?? [];
+      return [path, oid];
+    }));
+    if (expected.size !== paths.length) return false;
+    // Compare the staged bytes, without checkout filters, before replacing the fallback module.
+    const staged = readGit(root, ['hash-object', '--no-filters', '--', ...stagedPaths]).split(/\r?\n/);
+    return staged.length === paths.length &&
+      paths.every((path, i) => expected.has(path) && expected.get(path) === staged[i]);
+  } catch {
+    return false;
   }
 }
 
@@ -63,7 +106,16 @@ export function stage(root) {
   let backedUp = false;
   let published = false;
   try {
+    const canStamp = assets.includes('build-info.js');
+    const before = canStamp ? readCleanRevision(rootReal) : null;
     copyStage(temporary, assets, src, index, headers, rootReal);
+    if (canStamp) {
+      const after = before ? readCleanRevision(rootReal, temporary) : null;
+      const commit = before && before === after && stagedInputsMatchRevision(rootReal, before, temporary, assets)
+        ? before.slice(0, 12) : null;
+      writeFileSync(join(temporary, 'src', 'build-info.js'),
+        `export const BUILD_COMMIT = ${JSON.stringify(commit)};\n`);
+    }
     if (existed) {
       ownedStagePath(rootReal, web);
       renameSync(web, backup);
