@@ -8199,7 +8199,7 @@ async function boot() {
       await activateProject(state, "");
     }
     void handleTransferHash();
-    void handleReaderFeedbackHash();
+    if (typeof handleReaderFeedbackHash === "function") void handleReaderFeedbackHash();
     els.webgpuToggle.checked = state.settings.webgpu !== false;
     applyEnginePref();
     applyToolsPos();
