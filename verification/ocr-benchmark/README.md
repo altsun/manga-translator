@@ -25,7 +25,7 @@ they contain synthetic dialogue only, no private pages or credentials.
   shared 139.2 MB model download (14.6 s in the committed run), then `vi`/`ja` started from that
   downloaded shared model cache.
 - CER = Levenshtein edits / reference characters on Unicode NFC, lowercase,
-  whitespace-collapsed text. Timing is wall time per crop (rounded ms); RSS is
+  whitespace-collapsed text. The 12 crops reuse three distinct phrases. Timing is wall time per crop (rounded ms); RSS is
   process resident-set samples (rounded MB, not isolated per worker).
 - Environment: Windows 11 build 26300, Python 3.12.0, Node v24.22.3.
   Raw JSON: `results-tesseract.json`, `results-paddle.json`.
@@ -47,7 +47,8 @@ On the nine horizontal crops Tesseract.js had mean CER 0, while PaddleOCR had
 rotated/vertical crops both were poor: mean CER 1.679 for Tesseract.js and
 1.019 for PaddleOCR, because textline orientation was disabled. PaddleOCR beat
 Tesseract.js on mean CER for English and Vietnamese and lost narrowly for
-Japanese, but it needs ~27× the model bytes, several hundred MB extra RSS and
+Japanese, but its shared model cache is about 27× the English-only Tesseract
+cache or 14× its combined three-language cache, with several hundred MB extra RSS and
 about 16–24× the per-crop wall time here. This is not enough evidence to
 replace the default: no correction-time or supported-device experiment was run.
 
@@ -66,11 +67,18 @@ python -m pip install paddlepaddle paddleocr pillow psutil
 python verification/ocr-benchmark/paddle_benchmark.py --cold > verification/ocr-benchmark/results-paddle.json
 ```
 
-`--cold` removes the effective PaddleX `official_models` directory (honoring
-`PADDLE_PDX_CACHE_HOME`, otherwise `~/.paddlex`) before English initializes, so
-the English `coldInitMs` includes the model download; Vietnamese and Japanese
-then share that downloaded model cache. Without `--cold`, initialization is a
-warm-cache run and should be reported as such.
+`--cold` selects a new disposable PaddleX cache before importing PaddleOCR.
+The real or configured model cache remains untouched. English starts with
+empty storage, and Vietnamese and Japanese share the models fetched during
+that run. Without `--cold`, Paddle uses its normal cache and does not clear
+it; disk state can affect timing. Tesseract creates a fresh per-run child
+inside `OCR_TESS_CACHE` (if set) or the system temp directory. It never clears
+the parent. Temporary per-run storage is removed after success or a handled
+failure. Existing benchmark receipts are historical and remain unchanged.
+
+Run `python verification/ocr-benchmark/check-cache-isolation.py` for the
+offline lifecycle check. It uses real subprocesses and disposable directories
+with local OCR stubs, not model downloads or OCR performance measurements.
 
 The generators were executed once to produce committed fixtures/results; the
 benchmark scripts are not wired into browser runtime or `verify:formal`.
