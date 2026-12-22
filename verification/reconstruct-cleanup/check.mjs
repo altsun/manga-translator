@@ -4,7 +4,7 @@ import * as app from "../../src/reconstruct-cleanup.js";
 import { checkAutomaticCompletion } from "./publication.mjs";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, antialiasBridgeFixture, completionFixture } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, antialiasBridgeFixture, shortRimLobeFixture, completionFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -334,8 +334,40 @@ function checkAntialiasBridges(subject) {
   return {states,cleaned,protectedMarks};
 }
 
+
+// Non-vacuity: these inputs reach the short-contact guard while exact
+// legacy coverage requests the lobe and a separate glyph is genuinely present.
+function checkShortRimArt(subject) {
+  let kept=0,cleaned=0;
+  for(const mirror of [false,true]) for(const samples of [1,2]) {
+    for(const oversized of [false,true]) {
+      const f=shortRimLobeFixture({samples,oversized,mirror});
+      for(const legacy of [null,f.legacy]) {
+        const p=subject.balloonMaskPlan(f.original,f.w,f.h,f.focus,legacy);
+        assert.equal(p?.ambiguousRimContact,true,"large short-rim artwork must fail closed");
+        assert.equal(p.runs,null,"large short-rim artwork must not publish a partial mask");
+        assert.equal(p.needsLegacy,false,"large short-rim artwork must not reach model fallback");
+        assert.equal(p.legacyConflict,true,"large short-rim artwork invalidates a legacy claim");
+        kept++;
+      }
+    }
+    const f=shortRimLobeFixture({samples,artwork:false,mirror});
+    const p=subject.balloonMaskPlan(f.original,f.w,f.h,f.focus,f.legacy);
+    const mask=new Uint8Array(f.w*f.h);
+    for(const [x,y,n] of p.runs||[]) mask.fill(1,y*f.w+x,y*f.w+x+n);
+    assert.equal(p.ambiguousRimContact??false,false,"small short-rim glyph still reaches flat path");
+    assert.equal(p.needsLegacy,false,"small short-rim glyph still reaches flat path");
+    for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++) {
+      if(f.lobe(x,y)||f.glyph(x,y)) assert.equal(mask[y*f.w+x],1,"clean all supported glyph cores");
+      if(f.rim(x,y)) assert.equal(mask[y*f.w+x],0,"preserve complete rim even when glyph is short-connected");
+    }
+    cleaned++;
+  }
+  return {kept,cleaned};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), antialiasBridges:checkAntialiasBridges(app), completion:checkBalloonCompletion(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), antialiasBridges:checkAntialiasBridges(app), completion:checkBalloonCompletion(app), shortRimArt:checkShortRimArt(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -373,4 +405,8 @@ await rejectMutation("const nd = Math.min(3, d + 1);",
   "const nd = 3;", checkAntialiasBridges, "bridge");
 await rejectMutation("        if (!blocked[p]) acceptComponent(p);",
   "        acceptComponent(p);", checkAntialiasBridges, "bridge");
-console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 15});
+await rejectMutation("shortRimContact && tail * 20 > gray.length", "shortRimContact && tail * 8 > gray.length",
+  checkShortRimArt, "large short-rim artwork");
+await rejectMutation("shortRimContact && tail * 20 > gray.length", "tail * 20 > 0",
+  checkShortRimArt, "small short-rim glyph");
+console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 17});

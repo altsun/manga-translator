@@ -210,6 +210,11 @@ export async function inpaintImage(image, regions, { onProgress, contextPad = CO
         if (runs) paper = flatPaperColor(pixels, cropBox.w, cropBox.h, runs, { allowQuantized: true });
         if (!paper && !intersectsKept(cropBox)) {
           const plan = balloonMaskPlan(pixels, cropBox.w, cropBox.h, cropBox.focus, runs);
+          if (plan?.ambiguousRimContact) {
+            skipped++;
+            outcomes[regionIndex] = { status: "skipped", review: true, reason: "legacy-conflict" };
+            continue;
+          }
           const balloon = r.cls === "text_bubble" && r.bubble;
           const sealed = plan?.runs && !plan.needsLegacy && !plan.legacyConflict &&
             sealedWhitePaperColor(pixels, cropBox.w, cropBox.h, plan.runs);

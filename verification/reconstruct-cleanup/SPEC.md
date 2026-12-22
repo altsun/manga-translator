@@ -350,9 +350,27 @@ checks still pass (13 existing mutants plus the two new ones).
 **Limits.** A compact dark shape attached to the rim by only one or two
 separable weak samples is now treated as ink even when a human would call the
 shape artwork. This is the deliberate ambiguity behind the reported residual
-glyph: the old rule protected that shape and the new rule erases it. In
-particular, a large artwork lobe behind such a short contact no longer raises
-the former `legacyConflict` skip; the existing completion arbitration only
-keeps its protection when the component stays on the contour path. The
+glyph: the old rule protected that shape and the new rule erases it. The explicit oversized-contact guard below restores a fail-closed route for larger artwork. The
 evidence is for the stated synthetic geometry, not semantic artwork
 classification or a claim that every short contour detail is safe.
+
+### Oversized short-contact lobes require review
+
+A newly exposed dark component reached through a short rim contact is not
+credible automatic ink when its core occupies more than 5% of the crop.
+Decline the whole contour cleanup (no flat/model/geometry fall-through), mark
+the region skipped for review, and let existing page publication rules
+retain the source or previously saved raster. The 5% cap is an engineering
+bound on this newly exposed geometry, not semantic artwork detection; compact
+artwork with the same geometry as a glyph remains ambiguous. Large real text
+that exceeds the bound intentionally requires review.
+
+Run `node verification/reconstruct-cleanup/check.mjs` for 16 protected
+observations (one/two contact samples × mirrored/unmirrored × regular/large
+artwork × with/without legacy coverage) and four positive small-glyph controls.
+Both the old permissive 12%-scale guard and an unconditional skip mutant must
+fail. `python3 verification/reconstruct-cleanup/browser.py --chromium
+/path/to/chromium` runs the actual Canvas entry point on eight art cases and
+four glyph cases with no external engine: unchanged RGBA, no model run, and a
+review-required skip for art; erased glyph cores with the rim unchanged in
+the supported cases. No private crop was used or re-tested.

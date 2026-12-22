@@ -138,3 +138,20 @@ export function completionFixture({largeWidth=12,contour=false,paper=247}={}) {
   const original=raster(w,h,(x,y)=>large(x,y)||small(x,y)?15:art(x,y));
   return {w,h,focus,original,truth:raster(w,h,art),large,small,art};
 }
+
+// Synthesize both the original small-glyph path and the oversized artwork
+// witness without copying a project crop. Labels come from drawing geometry.
+export function shortRimLobeFixture({samples=1, artwork=true, oversized=false, mirror=false}={}) {
+  const w=56,h=42,focus={x:6,y:6,w:44,h:30};
+  const turn=fn=>(x,y)=>fn(mirror?w-1-x:x,y);
+  const x0=4+samples, width=artwork?(oversized?13:10):3, height=artwork?24:5;
+  const y0=18-Math.floor(height/2);
+  const lobe=turn((x,y)=>x>=x0&&x<x0+width&&y>=y0&&y<y0+height);
+  const glyph=turn((x,y)=>x>=36&&x<40&&y>=15&&y<19);
+  const rim=turn((x,_y)=>x<=3);
+  const bridge=turn((x,y)=>y===18&&x>=4&&x<x0);
+  const legacy=[];
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(lobe(x,y)||glyph(x,y)) legacy.push([x,y,1]);
+  const original=raster(w,h,(x,y)=>rim(x,y)||lobe(x,y)||glyph(x,y)?15:bridge(x,y)?224:255);
+  return {w,h,focus,lobe,glyph,rim,bridge,legacy,original};
+}

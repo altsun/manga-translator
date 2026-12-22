@@ -55,4 +55,17 @@ if __name__ == "__main__":
         assert result["paperTip"]["flat"] == 1 and result["paperTip"]["calls"] == 0
         assert result["paperTip"]["wrong"] == 0, "remove every procedural glyph, preserve the contour and mottled raster"
         assert result["mixedTip"]["flat"] == 0 and result["mixedTip"]["calls"] == 1
+        assert len(result["shortRimArt"]) == 8
+        assert all(x["wrong"] == 0 and x["skipped"] == 1 and
+                   x["processed"] == 0 and x["calls"] == 0 and x["reason"] == "legacy-conflict" and
+                   x["initialPaper"] is None
+                   for x in result["shortRimArt"]), "ambiguous artwork survives byte-for-byte without a model"
+        assert len(result["shortRimGlyph"]) == 4
+        assert all(x["corePaper"] == 15 and x["rimChanged"] == 0 and
+                   x["flat"] == 1 and x["processed"] == 1 and x["calls"] == 0 and
+                   x["wrong"] == 0 and x["initialPaper"] is None
+                   for x in result["shortRimGlyph"]), "small glyphs still clean through native Canvas"
+        early=result["initialPaperPositive"]
+        assert early["initialPaper"] == [255,255,255] and early["wrong"] == 0
+        assert early["processed"] == 1 and early["flat"] == 1 and early["calls"] == 0
         browser.close()

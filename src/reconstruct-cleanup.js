@@ -156,6 +156,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     queue[0] = seed;
     seen[seed] = 1;
     let tail = 1, boundary = false, dark = false, focusHit = false, withinFocus = true;
+    let shortRimContact = false;
     let minX = w, maxX = -1, minY = h, maxY = -1;
     for (let p = 0; p < tail; p++) {
       const q = queue[p], x = q % w, y = Math.floor(q / w);
@@ -163,6 +164,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       dark ||= gray[q] <= 175;
+      shortRimContact ||= blocked[q] === 1;
       const inFocus = x >= focus.x && x < fx && y >= focus.y && y < fy;
       focusHit ||= inFocus;
       withinFocus &&= inFocus;
@@ -177,6 +179,11 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     if (boundary || !dark || !focusHit || (cw * 4 >= w * 3 && ch * 2 >= h)) {
       conflicts(queue, tail);
       continue;
+    }
+    // A short bridge is not positive text evidence for an unusually large lobe.
+    // Do not pass it to either the nearby flat fill or the legacy/model mask.
+    if (shortRimContact && tail * 20 > gray.length) {
+      return { runs: null, needsLegacy: false, legacyConflict: true, ambiguousRimContact: true };
     }
     const lineLike = cw > ch * 8 && ch <= 3 || ch > cw * 8 && cw <= 3;
     if (tail * 100 > gray.length * 12) {
