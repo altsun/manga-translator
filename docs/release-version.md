@@ -12,17 +12,28 @@ distinguish previews at the same version.
    Record the SHA of the last **verified deployed** commit. At cutover, confirm
    that its source version agrees with `fork-main`; resolve older in-flight
    PRs with embedded version bumps instead of blindly incrementing again.
+   After cutover, keep the served SHA distinct from the last version allocated
+   on the first-parent history of `fork-main`. Every intervening bump is
+   checked against the exact version-only squash contract (up to 128 commits
+   from the served baseline); unknown or legacy changes fail closed.
 2. Fetch and record the current `fork-main` SHA. Verify normal CI passed on
    that exact SHA, then use a new clean worktree based on it. Run
    `node scripts/prepare-release.mjs RELEASED_SHA HEAD_SHA` for the read-only
    plan. Pass full immutable commit SHAs, not branch names.
-3. If `next` is null, do not release. Otherwise rerun with `--write`, inspect
+3. If `next` is null, do not allocate another version. A non-null
+   `retryCandidate` identifies the existing release to retry after checking
+   its exact CI, branch eligibility and failed provider receipt. Otherwise rerun with `--write`, inspect
    the three-file diff, and create the dedicated chore commit in a normal PR.
    The tool writes version metadata only; it never commits, pushes, creates a
    tag or deploys. Upgrades other than PATCH are explicit release decisions.
 4. If `fork-main` changes before release, recompute the batch from its new
    verified head. Don't merge a stale PR or force-update a release branch.
-   Check exact candidate CI again before promoting.
+   Check exact candidate CI again before promoting. If Pages fails and a
+   source fix is needed, keep the old served SHA. The next bump advances from
+   the verified allocation, not the served version, and `batchPaths` still
+   describes the net changes from the actual served SHA. A rollback likewise
+   changes the served baseline, not the versions already allocated. Never
+   rewrite the production branch to express a rollback.
 
 ## Cloudflare cutover (not enabled by this change)
 
@@ -54,6 +65,9 @@ control uses a disposable real Git history to witness docs-only, two merged
 changes batched into one version, dry-run immutability, a stale head and
 baseline, dirty worktree, inconsistent metadata and unchanged dependency
 versions. Promotion controls pass the exact version-only bump and reject a
-bundled doc or modified dependency. This checks classification and the version-write contract only.
+bundled doc or modified dependency. The real Git recovery fixture leaves
+1.2.3 served after 1.2.4 is allocated: an unchanged tree offers retry only;
+a source fix allocates 1.2.5, which verifies from both the older served SHA
+and an independently selected 1.2.4 baseline. No provider failure was induced. This checks classification and the version-write contract only.
 CI receipt authentication, serialization across users, merge protection, and
 Cloudflare promotion are external gates, not proven by this test.

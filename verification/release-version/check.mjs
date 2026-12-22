@@ -101,11 +101,33 @@ try {
   git('commit', '-q', '--amend', '--no-edit');
   refuses(/more than the expected/, release, git('rev-parse', 'HEAD'), '--verify');
   git('checkout', '-q', '--detach', bumped);
-  refuses(/reconcile/, release, bumped, '--write'); // A stale operator cannot bump twice.
+  // Deployment failure/rollback: .3 remains served, but .4 is allocated on main.
+  const retry = ok(release, bumped, '--write');
+  assert.equal(retry.next, null);
+  assert.equal(retry.retryCandidate, bumped);
+  assert.equal(git('status', '--porcelain'), '');
   assert.equal(ok(bumped, bumped).next, null);
-  write('src/version.js', 'export const APP_VERSION = "1.2.5";\n');
+  write('src/main.js', 'export const fixture = false;\n');
+  const repair = snapshot('source correction after failed deploy');
+  const failedPlan = ok(release, repair, '--write');
+  assert.equal(failedPlan.released, release);
+  assert.equal(failedPlan.allocated, bumped);
+  assert.equal(failedPlan.version, '1.2.4');
+  assert.equal(failedPlan.next, '1.2.5');
+  assert.deepEqual(failedPlan.paths, ['src/main.js']);
+  const fixed = snapshot('chore(release): bump version to 1.2.5');
+  assert.equal(ok(release, fixed, '--verify').candidate, fixed);
+  assert.equal(ok(bumped, fixed, '--verify').candidate, fixed);
+  assert.equal(ok(release, fixed, '--write').retryCandidate, fixed);
+  assert.equal(ok(fixed, fixed, '--write').retryCandidate, null);
+  assert.equal(git('status', '--porcelain'), '');
+  write('src/version.js', 'export const APP_VERSION = "1.2.6";\n');
   const broken = snapshot('mismatched metadata');
   refuses(/must agree/, bumped, broken, '--write');
+  git('checkout', '-q', '--detach', repair);
+  assert.equal(ok(release, repair, '--write').next, '1.2.5');
+  const notChore = snapshot('ordinary change tried to allocate a version');
+  refuses(/Unexpected release commit subject/, release, notChore, '--write');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

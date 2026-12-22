@@ -56,21 +56,70 @@ const gitAt = root => (...args) => execFileSync('git', ['-C', root, ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
+const readVersions = (git, rev) => versionPaths.map(path => git('show', `${rev}:${path}`));
+const diffPaths = (git, base, head) => git('diff', '--no-ext-diff', '--name-only',
+  '--no-renames', '-z', base, head, '--').split('\0').filter(Boolean);
+const codePaths = (git, base, head) => diffPaths(git, base, head).filter(isReleaseChange);
+
+function verifyVersionStep(git, parent, commit, version, next) {
+  const lineage = git('rev-list', '--parents', '-n1', commit).trim().split(' ');
+  if (lineage.length !== 2 || lineage[0] !== commit || lineage[1] !== parent) {
+    throw new Error('Expected one squash release commit');
+  }
+  if (git('show', '-s', '--format=%s', commit).trim() !== `chore(release): bump version to ${next}`) {
+    throw new Error('Unexpected release commit subject; reconcile version history');
+  }
+  const changed = diffPaths(git, parent, commit).sort();
+  if (JSON.stringify(changed) !== JSON.stringify([...versionPaths].sort()) ||
+      git('diff', '--summary', '--no-ext-diff', '--no-renames', parent, commit, '--').trim()) {
+    throw new Error('Release commit must change exactly the three version files');
+  }
+  const expected = renderVersions(readVersions(git, parent), version, next);
+  if (!readVersions(git, commit).every((value, index) => value === expected[index])) {
+    throw new Error('Release commit changed more than the expected version fields');
+  }
+}
+
+function allocationHistory(git, released, head) {
+  let version = parseVersion(readVersions(git, released));
+  let allocated = released;
+  let parent = released;
+  const commits = git('rev-list', '--first-parent', '--max-count=129', `${released}..${head}`)
+    .trim().split('\n').filter(Boolean).reverse();
+  if (commits.length > 128) throw new Error('Release history exceeds the bounded verification window');
+  for (const commit of commits) {
+    if (git('rev-parse', `${commit}^1`).trim() !== parent) {
+      throw new Error('Deployed baseline must be on the first-parent history');
+    }
+    // Every supported version change touches these files; unchanged trees need no JSON read.
+    if (git('diff', '--no-ext-diff', '--name-only', parent, commit, '--', ...versionPaths).trim()) {
+      const observed = parseVersion(readVersions(git, commit));
+      if (observed !== version) {
+        if (!codePaths(git, allocated, parent).length) throw new Error('No releasable changes before version allocation');
+        verifyVersionStep(git, parent, commit, version, nextPatch(version));
+        allocated = commit;
+        version = observed;
+      }
+    }
+    parent = commit;
+  }
+  if (parent !== head) throw new Error('Unexpected first-parent history');
+  return { version, allocated };
+}
+
 export function releasePlan(root, released, head, write = false, expectedCheckout = head) {
   const git = gitAt(root);
   if (write && expectedCheckout !== head) throw new Error('Write must target the checkout');
   if (!oid.test(released) || !oid.test(head)) throw new Error('Use full immutable commit IDs');
   if (git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== expectedCheckout) throw new Error('Checkout changed; use the exact approved HEAD');
   git('merge-base', '--is-ancestor', released, head);
-  const contents = rev => versionPaths.map(path => git('show', `${rev}:${path}`));
-  const current = contents(head);
-  const version = parseVersion(current);
-  const releasedVersion = parseVersion(contents(released));
-  const paths = git('diff', '--no-ext-diff', '--name-only', '--no-renames', '-z', released, head, '--')
-    .split('\0').filter(Boolean);
-  if (version !== releasedVersion) throw new Error('Version changed since the release baseline; reconcile it before another bump');
-  const changes = paths.filter(isReleaseChange);
-  const plan = { released, head, version, next: changes.length ? nextPatch(version) : null, paths: changes };
+  const { version, allocated } = allocationHistory(git, released, head);
+  const current = readVersions(git, head);
+  if (parseVersion(current) !== version) throw new Error('Unverified version allocation');
+  const changes = codePaths(git, allocated, head);
+  const plan = { released, head, allocated, version, next: changes.length ? nextPatch(version) : null,
+    retryCandidate: !changes.length && allocated !== released ? allocated : null,
+    paths: changes, batchPaths: codePaths(git, released, head) };
   if (!write || !plan.next) return plan;
   if (git('status', '--porcelain=v1', '--untracked-files=all').trim()) throw new Error('Write needs a clean release worktree');
   const updated = renderVersions(current, version, plan.next);
@@ -101,20 +150,7 @@ export function verifyReleaseCandidate(root, released, candidate) {
   if (commit !== candidate || !parent || extra.length) throw new Error('Expected one squash release commit');
   const plan = releasePlan(root, released, parent, false, candidate);
   if (!plan.next) throw new Error('No releasable changes in the batch');
-  if (git('show', '-s', '--format=%s', candidate).trim() !== `chore(release): bump version to ${plan.next}`) {
-    throw new Error('Unexpected release commit subject');
-  }
-  const changed = git('diff', '--name-only', '--no-renames', '-z', parent, candidate, '--')
-    .split('\0').filter(Boolean).sort();
-  if (JSON.stringify(changed) !== JSON.stringify([...versionPaths].sort()) ||
-      git('diff', '--summary', '--no-renames', parent, candidate, '--').trim()) {
-    throw new Error('Release commit must change exactly the three version files');
-  }
-  const read = rev => versionPaths.map(path => git('show', `${rev}:${path}`));
-  const expected = renderVersions(read(parent), plan.version, plan.next);
-  if (!read(candidate).every((value, index) => value === expected[index])) {
-    throw new Error('Release commit changed more than the expected version fields');
-  }
+  verifyVersionStep(git, parent, candidate, plan.version, plan.next);
   return { ...plan, candidate };
 }
 
