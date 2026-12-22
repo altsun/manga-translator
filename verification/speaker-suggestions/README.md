@@ -31,14 +31,16 @@ With panel order enabled (threshold 0.8):
 
 | Field | Total | Answered | Correct | Accuracy on answered | Abstained | Abstention rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Speaker | 12 | 8 | 7 | 0.875 | 4 | 0.3333 |
-| Listener | 12 | 3 | 2 | 0.6667 | 9 | 0.75 |
+| Speaker | 12 | 6 | 6 | 1.0 | 6 | 0.5 |
+| Listener | 12 | 1 | 1 | 1.0 | 11 | 0.9167 |
 
-The panel-order-off ablation produced the same headline accuracy/abstention
-on this tiny set, but changed two decisions (`r1`, `r11`); there is not enough
-evidence that panel order helps. Listener inference was much less willing to
-answer than speaker attribution and is evaluated separately rather than being
-folded into a speaker success number.
+With panel order off, the same set answered more and made more errors
+(speaker 8 answered / 7 correct, listener 3 / 2); panel order therefore improved
+precision here only by abstaining more, including clearing the turn context
+after any abstained region. This tiny synthetic set is not evidence for a
+production benefit. Listener inference was much less willing to answer than
+speaker attribution and is evaluated separately rather than being folded into a
+speaker success number.
 
 ## Decision
 

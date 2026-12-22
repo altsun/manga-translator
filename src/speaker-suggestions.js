@@ -44,14 +44,17 @@ export function suggestSpeakerAssignments(pages, {
         }
         if (kind === "group") {
           suggestions.push(unknown(region.id, "group-speech"));
+          lastSpeaker = null;
           continue;
         }
         if (kind === "offpanel") {
           suggestions.push(unknown(region.id, "off-panel"));
+          lastSpeaker = null;
           continue;
         }
         if (kind !== "dialogue") {
           suggestions.push(unknown(region.id, "non-dialogue"));
+          lastSpeaker = null;
           continue;
         }
         let speakerId = null, confidence = 0, reason = "";
@@ -71,6 +74,7 @@ export function suggestSpeakerAssignments(pages, {
           reason = "ambiguous-cast";
         }
         if (!speakerId || confidence < threshold) {
+          lastSpeaker = null;
           suggestions.push(unknown(region.id, reason || "low-confidence"));
           continue;
         }
