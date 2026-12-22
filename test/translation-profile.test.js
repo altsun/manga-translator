@@ -4,8 +4,11 @@ import {
   buildProfileAssistantPrompt,
   buildProfileMetadataInstructions,
   buildProfilePromptGuidance,
+  acceptProfileWarningGroup,
+  activeProfileWarnings,
   defaultTranslationProfile,
   glossarySignature,
+  groupProfileWarnings,
   markProfileStale,
   mergeProfileDraft,
   normalizeProfileMetadata,
@@ -144,6 +147,42 @@ test("locked glossary and locked address rules produce warnings without rewritin
       appliedSelfTerm: "tớ", appliedAddressTerm: "cậu",
     },
   }).length, 0);
+});
+
+test("dialogue warnings group by pair/arc and explicit exceptions survive round trips", () => {
+  const glossary = [{ src: "先輩", dst: "tiền bối", enforcement: "locked" }];
+  const profile = {
+    characters,
+    addressRules: [rule({
+      id: "locked", label: "Hùng gọi Lan", enforcement: "locked",
+      selfTerm: "tớ", addressTerm: "cậu", startChapter: 1, endChapter: 4,
+    })],
+    chapters: {},
+  };
+  const region = {
+    id: "r1", source: "先輩", text: "Mày ơi", speakerId: "hung", listenerId: "lan",
+    appliedSelfTerm: "mày", appliedAddressTerm: "cậu",
+  };
+  region.validationWarnings = validateRegionTranslation({
+    profile, glossary, region, chapterNumber: 2,
+  });
+  assert.equal(region.validationWarnings.length, 2);
+  const chapters = [{
+    id: "c1", number: 2, title: "Chương 2",
+    pages: [{ id: "p1", regions: [region] }],
+  }];
+  const groups = groupProfileWarnings({ chapters, profile });
+  assert.equal(groups.length, 1);
+  assert.match(groups[0].pairLabel, /Hùng.*Lan/);
+  assert.match(groups[0].arcLabel, /1.*4/);
+  assert.equal(groups[0].rule.label, "Hùng gọi Lan");
+  assert.equal(groups[0].items.length, 2);
+  assert.equal(acceptProfileWarningGroup(groups[0], "2026-12-22T00:00:00.000Z"), 2);
+  assert.equal(region.profileExceptions.length, 2);
+  assert.equal(activeProfileWarnings(region).length, 0);
+  const roundTrip = JSON.parse(JSON.stringify(chapters));
+  assert.equal(activeProfileWarnings(roundTrip[0].pages[0].regions[0]).length, 0);
+  assert.equal(groupProfileWarnings({ chapters: roundTrip, profile }).length, 0);
 });
 
 test("assistant metadata resolves ids, names and aliases while roster metadata stays opaque", () => {
