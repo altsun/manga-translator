@@ -1305,7 +1305,7 @@ function cleanupRecoveryWarningMessages(project) {
   const warnings = [];
   for (const [chapterIndex, chapter] of (project?.chapters || []).entries()) {
     for (const [pageIndex, page] of (chapter.pages || []).entries()) {
-      if (page.cleanupReviewRecoveryMissing) {
+      if (page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred) {
         warnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: bản sao lưu thiếu nền đã xoá chưa khôi phục được (hết thời gian đọc ảnh).`);
       }
     }
@@ -2907,6 +2907,8 @@ async function applyBrush() {
       }
       if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
       page.cleanBlob = cleaned;
+      delete page.cleanupReviewRecoveryMissing;
+      delete page.cleanupReviewRecoveryDeferred;
       dropCleanImage(page.id);
       if (page.brushMask?.strokes?.length) {
         if (!Array.isArray(page.cleanManualStrokes)) page.cleanManualStrokes = [];
@@ -3019,6 +3021,8 @@ async function applyFlatBrush() {
     commitSoon.cancel();
     recordSnapshot(before);
     page.cleanBlob = cleaned;
+    delete page.cleanupReviewRecoveryMissing;
+    delete page.cleanupReviewRecoveryDeferred;
     if (!Array.isArray(page.cleanManualStrokes)) page.cleanManualStrokes = [];
     page.cleanManualStrokes.push(...JSON.parse(JSON.stringify(strokes))
       .map((stroke) => ({ ...stroke, protectBlur: false })));
@@ -5171,6 +5175,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
     page.cleanBlob = cleaned;
     delete page.cleanupReviewRecoveryMissing;
+    delete page.cleanupReviewRecoveryDeferred;
     delete page.cleanManualStrokes;
     delete page.cleanupReviewHistoryLost;
     if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
@@ -5222,6 +5227,8 @@ function undoInpaint() {
     return;
   }
   page.cleanBlob = null;
+  delete page.cleanupReviewRecoveryMissing;
+  delete page.cleanupReviewRecoveryDeferred;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
   if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
@@ -5244,6 +5251,8 @@ function restorePageClean(pageId) {
   const n = pageNumber(pageId);
   if (!confirm(`Phục hồi ảnh gốc cho trang ${n}?\n\nGỡ nền đã xoá chữ AI và nét cọ (giữ nguyên vùng nhận diện và bản dịch).`)) return;
   page.cleanBlob = null;
+  delete page.cleanupReviewRecoveryMissing;
+  delete page.cleanupReviewRecoveryDeferred;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
   if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);

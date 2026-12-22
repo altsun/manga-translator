@@ -289,7 +289,7 @@ const archiveDecodeTimeout = () => new DOMException("Đọc ảnh quá thời gi
 export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
     perImage = IMAGE_DECODE_LIMIT_MS, now = () => performance.now() } = {}) {
   let spent = 0;
-  return async (blob) => {
+  const decodeWithinBudget = async (blob) => {
     const budget = Math.min(perImage, total - spent);
     if (budget <= 0) {
       const error = archiveDecodeTimeout();
@@ -316,6 +316,10 @@ export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
     }
     return size;
   };
+  Object.defineProperty(decodeWithinBudget, "remaining", {
+    get: () => Math.max(0, total - spent),
+  });
+  return decodeWithinBudget;
 }
 
 export async function decodeArchiveImage(blob, timeoutMs) {

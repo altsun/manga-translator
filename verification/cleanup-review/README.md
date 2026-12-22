@@ -325,11 +325,17 @@ with a shortened allowance below the 20-second per-image bound, are deferred
 rather than reported as failed. After all chapters, one project-wide 20-second
 aggregate retry budget gives deferred rasters a later bounded attempt. If a
 raster is still skipped (a full attempt timed out or that retry budget is
-spent), its page gets a durable `cleanupReviewRecoveryMissing` flag; the
+spent), its page gets a durable `cleanupReviewRecoveryMissing` or
+`cleanupReviewRecoveryDeferred` flag; the
 pending marker remains without a candidate, the whole project still opens,
 and both the import status and later restore/library open name the affected
 chapter/page and tell the user to keep the original backup for a faster-device
-retry. Failed decode attempts count toward the per-chapter allowance so
+retry. Recovery entries are not decompressed until an allowance is available
+for them, so a large archive cannot accumulate unvalidated recovery blobs in
+memory while the editor is disabled. Both direct and deferred successful
+admission clear the warning flags; rebuilding a clean raster, brush commit,
+undo or page reset also clears them because the missing layer is no longer
+part of that page. Failed decode attempts count toward the per-chapter allowance so
 repeated timeouts stay bounded, and any page dimension already known is still
 compared before packaging. That
 matches the recovery reader's stricter alignment check

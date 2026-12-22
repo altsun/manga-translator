@@ -22,6 +22,8 @@ export function originalPage(page) {
   delete reset.cleanManualStrokes;
   delete reset.cleanupReviewHistoryLost;
   delete reset.cleanupRetryPending;
+  delete reset.cleanupReviewRecoveryMissing;
+  delete reset.cleanupReviewRecoveryDeferred;
   return reset;
 }
 
