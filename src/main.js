@@ -1393,7 +1393,7 @@ async function retryDeferredRecovery(project) {
   await finalize();
 }
 
-async function activateProject(next, message = "", { rememberSelection = true } = {}) {
+async function activateProject(next, message = "", { rememberSelection = true, throwOnError = false } = {}) {
   if (!next) return;
   persistSoon.cancel();
   persistOnly.cancel();
@@ -1454,8 +1454,11 @@ async function activateProject(next, message = "", { rememberSelection = true } 
   applyCompareUI();
   applyToolsPos();
   await renderPages();
-  await renderActive();
-  if (state.display.compare) renderResult();
+  await renderActive({ throwOnError });
+  if (state.display.compare) {
+    if (throwOnError) await renderResult({ throwOnError: true });
+    else renderResult();
+  }
   resetHistory();
   if (rememberSelection) setLastProjectId(state.id).catch(() => {});
   const recoveryWarnings = typeof cleanupRecoveryWarningMessages === "function"
@@ -1863,15 +1866,20 @@ async function handleReaderFeedbackHash() {
     return;
   }
   if (!payload) return;
-  if (projectOpen.active || busy) {
+  if (busy || !projectOpen.begin()) {
     setStatus("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết phản hồi reader.");
     return;
   }
-  window.history.replaceState(null, "", location.pathname + location.search);
+  const wasInert = document.body.inert;
+  document.body.inert = true;
+  setBusy(true);
   try {
+    window.history.replaceState(null, "", location.pathname + location.search);
+    projectOpen.seal();
+    settlePendingTm(state);
+    if (hasAuthoredWorkspaceContent(state) || projectDirty) await persistProject(state);
     let project = state;
     if (payload.projectId !== state.id) {
-      if (hasAuthoredWorkspaceContent(state)) await persistProject(state);
       const next = await loadProjectById(payload.projectId);
       if (!next) {
         throw new Error("Không tìm thấy project được phản hồi trong thư viện trình duyệt này.");
@@ -1884,11 +1892,27 @@ async function handleReaderFeedbackHash() {
     switchChapter(project, target.chapterId);
     project.activeId = target.pageId;
     chapter.activePageId = target.pageId;
-    await activateProject(project, `Đã mở phản hồi reader cho vùng ${target.regionId}.`);
+    projectOpen.publish();
+    await activateProject(project, `Đã mở phản hồi reader cho vùng ${target.regionId}.`, {
+      throwOnError: true,
+    });
+    if (state !== project || activePage()?.id !== target.pageId ||
+        !activePage().regions.some((region) => region.id === target.regionId)) {
+      throw new Error("Trang đang mở đã thay đổi trước khi vùng phản hồi sẵn sàng.");
+    }
     select(target.regionId);
     setStatus(`Đã mở vùng ${target.regionId} từ phản hồi reader.`, false, true);
   } catch (error) {
     setStatus(`Không mở được phản hồi reader: ${error.message}`);
+  } finally {
+    const pending = projectOpen.finish();
+    document.body.inert = wasInert;
+    setBusy(false);
+    if (pending.includes("save")) void schedulePersist();
+    else {
+      if (pending.includes("metadata")) persistOnly();
+      if (pending.includes("history")) commitSoon();
+    }
   }
 }
 
@@ -7929,7 +7953,9 @@ function wire() {
     els.projectInput.value = "";
   });
   window.addEventListener("hashchange", handleTransferHash);
-  window.addEventListener("hashchange", () => { void handleReaderFeedbackHash(); });
+  window.addEventListener("hashchange", () => {
+    void bootReady.then(() => handleReaderFeedbackHash());
+  });
 
   els.threshold.addEventListener("input", () => {
     els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);

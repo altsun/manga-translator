@@ -69,4 +69,7 @@ test("reader feedback rejects expired links and stale image revisions", () => {
   assert.throws(() => parseReaderFeedbackHash("#readerFeedback=not-json"), {
     code: "invalid-link",
   });
+  assert.throws(() => parseReaderFeedbackHash("#readerFeedback="), { code: "invalid-link" });
+  assert.throws(() => parseReaderFeedbackHash("#readerFeedback=%"), { code: "invalid-link" });
+  assert.equal(parseReaderFeedbackHash("#other=value"), null);
 });

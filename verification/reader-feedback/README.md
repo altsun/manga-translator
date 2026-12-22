@@ -15,9 +15,15 @@ from a reader to the editor:
 The editor boots or receives a `hashchange` for `#readerFeedback=...`, validates
 the payload, loads the local project only if present, resolves the stable
 target, switches chapter/page and selects the corresponding region. The hash is
-removed from the address bar before loading the project; a busy editor leaves
-the link intact for a later open. No network call is required for this
-prototype, and reader state is not written back. PNG/ZIP export modules do not
+removed from the address bar after acquiring the project-open gate and before
+loading the project; hashchange handling waits for `bootReady`; a busy editor
+leaves the link intact for a later open. The handler owns the project-open gate
+through activation, makes the page inert, settles pending translation memory
+and persists the outgoing project even for a same-project link, then publishes
+the target and activates with `throwOnError` so an image display failure stays
+an error instead of being replaced by success. It rechecks project/page/region
+identity after rendering before selecting. No network call is required for
+this prototype, and reader state is not written back. PNG/ZIP export modules do not
 import the feedback module, keeping export independent.
 
 Run:

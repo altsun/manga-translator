@@ -113,8 +113,14 @@ export function validateReaderFeedbackPayload(payload, { now = Date.now() } = {}
 }
 
 export function parseReaderFeedbackHash(hash, { now = Date.now() } = {}) {
-  const match = String(hash || "").match(/(?:^|[#&])readerFeedback=([A-Za-z0-9_-]+)/);
-  if (!match) return null;
+  const text = String(hash || "");
+  const match = text.match(/(?:^|[#&])readerFeedback=([A-Za-z0-9_-]+)/);
+  if (!match) {
+    if (/(?:^|[#&])readerFeedback=/.test(text)) {
+      throw new ReaderFeedbackError("Liên kết phản hồi reader không hợp lệ.", "invalid-link");
+    }
+    return null;
+  }
   let payload;
   try {
     payload = JSON.parse(decodeBase64Url(match[1]));

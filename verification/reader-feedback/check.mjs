@@ -57,6 +57,8 @@ assert.throws(() => resolveReaderFeedbackTarget(buildReaderFeedbackLayer(noRegio
 const wrongVersion = { ...payload, version: 99 };
 assert.throws(() => resolveReaderFeedbackTarget(layer, wrongVersion, { now: now + 100 }),
   { code: "unsupported-version" });
+assert.throws(() => parseReaderFeedbackHash("#readerFeedback="), { code: "invalid-link" });
+assert.equal(parseReaderFeedbackHash("#reader=Nope"), null);
 
 // The feedback layer is one-way input to the editor; PNG/ZIP export modules
 // must not depend on the reader protocol.
