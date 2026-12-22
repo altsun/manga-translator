@@ -1,0 +1,168 @@
+{
+  "engine": "PaddleOCR",
+  "version": "3.8.0",
+  "python": "3.12.0",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "fixtureSet": 1,
+  "settings": {
+    "use_doc_orientation_classify": false,
+    "use_textline_orientation": false,
+    "enable_mkldnn": false,
+    "input": "raw synthetic crop",
+    "coldCacheCleared": true
+  },
+  "summaries": {
+    "en": {
+      "coldInitMs": 14602,
+      "coldCacheBytes": 139163881,
+      "maxRssMb": 488.8,
+      "meanCer": 0.1945
+    },
+    "vi": {
+      "coldInitMs": 932,
+      "coldCacheBytes": 139163881,
+      "maxRssMb": 652.4,
+      "meanCer": 0.2833
+    },
+    "ja": {
+      "coldInitMs": 865,
+      "coldCacheBytes": 139163881,
+      "maxRssMb": 799.5,
+      "meanCer": 0.3611
+    }
+  },
+  "cases": [
+    {
+      "id": "en-plain",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "The rain stops before dawn.",
+      "predicted": "The rain stops before dawn.",
+      "cer": 0.0,
+      "timeMs": 1152,
+      "rssMb": 467.8
+    },
+    {
+      "id": "en-low-contrast",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "The rain stops before dawn.",
+      "predicted": "The rain stops before dawn.",
+      "cer": 0.0,
+      "timeMs": 1051,
+      "rssMb": 488.8
+    },
+    {
+      "id": "en-vertical",
+      "language": "en",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "The rain stops before dawn.",
+      "predicted": "he      ewn",
+      "cer": 0.7778,
+      "timeMs": 1003,
+      "rssMb": 488.8
+    },
+    {
+      "id": "en-small",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "The rain stops before dawn.",
+      "predicted": "The rain stops before dawn.",
+      "cer": 0.0,
+      "timeMs": 858,
+      "rssMb": 488.8
+    },
+    {
+      "id": "vi-plain",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "predicted": "Tròi tanh mưa trưóc bình minh.",
+      "cer": 0.1,
+      "timeMs": 1322,
+      "rssMb": 633.0
+    },
+    {
+      "id": "vi-low-contrast",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "predicted": "Tròi tanh mưa trưóc bình minh.",
+      "cer": 0.1,
+      "timeMs": 1267,
+      "rssMb": 634.9
+    },
+    {
+      "id": "vi-vertical",
+      "language": "vi",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "predicted": "Rr   in",
+      "cer": 0.8333,
+      "timeMs": 1166,
+      "rssMb": 634.9
+    },
+    {
+      "id": "vi-small",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "predicted": "Tròi tanh mưa trưc bình minh.",
+      "cer": 0.1,
+      "timeMs": 1116,
+      "rssMb": 652.4
+    },
+    {
+      "id": "ja-plain",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "夜明け前に雨が止む",
+      "predicted": "夜明け前に雨が止む",
+      "cer": 0.0,
+      "timeMs": 797,
+      "rssMb": 799.5
+    },
+    {
+      "id": "ja-low-contrast",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "夜明け前に雨が止む",
+      "predicted": "夜明け前に雨が止む",
+      "cer": 0.0,
+      "timeMs": 776,
+      "rssMb": 799.5
+    },
+    {
+      "id": "ja-vertical",
+      "language": "ja",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "夜明け前に雨が止む",
+      "predicted": "に 夜 雨 明 が け 止 前 む",
+      "cer": 1.4444,
+      "timeMs": 3077,
+      "rssMb": 799.5
+    },
+    {
+      "id": "ja-small",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "夜明け前に雨が止む",
+      "predicted": "夜明け前に雨が止む",
+      "cer": 0.0,
+      "timeMs": 569,
+      "rssMb": 799.5
+    }
+  ]
+}

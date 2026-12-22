@@ -81,6 +81,26 @@ function shapeSvgPath(shape, fill) {
   return path;
 }
 
+function balloonTextContour(region, width, height) {
+  const { style, bubble } = region;
+  if (region.cls !== "text_bubble" || !bubble || region.shape !== "rect" ||
+      region.rot || region.translationPosition || !style?.autoFit || style.keep ||
+      style.outline || (style.align && style.align !== "center") ||
+      style.manualStyleKeys?.includes("size") ||
+      ![region.x, region.y, width, height, bubble.x, bubble.y, bubble.w, bubble.h]
+        .every(Number.isFinite) ||
+      width < 28 || height < 24 || bubble.w <= 0 || bubble.h <= 0 ||
+      width * 100 < bubble.w * 85) return null;
+  const insetX = Math.max(4, Math.round(bubble.w * 0.08));
+  const insetY = Math.max(4, Math.round(bubble.h * 0.08));
+  const rx = (Math.min(width, bubble.w) - 2 * insetX) / 2;
+  const ry = (bubble.h - 2 * insetY) / 2;
+  const cx = bubble.x + bubble.w / 2 - (region.x + width / 2);
+  const cy = bubble.y + bubble.h / 2 - (region.y + height / 2);
+  if (rx < 4 || ry < 4 || Math.abs(cx) >= rx || Math.abs(cy) >= ry) return null;
+  return { rx, ry, cx, cy, frameH: height };
+}
+
 export function computeLayout(region, preferredSize) {
   const ctx = getMeasureCtx();
   const { w: width, h: height } = regionSize(region);
@@ -90,7 +110,10 @@ export function computeLayout(region, preferredSize) {
   const size = effectiveTextSize(region, preferredSize);
   const textTransform = regionTextTransform(region);
   const style = { ...s, textTransform, ...(size === s.size ? {} : { size }) };
-  const inset = fitText(ctx, text, w, h, style);
+  const contour = balloonTextContour(region, width, height);
+  const boxed = fitText(ctx, text, w, h, style);
+  const withContour = contour ? fitText(ctx, text, w, h, style, contour) : boxed;
+  const inset = !withContour || withContour.overflow ? boxed : withContour;
   return inset.overflow && (w !== width || h !== height)
     ? fitText(ctx, text, width, height, style)
     : inset;

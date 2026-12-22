@@ -28,8 +28,12 @@ import {
   PROFILE_TEXT_TYPES,
   PROFILE_TEXT_TYPE_LABELS,
   STYLE_PRESETS,
+  acceptProfileWarningGroup,
+  activeProfileWarnings,
   buildProfilePromptGuidance,
   glossarySignature,
+  groupProfileWarnings,
+  isProfileWarningExcepted,
   markProfileStale,
   mergeProfileDraft,
   normalizeGlossaryEntries,
@@ -173,6 +177,11 @@ import {
 import {
   importReaderChapters,
 } from "./transfer-import.js";
+import {
+  buildReaderFeedbackLayer,
+  parseReaderFeedbackHash,
+  resolveReaderFeedbackTarget,
+} from "./reader-feedback.js";
 import {
   imageFailureMessage,
   imageFetchError,
@@ -1384,7 +1393,7 @@ async function retryDeferredRecovery(project) {
   await finalize();
 }
 
-async function activateProject(next, message = "", { rememberSelection = true } = {}) {
+async function activateProject(next, message = "", { rememberSelection = true, throwOnError = false } = {}) {
   if (!next) return;
   persistSoon.cancel();
   persistOnly.cancel();
@@ -1445,8 +1454,11 @@ async function activateProject(next, message = "", { rememberSelection = true } 
   applyCompareUI();
   applyToolsPos();
   await renderPages();
-  await renderActive();
-  if (state.display.compare) renderResult();
+  await renderActive({ throwOnError });
+  if (state.display.compare) {
+    if (throwOnError) await renderResult({ throwOnError: true });
+    else renderResult();
+  }
   resetHistory();
   if (rememberSelection) setLastProjectId(state.id).catch(() => {});
   const recoveryWarnings = typeof cleanupRecoveryWarningMessages === "function"
@@ -1840,6 +1852,68 @@ async function openRedeemedTransfer(manifest, generation) {
   }`;
   els.transferTools.classList.remove("hidden");
   renderTransferPicker();
+}
+
+async function handleReaderFeedbackHash() {
+  const hash = location.hash || "";
+  if (!hash.includes("readerFeedback=")) return;
+  let payload;
+  try {
+    payload = parseReaderFeedbackHash(hash);
+  } catch (error) {
+    window.history.replaceState(null, "", location.pathname + location.search);
+    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+    return;
+  }
+  if (!payload) return;
+  if (busy || !projectOpen.begin()) {
+    setStatus("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết phản hồi reader.");
+    return;
+  }
+  const wasInert = document.body.inert;
+  document.body.inert = true;
+  setBusy(true);
+  try {
+    window.history.replaceState(null, "", location.pathname + location.search);
+    projectOpen.seal();
+    settlePendingTm(state);
+    if (hasAuthoredWorkspaceContent(state) || projectDirty) await persistProject(state);
+    let project = state;
+    if (payload.projectId !== state.id) {
+      const next = await loadProjectById(payload.projectId);
+      if (!next) {
+        throw new Error("Không tìm thấy project được phản hồi trong thư viện trình duyệt này.");
+      }
+      project = next;
+    }
+    const target = resolveReaderFeedbackTarget(buildReaderFeedbackLayer(project), payload);
+    const chapter = project.chapters.find((item) => item.id === target.chapterId);
+    if (!chapter) throw new Error("Không còn chương tương ứng.");
+    switchChapter(project, target.chapterId);
+    project.activeId = target.pageId;
+    chapter.activePageId = target.pageId;
+    projectOpen.publish();
+    await activateProject(project, `Đã mở phản hồi reader cho vùng ${target.regionId}.`, {
+      throwOnError: true,
+    });
+    if (state !== project || activePage()?.id !== target.pageId ||
+        !activePage().regions.some((region) => region.id === target.regionId)) {
+      throw new Error("Trang đang mở đã thay đổi trước khi vùng phản hồi sẵn sàng.");
+    }
+    select(target.regionId);
+    setStatus(`Đã mở vùng ${target.regionId} từ phản hồi reader.`, false, true);
+  } catch (error) {
+    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+  } finally {
+    const pending = projectOpen.finish();
+    document.body.inert = wasInert;
+    setBusy(false);
+    if (pending.includes("save")) void schedulePersist();
+    else {
+      if (pending.includes("metadata")) persistOnly();
+      if (pending.includes("history")) commitSoon();
+    }
+  }
 }
 
 async function handleTransferHash() {
@@ -3594,7 +3668,7 @@ function renderRegionsList() {
   }
   page.regions.forEach((r, i) => {
     const div = document.createElement("div");
-    const warnings = (r.validationWarnings || []).length;
+    const warnings = activeProfileWarnings(r).length;
     div.className = "region-item" + (r.id === selectedId ? " active" : "") + (r.style.keep ? " keep" : "") +
       (r.profileStale ? " stale" : "") + (warnings ? " warning" : "") + (r.manual ? " manual-edit" : "");
     const dst = r.style.keep ? "— giữ nguyên —" : r.text || "— chưa dịch —";
@@ -3656,9 +3730,12 @@ function renderFields() {
       `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name)}</option>`),
   ].join("");
   const profileWarnings = Array.isArray(r.validationWarnings) ? r.validationWarnings : [];
+  const activeWarnings = activeProfileWarnings(r);
+  const dialogueGroups = groupProfileWarnings({ chapters: state.chapters, profile: profileState });
   const profileWarningHtml = profileWarnings.length
     ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${profileWarnings
-        .map((warning) => `<li>${escapeHtml(warning.message || warning)}</li>`).join("")}</ul></div>`
+        .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(r, warning)
+          ? ' <em>(đã có ngoại lệ)</em>' : ""}</li>`).join("")}</ul></div>`
     : "";
   const staleHtml = r.profileStale
     ? `<div class="profile-warning-box"><b>Bản dịch có thể đã cũ.</b> Hồ sơ dịch đã thay đổi sau lần dịch này; bản cũ được giữ nguyên và không tự ghi đè.</div>`
@@ -3700,7 +3777,8 @@ function renderFields() {
         <button id="btnOpenProfileFromField" type="button">Hồ sơ dịch…</button>
         ${(r.speakerId || r.listenerId) ? '<button id="btnQuickAddressRule" type="button">Lưu xưng hô thành quy tắc…</button>' : ""}
         <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>Lưu cụm từ vào glossary</button>
-        ${profileWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
+        ${activeWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
+        ${dialogueGroups.length ? `<button id="btnDialogueExceptions" type="button">Duyệt ngoại lệ đối thoại (${dialogueGroups.length})…</button>` : ""}
       </div>
     </div>
 
@@ -3976,6 +4054,7 @@ function renderFields() {
     persistSoon();
     setStatus("Đã chấp nhận ngoại lệ cho cảnh báo của bong bóng này.", false, true);
   });
+  on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
     tmRememberSoon(r.source, r.text);
@@ -5367,7 +5446,7 @@ function pendingProfileReviewRegions(chapters) {
       if (page.pending || keepOriginalEnabled(page)) continue;
       for (const region of page.regions || []) {
         if (region.style?.keep || !(region.text || "").trim()) continue;
-        const warnings = Array.isArray(region.validationWarnings) ? region.validationWarnings.length : 0;
+        const warnings = activeProfileWarnings(region).length;
         if (!region.reviewAccepted && (warnings || region.profileStale)) pending.push(region);
       }
     }
@@ -5378,7 +5457,7 @@ function pendingProfileReviewRegions(chapters) {
 function confirmProfileReviewForExport(chapters, label) {
   const pending = pendingProfileReviewRegions(chapters);
   if (!pending.length) return true;
-  const warnings = pending.filter((region) => (region.validationWarnings || []).length).length;
+  const warnings = pending.filter((region) => activeProfileWarnings(region).length).length;
   const stale = pending.filter((region) => region.profileStale).length;
   const message = `Trước khi ${label}, còn ${pending.length} bong bóng cần xác nhận:\n` +
     `${warnings} bong bóng có cảnh báo quy tắc hồ sơ.\n` +
@@ -6442,6 +6521,61 @@ function chapterNumberForPage(page) {
     if ((chapter.pages || []).includes(page)) return chapterNumberFor(chapter, index);
   }
   return activeChapterNumber();
+}
+
+async function reviewDialogueExceptions() {
+  const chapter = activeChapter(state);
+  const groups = groupProfileWarnings({
+    chapters: chapter ? [chapter] : [],
+    profile: state.translationProfile,
+  });
+  if (!groups.length) {
+    setStatus("Không còn cảnh báo xưng hô hoặc glossary cần duyệt.", false, true);
+    return;
+  }
+  let accepted = 0;
+  let deferredGroups = 0;
+  for (const group of groups) {
+    const rule = group.rule?.conflict
+      ? `Nhiều quy tắc chồng lấn: ${group.rule.matchIds.join(", ")}`
+      : group.rule
+        ? `${group.rule.label || group.rule.id} · ${group.rule.enforcement === "locked" ? "khóa cứng" : "ưu tiên"} · tự xưng “${group.rule.selfTerm || "…"}”, gọi “${group.rule.addressTerm || "…"}”`
+        : "Không có quy tắc xưng hô khớp riêng.";
+    const items = group.items.slice(0, 4).map((item) =>
+      `• Ch.${item.chapterNumber} · ${item.warning.message || item.warning}`).join("\n");
+    const more = group.items.length > 4 ? `\n… và ${group.items.length - 4} cảnh báo khác.` : "";
+    const accept = confirm(
+      `Nhóm đối thoại: ${group.pairLabel} · ${group.arcLabel}\n` +
+      `Chỉ duyệt cảnh báo trong chương đang mở: ${chapter.title || `Chương ${chapterNumberFor(chapter, state.chapters.indexOf(chapter))}`}\n` +
+      `Quy tắc đang áp dụng: ${rule}\n\n${items}${more}\n\n` +
+      `OK = cấp ngoại lệ rõ ràng cho ${group.items.length} cảnh báo trong nhóm này · Cancel = để lại xem xét.`,
+    );
+    if (accept) accepted += acceptProfileWarningGroup(group);
+    else deferredGroups++;
+  }
+  if (accepted) {
+    commitHistory();
+    let saved = true;
+    try {
+      await persistProject(state);
+    } catch (error) {
+      saved = false;
+      reportAutosaveError(error);
+    }
+    renderFields();
+    renderRegionsList();
+    setStatus(
+      saved
+        ? `Đã lưu ${accepted} ngoại lệ đối thoại${deferredGroups ? `; còn ${deferredGroups} nhóm chưa xử lý` : ""}.`
+        : `Đã cập nhật ${accepted} ngoại lệ trong tab hiện tại nhưng CHƯA lưu được vào workspace; đừng tải lại cho tới khi lưu thành công.`,
+      false, saved,
+    );
+    return;
+  }
+  setStatus(
+    `Chưa lưu ngoại lệ nào; còn ${deferredGroups} nhóm cần xem xét.`,
+    false, false,
+  );
 }
 
 function revalidateRegion(region, chapterNumber = activeChapterNumber()) {
@@ -7819,6 +7953,9 @@ function wire() {
     els.projectInput.value = "";
   });
   window.addEventListener("hashchange", handleTransferHash);
+  window.addEventListener("hashchange", () => {
+    void bootReady.then(() => handleReaderFeedbackHash());
+  });
 
   els.threshold.addEventListener("input", () => {
     els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
@@ -8088,6 +8225,7 @@ async function boot() {
       await activateProject(state, "");
     }
     void handleTransferHash();
+    if (typeof handleReaderFeedbackHash === "function") void handleReaderFeedbackHash();
     els.webgpuToggle.checked = state.settings.webgpu !== false;
     applyEnginePref();
     applyToolsPos();
