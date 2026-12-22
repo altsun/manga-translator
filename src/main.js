@@ -66,6 +66,7 @@ import {
   processAutomaticPage,
 } from "./automation.js";
 import { APP_VERSION } from "./version.js";
+import { BUILD_COMMIT } from "./build-info.js";
 import {
   buildRegions,
   makeRegion,
@@ -7532,7 +7533,10 @@ function toggleDrawer(which) {
 
 function wire() {
   if (els.appVersion) els.appVersion.textContent = `v${APP_VERSION}`;
-  if (els.menuVersion) els.menuVersion.textContent = `Manga Translator v${APP_VERSION}`;
+  if (els.menuVersion) {
+    const buildLabel = BUILD_COMMIT ? ` · ${BUILD_COMMIT}` : "";
+    els.menuVersion.textContent = `Manga Translator v${APP_VERSION}${buildLabel}`;
+  }
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
   const mod = isMac ? "⌘" : "Ctrl+";
   const bu = $("btnUndo");

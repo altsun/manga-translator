@@ -192,3 +192,81 @@ try {
   rmSync(cli, { recursive: true, force: true });
 }
 console.log(`${identityStates} entry-identity states, five CLI cases and one guard mutation passed.`);
+
+// Known-answer build provenance. The independent expected IDs come from Git's
+// stored commit objects, not from the metadata file or staging implementation.
+const revisions = mkdtempSync(join(tmpdir(), 'pages-revision-'));
+try {
+  const runGit = (...args) => {
+    const result = spawnSync('git', ['-C', revisions, '-c', 'user.name=Build Fixture',
+      '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
+      '-c', 'core.hooksPath=.git/fixture-no-hooks', ...args], { encoding: 'utf8', timeout: 10_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const readId = () => readFileSync(join(revisions, '.hosting-dist', 'src', 'build-info.js'), 'utf8');
+  const editorSource = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
+  const wireStart = editorSource.indexOf('function wire() {');
+  const nextSection = editorSource.indexOf('  const isMac', wireStart);
+  assert.ok(wireStart >= 0 && nextSection > wireStart, 'Missing menu setup in editor');
+  const renderLabels = new Function('els', 'APP_VERSION', 'BUILD_COMMIT',
+    editorSource.slice(wireStart + 'function wire() {'.length, nextSection));
+  const assertId = (id) => {
+    assert.equal(readId(), 'export const BUILD_COMMIT = ' + JSON.stringify(id) + ';\n');
+    const revision = JSON.parse(readId().slice('export const BUILD_COMMIT = '.length).trimEnd().slice(0, -1));
+    const els = { appVersion: {}, menuVersion: {} };
+    renderLabels(els, '1.2.3', revision);
+    assert.equal(els.appVersion.textContent, 'v1.2.3');
+    assert.equal(els.menuVersion.textContent, id ? 'Manga Translator v1.2.3 · ' + id : 'Manga Translator v1.2.3');
+  };
+  mkdirSync(join(revisions, 'src'));
+  mkdirSync(join(revisions, 'hosting'));
+  writeFileSync(join(revisions, 'hosting', '_headers'), headers);
+  writeFileSync(join(revisions, 'index.html'), '<p>fixture 1</p>');
+  writeFileSync(join(revisions, 'src', 'main.js'), '// entry');
+  const fallback = 'export const BUILD_COMMIT = null;\n';
+  writeFileSync(join(revisions, 'src', 'build-info.js'), fallback);
+  writeFileSync(join(revisions, 'src', 'version.js'), 'export const APP_VERSION = "1.2.3";\n');
+  writeFileSync(join(revisions, '.gitignore'), '/node_modules/\n/.hosting-dist/\n');
+  vendorFixture(revisions);
+  stage(revisions);
+  assertId(null); // A fixture with no Git metadata never invents an ID.
+  runGit('init', '-q', '--template=');
+  runGit('add', '.');
+  runGit('commit', '-qm', 'first fixture');
+  const first = runGit('show', '-s', '--format=%H');
+  stage(revisions);
+  assertId(first.slice(0, 12));
+  const versionPath = join(revisions, '.hosting-dist', 'src', 'version.js');
+  const version = readFileSync(versionPath, 'utf8');
+  writeFileSync(join(revisions, 'index.html'), '<p>fixture 2</p>');
+  stage(revisions);
+  assertId(null); // A tracked dirty build must also clear the previous artifact's ID.
+  runGit('add', 'index.html');
+  runGit('commit', '-qm', 'second fixture, same version');
+  const second = runGit('show', '-s', '--format=%H');
+  assert.notEqual(first.slice(0, 12), second.slice(0, 12));
+  stage(revisions);
+  assertId(second.slice(0, 12));
+  assert.equal(readFileSync(versionPath, 'utf8'), version);
+  assert.equal(readFileSync(join(revisions, 'src', 'build-info.js'), 'utf8'), fallback);
+  writeFileSync(join(revisions, 'src', 'untracked.js'), '// newly staged script');
+  stage(revisions);
+  assertId(null);
+  rmSync(join(revisions, 'src', 'untracked.js'));
+  stage(revisions);
+  assertId(second.slice(0, 12));
+
+  // Targeted output mutations prove the oracle rejects stale and false IDs.
+  const stagedInfo = join(revisions, '.hosting-dist', 'src', 'build-info.js');
+  writeFileSync(stagedInfo, 'export const BUILD_COMMIT = ' + JSON.stringify(first.slice(0, 12)) + ';\n');
+  assert.throws(() => assertId(second.slice(0, 12)), { code: 'ERR_ASSERTION' });
+  writeFileSync(join(revisions, 'index.html'), '<p>dirty again</p>');
+  assert.throws(() => assertId(null), { code: 'ERR_ASSERTION' });
+  stage(revisions);
+  assertId(null);
+} finally {
+  rmSync(revisions, { recursive: true, force: true });
+}
+console.log('Build provenance: 7 staging observations, 2 distinct commits and 2 rejected metadata mutations.');

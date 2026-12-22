@@ -146,3 +146,18 @@ reader also cannot hydrate pages from a new v3 archive.
 Format-2 backups remain importable in the schema-2-capable editor, including
 legacy clean layers whose decoded dimensions differ from the original; those
 layers are preserved unchanged rather than silently discarded.
+
+### Build ID in the menu
+
+A static build from a clean Git checkout displays the first 12 characters of
+its commit next to the app version in the menu. Include that build ID in bug
+reports, especially when comparing branches with the same version. The stage
+writes only the generated public metadata module; the source fallback remains
+unchanged. Direct source serving, source archives without Git, and dirty
+checkouts display the version alone. No runtime request or project data is used.
+
+Run `npm run verify:pages` to reproduce the bounded provenance check. The
+independent Git oracle verifies two reachable commits with the same version,
+rebuild/dirty/untracked/no-Git states and rejection of stale or false metadata.
+It checks actual staging output and source preservation, not deployment,
+browser caches, tamper resistance, or uniqueness of a truncated ID.
