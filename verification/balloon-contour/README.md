@@ -1,0 +1,38 @@
+# Balloon-contour text fitting
+
+This prototype narrows **each wrapped line** of an eligible auto-fit bubble
+text region to the horizontal chord of an ellipse fitted to the detected
+balloon box. The existing rectangular box layout remains the fallback.
+
+The contour is an ellipse inset by 8% of the detected bubble box on each side
+(at least 4 px). The text frame stays the existing region rectangle, and the
+radius is based on the same bubble width used by `balloonLayoutBox`. For each
+candidate font size, line count and vertical alignment, the layout computes
+the chord at the line's upper and lower extents, takes the narrower chord, and
+wraps using those per-line widths. It tries font sizes from the existing cap
+down and keeps the existing hyphenation/readability rule. The returned layout
+includes `lineWidths` for contour layouts; draw code reads the same wrapped
+lines and font size.
+
+Eligibility is deliberately conservative: `text_bubble`, rectangular
+axis-aligned region, detected bubble box, auto-fit, centered alignment, no
+outline, no manual size lock, no translation placement override, and finite
+in-bounds geometry whose bubble center lies inside the inset ellipse. Fixed
+size, left/right aligned, rotated, outlined, quad, and manual typography keep
+the exact previous behavior.
+If no font/line-count candidate fits all contour chords (for example extreme
+vertical alignment near the ellipse tip), `computeLayout` falls back to the
+existing rectangular `balloonLayoutBox` layout rather than adding overflow.
+
+Run:
+
+```sh
+node verification/balloon-contour/check.mjs
+```
+
+The check uses synthetic proportional glyph metrics (including Vietnamese
+combining marks and wide/narrow characters), an independent ellipse-chord
+oracle, 22 contour/admission cases across shapes/offsets/vertical alignments,
+7 excluded-style controls, font-size reporting, and an overwide-line negative
+control. It does not replace a real-page visual review or native-size browser
+export acceptance; those remain follow-up validation before release rollout.
