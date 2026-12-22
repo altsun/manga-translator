@@ -14,7 +14,8 @@ mkdirSync(cacheRoot, { recursive: true });
 const langCodes = { en: "eng", vi: "vie", ja: "jpn" };
 
 function normalize(text) {
-  return String(text || "").normalize("NFC").toLocaleLowerCase("vi").replace(/\s+/g, " ").trim();
+  return String(text || "").normalize("NFC").toLocaleLowerCase("vi")
+    .replace(/[ \t\n\r\f\v]+/g, " ").replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
 }
 function editDistance(a, b) {
   const left = [...a], right = [...b];

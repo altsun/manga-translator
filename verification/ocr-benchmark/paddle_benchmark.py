@@ -2,8 +2,12 @@
 """Dev-only PaddleOCR benchmark runner (not an app/runtime dependency)."""
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import platform
+import re
+import shutil
 import sys
 import time
 import unicodedata
@@ -16,10 +20,19 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
+parser = argparse.ArgumentParser()
+parser.add_argument("--cold", action="store_true",
+                    help="clear PaddleX official_models before the run so English initializes cold")
+args = parser.parse_args()
+PDX_CACHE_ROOT = Path(os.environ.get("PADDLE_PDX_CACHE_HOME") or (Path.home() / ".paddlex"))
+OFFICIAL_MODELS = PDX_CACHE_ROOT / "official_models"
+if args.cold:
+    shutil.rmtree(OFFICIAL_MODELS, ignore_errors=True)
 
 
 def normalize(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", str(text or "")).lower().split())
+    value = unicodedata.normalize("NFC", str(text or "")).lower()
+    return re.sub(r"[ \t\n\r\f\v]+", " ", value).strip(" \t\n\r\f\v")
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -88,7 +101,7 @@ for language in ("en", "vi", "ja"):
         })
     summaries[language] = {
         "coldInitMs": cold_init_ms,
-        "coldCacheBytes": dir_bytes(Path.home() / ".paddlex" / "official_models"),
+        "coldCacheBytes": dir_bytes(OFFICIAL_MODELS),
         "maxRssMb": max_rss,
         "meanCer": round(sum(row["cer"] for row in results
                              if row["language"] == language) / len(cases), 4),
@@ -100,7 +113,8 @@ report = {
     "platform": platform.platform(),
     "fixtureSet": MANIFEST["version"],
     "settings": {"use_doc_orientation_classify": False, "use_textline_orientation": False,
-                 "enable_mkldnn": False, "input": "raw synthetic crop"},
+                 "enable_mkldnn": False, "input": "raw synthetic crop",
+                 "coldCacheCleared": args.cold},
     "summaries": summaries,
     "cases": results,
 }

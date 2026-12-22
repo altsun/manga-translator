@@ -22,7 +22,7 @@ they contain synthetic dialogue only, no private pages or credentials.
 - PaddleOCR `PaddleOCR(lang=...)`, document orientation/unwarping/textline
   orientation disabled, `enable_mkldnn=False` (needed on this Windows/Paddle
   build), raw crop. Model cache was cleared before the cold run; `en` paid the
-  shared 139.2 MB model download (15.8 s), then `vi`/`ja` started from that
+  shared 139.2 MB model download (14.6 s in the committed run), then `vi`/`ja` started from that
   downloaded shared model cache.
 - CER = Levenshtein edits / reference characters on Unicode NFC, lowercase,
   whitespace-collapsed text. Timing is wall time per crop (rounded ms); RSS is
@@ -37,9 +37,9 @@ they contain synthetic dialogue only, no private pages or credentials.
 | Tesseract.js | en | 0.5092 | 62 ms | 1065 ms | 5.2 MB | 107.3 MB |
 | Tesseract.js | vi | 0.4167 | 75 ms | 457 ms | 1.7 MB | 111.1 MB |
 | Tesseract.js | ja | 0.3333 | 54 ms | 577 ms | 3.0 MB | 135.2 MB |
-| PaddleOCR | en | 0.1945 | 881 ms | 15774 ms (cold download) | 139.2 MB shared | 468.7 MB |
-| PaddleOCR | vi | 0.2833 | 1081 ms | 894 ms (warm shared models) | 139.2 MB shared | 624.9 MB |
-| PaddleOCR | ja | 0.3611 | 1251 ms | 829 ms (warm shared models) | 139.2 MB shared | 799.1 MB |
+| PaddleOCR | en | 0.1945 | 1016 ms | 14602 ms (cold download) | 139.2 MB shared | 488.8 MB |
+| PaddleOCR | vi | 0.2833 | 1218 ms | 932 ms (warm shared models) | 139.2 MB shared | 652.4 MB |
+| PaddleOCR | ja | 0.3611 | 1305 ms | 865 ms (warm shared models) | 139.2 MB shared | 799.5 MB |
 
 The raw case JSON contains every predicted string, per-case CER and wall time.
 On the nine horizontal crops Tesseract.js had mean CER 0, while PaddleOCR had
@@ -48,7 +48,7 @@ rotated/vertical crops both were poor: mean CER 1.679 for Tesseract.js and
 1.019 for PaddleOCR, because textline orientation was disabled. PaddleOCR beat
 Tesseract.js on mean CER for English and Vietnamese and lost narrowly for
 Japanese, but it needs ~27× the model bytes, several hundred MB extra RSS and
-about 12–23× the per-crop wall time here. This is not enough evidence to
+about 16–24× the per-crop wall time here. This is not enough evidence to
 replace the default: no correction-time or supported-device experiment was run.
 
 **Decision: defer runtime adoption; keep Tesseract.js default.** Re-run this
@@ -63,8 +63,14 @@ node verification/ocr-benchmark/tesseract_bench.mjs > verification/ocr-benchmark
 
 # Dev-only, outside app dependencies, e.g. in a separate approved venv:
 python -m pip install paddlepaddle paddleocr pillow psutil
-python verification/ocr-benchmark/paddle_benchmark.py > verification/ocr-benchmark/results-paddle.json
+python verification/ocr-benchmark/paddle_benchmark.py --cold > verification/ocr-benchmark/results-paddle.json
 ```
+
+`--cold` removes the effective PaddleX `official_models` directory (honoring
+`PADDLE_PDX_CACHE_HOME`, otherwise `~/.paddlex`) before English initializes, so
+the English `coldInitMs` includes the model download; Vietnamese and Japanese
+then share that downloaded model cache. Without `--cold`, initialization is a
+warm-cache run and should be reported as such.
 
 The generators were executed once to produce committed fixtures/results; the
 benchmark scripts are not wired into browser runtime or `verify:formal`.
