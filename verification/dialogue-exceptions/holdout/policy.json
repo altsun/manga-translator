@@ -1,0 +1,34 @@
+{
+  "pairs": {
+    "home": ["na","ma"],
+    "parent": ["ma","na"],
+    "class": ["na","vu"],
+    "coach": ["vu","na"],
+    "friend": ["na","mi"],
+    "kin": ["na","ba"],
+    "work": ["na","lam"],
+    "soft": ["mi","na"],
+    "arc": ["linh","an"],
+    "free": ["an","linh"]
+  },
+  "rules": [
+    ["child","na","ma","con","mẹ",null,null,"locked"],
+    ["mother","ma","na","mẹ","con",null,null,"locked"],
+    ["school","na","@teacher","em","thầy",null,null,"locked"],
+    ["mentor","vu","na","thầy","em",null,null,"locked"],
+    ["peers","na","mi","tớ","cậu",null,null,"locked"],
+    ["grand","na","ba","cháu","bà",null,null,"locked"],
+    ["chief","na","lam","tôi","sếp",null,null,"locked"],
+    ["hint","mi","na","mình","bạn",null,null,"soft"],
+    ["formal","linh","an","tôi","anh",3,5,"locked"],
+    ["close","linh","an","em","anh",6,8,"locked"],
+    ["rift","linh","an","ta","ngươi",10,null,"locked"]
+  ],
+  "groups": {"vu":"teacher"},
+  "terms": {
+    "R": ["Reed","Sậy","locked"],
+    "B": ["Blue Bay","Vịnh Lam","locked"],
+    "O": ["Oak","Sồi","soft"]
+  },
+  "codes": {"S":"locked-address-self","L":"locked-address-listener","R":"locked-glossary","B":"locked-glossary"}
+}

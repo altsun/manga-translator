@@ -59,6 +59,35 @@ try {
     assert.equal(readFileSync(join(out, '_headers'), 'utf8'), headers);
     assert.deepEqual(readdirSync(join(out, 'vendor')).sort(), stagedVendors);
   }
+  // Exact standalone names are never hosted, even if generated under the tree.
+  // Keep the app entry as a reachable positive control; a staged diagnostic
+  // injected into the synthetic output must be rejected by the independent
+  // expected public root set.
+  const diagnosticFixture = join(root, 'verification', 'offline-page-check');
+  const diagnosticArtifacts = ['manga-origins-local-check.html', 'synthetic-known-safe.mtproj',
+    'synthetic-native-export-source.json'];
+  const staged = join(root, '.hosting-dist');
+  const publicRoot = () => assert.deepEqual(readdirSync(staged).sort(),
+    ['_headers', 'index.html', 'src', 'vendor']);
+  for (let mask = 0; mask < 2 ** diagnosticArtifacts.length; mask++) {
+    fixture();
+    mkdirSync(diagnosticFixture, { recursive: true });
+    for (const [i, artifact] of diagnosticArtifacts.entries()) {
+      if (mask & (1 << i)) writeFileSync(join(diagnosticFixture, artifact), 'synthetic-only');
+    }
+    // Preserve the normal app assets expected by the refresh witness below.
+    for (const name of publicNames) writeFileSync(join(root, 'src', name), name);
+    stage(root);
+    publicRoot();
+    assert.equal(readFileSync(join(staged, 'src', 'main.js'), 'utf8'), '// entry');
+  }
+  for (const artifact of diagnosticArtifacts) {
+    const leaked = join(staged, artifact);
+    writeFileSync(leaked, 'synthetic negative control');
+    assert.throws(publicRoot, { code: 'ERR_ASSERTION' });
+    rmSync(leaked);
+  }
+  console.log('Eight standalone staging states and three artifact-leak controls passed.');
   // Rebuilding replaces an old deployment atomically and removes stale assets.
   const out = join(root, '.hosting-dist');
   writeFileSync(join(root, 'src', 'main.js'), '// refreshed entry');

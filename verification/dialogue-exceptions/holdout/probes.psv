@@ -1,0 +1,5 @@
+id|pair|chapter|source|text|self|listener|entities|rendered|expected|note
+P01|arc|10|I found you.|Ta tìm ra ngươi rồi.|ta|ngươi|-|-|-|Đúng cặp đối địch
+P02|arc|10|I found you.|Tao tìm ra ngươi rồi.|tao|ngươi|-|-|S|Tao khác ta
+P03|arc|10|I found you.|Ta tìm ra mày rồi.|ta|mày|-|-|L|Sai người nghe
+P04|arc|10|I found you.|Tao tìm ra mày rồi.|tao|mày|-|-|SL|Sai cả hai

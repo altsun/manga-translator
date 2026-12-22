@@ -18,14 +18,13 @@ upstream synchronization.
 Run `python3 verification/ci-policy/check.py` with PyYAML 6 installed.
 The checker parses the committed YAML, exhausts 80 event/base/head
 combinations against the intended event policy, and asserts the exact
-read-only job and ordered command allowlist. Seventeen negative controls reject
-a wider target branch, `pull_request_target`, write permissions, retained
-credentials, a missing verifier, a narrowed browser corpus, a comparison
-redirected to holdout, removed comparison or review steps, a baseline
-substitution, a removed mutation control, and a publish step.
+read-only job and ordered command allowlist. Twenty-four negative controls
+reject write permissions, broader branch or event scope, removal of required
+browser, formal or review gates, unrelated corpus substitutions, artifact
+publication, and changes to the PR-only standalone diagnostic. Nine Git
+fixtures independently witness first-parent path selection, including the
+rejection of a missing parent. Run offline with Python/PyYAML.
 
-Run the checker offline with Python/PyYAML to reproduce all 80 states and
-seventeen negative controls.
 
 This is a bounded configuration check, not a model of GitHub's event
 delivery or Cloudflare. It does not establish browser rendering, actual
