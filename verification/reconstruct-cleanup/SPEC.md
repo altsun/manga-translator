@@ -78,7 +78,10 @@ needed for the regression page.
   diagonal isolated glyph fringe (27 cases). The ordinary robust rim threshold is below 231; the isolated
   glyph's diagonal fringe remains eligible below 245 and white paper is retained.
   At 231–244 this fixture's uniform three-sample seam now needs the bounded
-  corroboration described below, never the older blanket flood rule.
+  corroboration described below, never the older blanket flood rule. For
+  separable medium-gray links (210–230), one or two samples are ordinary glyph
+  antialias; only a three-sample seam carries rim topology into another dark
+  component (see the final section).
 
 ## Complete donor coverage and local paper swatches (0.14.15)
 
@@ -302,3 +305,123 @@ expected raster. For the blocked route, exact black/gray/original RGBA bytes
 must remain unchanged and the model must not run. No check uses a real
 project file, learned model, network or saved editor state, and none asserts
 that LaMa always reconstructs the true background.
+
+## Antialias contacts at the rim are not contour seams (0.14.102)
+
+**Failure witness.** On the reported chapter 3 page 1, the final `O-` of
+"MIYA-KONO-JOU-SAN." survived cleanup while every other glyph in the same
+white balloon was erased. The two dark components are separated from the
+bubble outline by short antialias chains (224/227 for the hyphen and 212 to
+the O). The prior eight-connected rim flood crossed those chains as contour
+and excluded both components from the mask; the plan then verified white
+paper and filled only its remaining runs. On the immutable original crop,
+`inpaintImage` through Chromium 159 Canvas returned `flat`, `processed: 1`,
+`skipped: 0`, and left 87 pixels darker than 128 (109 darker than 205) inside
+the glyph interior (x 324–374, y 828–894). After the fix the same call returns
+`flat`, `processed: 1`, `skipped: 0` with 0 residual pixels there and the same
+bubble outline. The project file was read only; no manga crop is included in
+the repository.
+
+**Rule.** Contour topology is component-based. Dark components (gray ≤175)
+join the rim when they touch an anchored dark component or a contiguous
+separable weak (210–230) chain of at least three samples. One- or two-sample
+weak contacts block the component as glyph antialias instead of letting the
+rim flood consume it, and a blocked component cannot later become protected
+through another long path, including a witnessed faint seam; direct adjacency
+to a newly anchored component still absorbs it. Links below the 210 component cutoff remain part of the same
+ink component and keep the existing protection. The 231–244 faint-seam
+witness is otherwise unchanged, and unblocked seam endpoints act as anchors
+for a fresh grow pass. A single 0–1 worklist carries all reachable components
+in one pass instead of rescanning the crop per accepted component.
+
+**Runnable evidence.** `node verification/reconstruct-cleanup/check.mjs` adds
+20 bounded states: two orientations × first bridge length {1,2,3} × second
+bridge length {1,2,3}, plus two shadow-seam states where a qualifying
+231–244 seam is added to the already blocked first mark. Independent geometry
+knows the rim, both marks and each bridge. Only the first mark behind a
+three-sample bridge is protected, and the second only when both bridges are
+witnessed. Remaining ink still gets its independently labelled paper swatch.
+A mutant that collapses intermediate weak-run distances (`const nd = 3`) and a
+mutant that drops the blocked-seed guard when re-anchoring from a faint seam
+are both rejected. `node --test test/reconstruct-cleanup.test.mjs` repeats the same
+20-state oracle. The previous cleanup, completion, publication and contour
+checks still pass (13 existing mutants plus the two new ones).
+
+**Limits.** A compact dark shape attached to the rim by only one or two
+separable weak samples is now treated as ink even when a human would call the
+shape artwork. This is the deliberate ambiguity behind the reported residual
+glyph: the old rule protected that shape and the new rule erases it. The explicit oversized-contact guard below restores a fail-closed route for larger artwork. The
+evidence is for the stated synthetic geometry, not semantic artwork
+classification or a claim that every short contour detail is safe.
+
+### Oversized short-contact lobes require review
+
+A newly exposed dark component reached through a short rim contact is not
+credible automatic ink when its core occupies more than 5% of the crop.
+Decline the whole contour cleanup (no flat/model/geometry fall-through), mark
+the region skipped for review, and let existing page publication rules
+retain the source or previously saved raster. The 5% cap is an engineering
+bound on this newly exposed geometry, not semantic artwork detection; compact
+artwork with the same geometry as a glyph remains ambiguous. Large real text
+that exceeds the bound intentionally requires review.
+
+Run `node verification/reconstruct-cleanup/check.mjs` for 16 protected
+observations (one/two contact samples × mirrored/unmirrored × regular/large
+artwork × with/without legacy coverage) and four positive small-glyph controls.
+Both the old permissive 12%-scale guard and an unconditional skip mutant must
+fail. `python3 verification/reconstruct-cleanup/browser.py --chromium
+/path/to/chromium` runs the actual Canvas entry point on eight art cases and
+four glyph cases with no external engine: unchanged RGBA, no model run, and a
+review-required skip for art; erased glyph cores with the rim unchanged in
+the supported cases. No private crop was used or re-tested.
+
+### Mixed-tip Canvas route witness
+
+The weak-ring mixed-tip fixture has 101 authored glyph pixels. Its early
+sparse paper classifier declines, but the existing contour-aware sealed
+path accepts: one flat region, zero skips, zero model calls and zero geometry
+fallbacks. The independent expected raster checks every RGBA byte, including
+the deliberately mottled ring and all 101 glyph pixels. A model call is not a
+necessary outcome for this particular image. The separate split-tone,
+screentone-hole and large-glyph completion cases still require a model call
+and verify the selected route independently.
+
+This is a browser expectation correction only. The weak-ring output and
+counters were the same with the `95fb0d91` (pre-PR), `b324b077` and
+`87479dc` cleanup implementations in isolated Chromium 158, using
+`python3 verification/reconstruct-cleanup/browser.py --chromium <path>`
+and the checked-in synthetic source. No real project, remote model, Windows
+browser or production run is covered.
+
+### Rim reachability, weak-path ownership and manual overlap
+
+Dark rim growth walks complete sub-210 components, not just the darker
+(≤175) seeds used by the separate faint-boundary witness. Only 210–230
+samples consume weak-link distance. Record the predecessor on each strict
+relaxation; reserve weak samples only when a qualifying route actually
+admits another contour component. A predecessor has a lower distance, or
+at saturated distance three it was settled earlier at that distance; a
+strict decrease can only shorten that chain. Chain traversal stops at
+a zero-cost anchor or an already reserved prefix. There is one predecessor
+per pixel and the reserved prefix is traversed at most once in a grow pass.
+Unused spurs remain available to glyph fringe expansion.
+
+The check models six sub-210 cases plus four separable controls and the
+same accepted weak arm in both orientations. It independently labels a
+downstream lobe, the complete protected arm, and an unused gray spur that
+must be erased. Regressing sub-210 growth or omitting weak ownership fails
+the checker. The crossed shadow fixture rotates the focus and the actual
+three faint samples, so both orientations witness a real alternative route.
+
+Before rendering any target, retain the full analysis crop of every
+oversized ambiguous lobe. Skip a target whose write envelope intersects
+that crop rather than reporting it completed and allowing a later manual
+save to alter protected pixels. The envelopes conservatively cover the
+flat fill (with raster margin), texture sample, and model destination
+window. Independent Canvas fixtures test both orderings: an explicit
+overlapping manual target is skipped alongside the refused lobe, the full
+left crop is unchanged, and a distant glyph still cleans. Partial overlap
+is intentionally deferred to manual review instead of clipping an erase
+into partial success; a model with overlapping context may be deferred
+even when its actual mask would be disjoint. Existing explicit brush and
+Keep behavior, real imagery, and native Windows Canvas are not re-tested.
