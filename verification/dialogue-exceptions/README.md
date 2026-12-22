@@ -44,5 +44,9 @@ chapter set before claiming a production false-alarm rate.
 
 Run `npm run verify:dialogue-exceptions` for the [frozen 80-region evaluation](holdout/README.md).
 It separates supplied metadata from manual text edits, counts missing and
-extra warning identities and checks for regressions. The optional
-`-- --strict` flag rejects all editorial mismatches, including known findings.
+extra warning identities and checks for regressions. To reject all editorial
+mismatches, including known findings, run the strict check directly:
+
+```sh
+node verification/dialogue-exceptions/holdout/check.mjs --strict
+```

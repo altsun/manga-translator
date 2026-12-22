@@ -13,7 +13,8 @@ The first command checks integrity, controls, finite models and regression
 bounds. It can succeed with documented findings. Strict mode exits 1 while
 any editorial mismatch remains. The JSON command records every prediction,
 including partially correct regions. No quality threshold or extrapolation
-to live translations is justified. This is an opt-in evaluation.
+to live translations is justified. The baseline runs in standard CI; editorial
+strict mode and the JSON report are opt-in.
 
 ## Inputs and oracle
 
