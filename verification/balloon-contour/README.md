@@ -15,11 +15,14 @@ includes `lineWidths` for contour layouts; draw code reads the same wrapped
 lines and font size.
 Band vertical positions use the actual render-frame height (`region.h`), while
 the inset box height remains the fit limit. This keeps top/bottom alignment
-consistent with `drawRegionText`. Candidate line counts are capped at 64 and
-non-positive/non-finite `lineHeight` bypasses contour fitting, so malformed
-imported styles fall back to the finite boxed search. Auto-hyphenation checks
-the left half against the current line width and the right half against the
-following line's width.
+consistent with `drawRegionText`. Candidate line counts are capped at 64,
+contour fitting is skipped for text longer than 4096 characters, and the
+contour candidate budget is capped at 512 wrap attempts; non-positive/non-finite
+`lineHeight` also bypasses contour fitting, so malformed or oversized imported
+content falls back to the finite boxed search. Wrapping checks the destination
+band before skipping splitting, and auto-hyphenation checks the left half
+against the current line width and the right half against the following
+line's width.
 
 Eligibility is deliberately conservative: `text_bubble`, rectangular
 axis-aligned region, detected bubble box, auto-fit, centered alignment, no
@@ -40,9 +43,10 @@ node verification/balloon-contour/browser.mjs
 
 The check uses synthetic proportional glyph metrics (including Vietnamese
 combining marks and wide/narrow characters), an independent ellipse-chord
-oracle, 22 contour/admission cases across shapes/offsets/vertical alignments,
+oracle, 23 contour/admission cases across shapes/offsets/vertical alignments,
 7 excluded-style controls, font-size reporting, and an overwide-line negative
-control. It does not replace a real-page visual review or a full fixture-corpus
+control that flows through the same `validate` glyph-fit path. It does not
+replace a real-page visual review or a full fixture-corpus
 acceptance run; those remain follow-up validation before rollout.
 The browser check renders a Vietnamese synthetic bubble through the real
 `exportPageBlob` path in headless Chrome, verifies the PNG keeps its native

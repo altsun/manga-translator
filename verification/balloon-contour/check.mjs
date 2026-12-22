@@ -47,8 +47,8 @@ try {
     });
   }
 
-  function validate(region) {
-    const layout = computeLayout(region, 24);
+  function validate(region, layoutOverride = null) {
+    const layout = layoutOverride ?? computeLayout(region, 24);
     if (!Array.isArray(layout.lineWidths)) {
       const inset = balloonLayoutBox(region, region.w, region.h);
       assert.deepEqual(layout, fitText(metrics(), text, inset.w, inset.h, region.style),
@@ -117,10 +117,24 @@ try {
     }
     cases++;
   }
-  assert.throws(() => {
-    const width = metrics().measureText.call({ font: "24px sans-serif" }, "WWWWWWWWWW").width;
-    assert.ok(width <= 10.5);
-  }, "overwide fabricated lines are rejected by the same oracle");
+  const longLayout = computeLayout({
+    cls: "text_bubble", shape: "rect", x: 20, y: 20, w: 120, h: 80,
+    bubble: { x: 10, y: 10, w: 140, h: 120 },
+    text: "abcdefghij ".repeat(420),
+    style: { ...defaultStyle(24), autoFit: true },
+  }, 24);
+  assert.equal(Object.hasOwn(longLayout, "lineWidths"), false,
+    "over-long text bypasses contour enumeration and uses the boxed fitter");
+  cases++;
+  const controlRegion = {
+    cls: "text_bubble", shape: "rect", x: 20, y: 20, w: 120, h: 80,
+    bubble: { x: 10, y: 10, w: 140, h: 120 }, text,
+    style: { ...defaultStyle(24), autoFit: true },
+  };
+  const good = validate(controlRegion);
+  const overwide = { ...good, lines: good.lines.map((line) => `${line}WWWW`) };
+  assert.throws(() => validate(controlRegion, overwide), /no line exceeds its contour slice/,
+    "overwide fabricated lines are rejected by the same validate path");
   console.log(`PASS: ${cases} balloon contour/admission cases; font sizes ${[...sizes].sort((a, b) => a - b).join(", ")} px; no clipped glyphs in synthetic glyph metrics; negative control rejected.`);
 } finally {
   if (prior) Object.defineProperty(globalThis, "document", prior);

@@ -113,7 +113,7 @@ export function computeLayout(region, preferredSize) {
   const contour = balloonTextContour(region, width, height);
   const boxed = fitText(ctx, text, w, h, style);
   const withContour = contour ? fitText(ctx, text, w, h, style, contour) : boxed;
-  const inset = withContour.overflow ? boxed : withContour;
+  const inset = !withContour || withContour.overflow ? boxed : withContour;
   return inset.overflow && (w !== width || h !== height)
     ? fitText(ctx, text, width, height, style)
     : inset;

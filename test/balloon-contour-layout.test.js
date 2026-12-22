@@ -99,3 +99,14 @@ test("contour hyphenation validates the right half against the next line width",
   const out = wrapText(ctx, ["abcdefghij"], (index) => widths[index] ?? 0, true);
   assert.deepEqual(out, ["abcdefg-", "hij"]);
 });
+
+test("wrapping checks the destination band before skipping splitting", () => {
+  const ctx = {
+    measureText(text) {
+      return { width: [...text].reduce((sum, char) => sum + (char === "-" ? 5 : 10), 0) };
+    },
+  };
+  const widths = [108.41, 87.19, 33.47];
+  const out = wrapText(ctx, ["xx", " ", "abcdefghij"], (index) => widths[index] ?? 0, true);
+  assert.deepEqual(out, ["xx", "abcdefg-", "hij"]);
+});
