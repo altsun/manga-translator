@@ -178,6 +178,11 @@ import {
   importReaderChapters,
 } from "./transfer-import.js";
 import {
+  buildReaderFeedbackLayer,
+  parseReaderFeedbackHash,
+  resolveReaderFeedbackTarget,
+} from "./reader-feedback.js";
+import {
   imageFailureMessage,
   imageFetchError,
   imageHttpError,
@@ -1844,6 +1849,47 @@ async function openRedeemedTransfer(manifest, generation) {
   }`;
   els.transferTools.classList.remove("hidden");
   renderTransferPicker();
+}
+
+async function handleReaderFeedbackHash() {
+  const hash = location.hash || "";
+  if (!hash.includes("readerFeedback=")) return;
+  let payload;
+  try {
+    payload = parseReaderFeedbackHash(hash);
+  } catch (error) {
+    window.history.replaceState(null, "", location.pathname + location.search);
+    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+    return;
+  }
+  if (!payload) return;
+  if (projectOpen.active || busy) {
+    setStatus("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết phản hồi reader.");
+    return;
+  }
+  window.history.replaceState(null, "", location.pathname + location.search);
+  try {
+    let project = state;
+    if (payload.projectId !== state.id) {
+      if (hasAuthoredWorkspaceContent(state)) await persistProject(state);
+      const next = await loadProjectById(payload.projectId);
+      if (!next) {
+        throw new Error("Không tìm thấy project được phản hồi trong thư viện trình duyệt này.");
+      }
+      project = next;
+    }
+    const target = resolveReaderFeedbackTarget(buildReaderFeedbackLayer(project), payload);
+    const chapter = project.chapters.find((item) => item.id === target.chapterId);
+    if (!chapter) throw new Error("Không còn chương tương ứng.");
+    switchChapter(project, target.chapterId);
+    project.activeId = target.pageId;
+    chapter.activePageId = target.pageId;
+    await activateProject(project, `Đã mở phản hồi reader cho vùng ${target.regionId}.`);
+    select(target.regionId);
+    setStatus(`Đã mở vùng ${target.regionId} từ phản hồi reader.`, false, true);
+  } catch (error) {
+    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+  }
 }
 
 async function handleTransferHash() {
@@ -7883,6 +7929,7 @@ function wire() {
     els.projectInput.value = "";
   });
   window.addEventListener("hashchange", handleTransferHash);
+  window.addEventListener("hashchange", () => { void handleReaderFeedbackHash(); });
 
   els.threshold.addEventListener("input", () => {
     els.thresholdVal.textContent = Number(els.threshold.value).toFixed(2);
@@ -8152,6 +8199,7 @@ async function boot() {
       await activateProject(state, "");
     }
     void handleTransferHash();
+    void handleReaderFeedbackHash();
     els.webgpuToggle.checked = state.settings.webgpu !== false;
     applyEnginePref();
     applyToolsPos();
