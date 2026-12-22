@@ -15,7 +15,14 @@ distinguish previews at the same version.
    After cutover, keep the served SHA distinct from the last version allocated
    on the first-parent history of `fork-main`. Every intervening bump is
    checked against the exact version-only squash contract (up to 128 commits
-   from the served baseline); unknown or legacy changes fail closed.
+   from the served baseline); unknown changes fail closed. Record the final
+   legacy commit (the first parent immediately before the checker was added)
+   as an immutable cutover anchor. If a provider rollback serves a pre-cutover
+   SHA, pass `--cutover CUTOVER_SHA` for both prepare and verify. The anchor
+   starts only the version-allocation ledger: the old served SHA remains the
+   deployment record and the reference for `batchPaths`. Confirm both SHAs
+   independently; never invent receipt data or pass a newer deployed SHA to
+   get past a refusal.
 2. Fetch and record the current `fork-main` SHA. Verify normal CI passed on
    that exact SHA, then use a new clean worktree based on it. Run
    `node scripts/prepare-release.mjs RELEASED_SHA HEAD_SHA` for the read-only
@@ -68,6 +75,30 @@ versions. Promotion controls pass the exact version-only bump and reject a
 bundled doc or modified dependency. The real Git recovery fixture leaves
 1.2.3 served after 1.2.4 is allocated: an unchanged tree offers retry only;
 a source fix allocates 1.2.5, which verifies from both the older served SHA
-and an independently selected 1.2.4 baseline. No provider failure was induced. This checks classification and the version-write contract only.
+and an independently selected 1.2.4 baseline. A separate legacy fixture
+verifies that rollback before cutover uses the old served SHA without treating
+an inline bump as a new-policy release. A wrong anchor fails closed. No provider
+failure was induced. This checks classification and the version-write contract only.
 CI receipt authentication, serialization across users, merge protection, and
 Cloudflare promotion are external gates, not proven by this test.
+
+### Offline migration rehearsal
+
+On the December 22 fork-main tree at `4f6f1bbb` (0.14.93), a clean
+test integration of #43 preserved all four version fields. The older #41
+branch began at 0.14.90. In the disposable merge, only
+`package.json`, `package-lock.json` and `src/version.js` conflicted.
+Resolving those three to the current integrated metadata kept the build ID
+feature without rolling back package scripts or the application version.
+Do not publish this resolution as a standalone version rollback: land the
+policy first (or explicitly coordinate an equivalent migration).
+
+The staged 0.14.93 build displayed the SHA of its own integration commit.
+The first simulated version-only commit allocated 0.14.94; a failed publish
+returned the same SHA for retry. On a simulated rollback to the previous
+0.14.90 tree, the documented 0.14.93 cutover anchor let an intervening source
+fix allocate 0.14.95. The repaired static build displayed the exact repaired
+commit SHA. These were disposable commits, not assigned release versions.
+No provider routing or live rollback was exercised. Run
+`node verification/release-version/check.mjs` for the retained standalone
+positive and fail-closed controls.

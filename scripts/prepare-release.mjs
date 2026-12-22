@@ -80,13 +80,35 @@ function verifyVersionStep(git, parent, commit, version, next) {
   }
 }
 
+function firstParentRange(git, base, head) {
+  const commits = git('rev-list', '--first-parent', '--max-count=129', `${base}..${head}`)
+    .trim().split('\n').filter(Boolean).reverse();
+  if (commits.length > 128) throw new Error('Release history exceeds the bounded verification window');
+  if (commits.length ? git('rev-parse', `${commits[0]}^1`).trim() !== base : base !== head) {
+    throw new Error('Deployed baseline must be on the first-parent history');
+  }
+  return commits;
+}
+
+function releaseLedgerBase(git, released, head, cutover) {
+  if (!cutover) return released;
+  if (!oid.test(cutover)) throw new Error('Use a full immutable cutover commit ID');
+  const chain = firstParentRange(git, cutover, head);
+  const policyPath = 'scripts/prepare-release.mjs';
+  if (!chain.length || git('ls-tree', cutover, '--', policyPath).trim() ||
+      !git('ls-tree', chain[0], '--', policyPath).trim()) {
+    throw new Error('Cutover must be the last first-parent commit before release policy was introduced');
+  }
+  if (released === cutover || chain.includes(released)) return released;
+  firstParentRange(git, released, cutover);
+  return cutover;
+}
+
 function allocationHistory(git, released, head) {
   let version = parseVersion(readVersions(git, released));
   let allocated = released;
   let parent = released;
-  const commits = git('rev-list', '--first-parent', '--max-count=129', `${released}..${head}`)
-    .trim().split('\n').filter(Boolean).reverse();
-  if (commits.length > 128) throw new Error('Release history exceeds the bounded verification window');
+  const commits = firstParentRange(git, released, head);
   for (const commit of commits) {
     if (git('rev-parse', `${commit}^1`).trim() !== parent) {
       throw new Error('Deployed baseline must be on the first-parent history');
@@ -107,18 +129,19 @@ function allocationHistory(git, released, head) {
   return { version, allocated };
 }
 
-export function releasePlan(root, released, head, write = false, expectedCheckout = head) {
+export function releasePlan(root, released, head, write = false, expectedCheckout = head, cutover) {
   const git = gitAt(root);
   if (write && expectedCheckout !== head) throw new Error('Write must target the checkout');
   if (!oid.test(released) || !oid.test(head)) throw new Error('Use full immutable commit IDs');
   if (git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== expectedCheckout) throw new Error('Checkout changed; use the exact approved HEAD');
   git('merge-base', '--is-ancestor', released, head);
-  const { version, allocated } = allocationHistory(git, released, head);
+  const ledgerBase = releaseLedgerBase(git, released, head, cutover);
+  const { version, allocated } = allocationHistory(git, ledgerBase, head);
   const current = readVersions(git, head);
   if (parseVersion(current) !== version) throw new Error('Unverified version allocation');
   const changes = codePaths(git, allocated, head);
-  const plan = { released, head, allocated, version, next: changes.length ? nextPatch(version) : null,
-    retryCandidate: !changes.length && allocated !== released ? allocated : null,
+  const plan = { released, head, ledgerBase, allocated, version, next: changes.length ? nextPatch(version) : null,
+    retryCandidate: !changes.length && allocated !== released && allocated !== ledgerBase ? allocated : null,
     paths: changes, batchPaths: codePaths(git, released, head) };
   if (!write || !plan.next) return plan;
   if (git('status', '--porcelain=v1', '--untracked-files=all').trim()) throw new Error('Write needs a clean release worktree');
@@ -143,12 +166,12 @@ export function releasePlan(root, released, head, write = false, expectedCheckou
 }
 
 // Read-only promotion gate. CI and provider receipts remain separate prerequisites.
-export function verifyReleaseCandidate(root, released, candidate) {
+export function verifyReleaseCandidate(root, released, candidate, cutover) {
   const git = gitAt(root);
   if (!oid.test(released) || !oid.test(candidate)) throw new Error('Use full immutable commit IDs');
   const [commit, parent, ...extra] = git('rev-list', '--parents', '-n1', candidate).trim().split(' ');
   if (commit !== candidate || !parent || extra.length) throw new Error('Expected one squash release commit');
-  const plan = releasePlan(root, released, parent, false, candidate);
+  const plan = releasePlan(root, released, parent, false, candidate, cutover);
   if (!plan.next) throw new Error('No releasable changes in the batch');
   verifyVersionStep(git, parent, candidate, plan.version, plan.next);
   return { ...plan, candidate };
@@ -156,12 +179,20 @@ export function verifyReleaseCandidate(root, released, candidate) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   try {
-    const [released, head, mode, ...extra] = process.argv.slice(2);
-    if (!released || !head || (mode !== undefined && mode !== '--write' && mode !== '--verify') || extra.length) {
-      throw new Error('Usage: node scripts/prepare-release.mjs RELEASED_SHA HEAD_SHA [--write|--verify]');
+    const [released, head, ...options] = process.argv.slice(2);
+    let mode;
+    let cutover;
+    for (let i = 0; i < options.length; i++) {
+      const option = options[i];
+      if ((option === '--write' || option === '--verify') && !mode) mode = option;
+      else if (option === '--cutover' && !cutover && oid.test(options[i + 1] ?? '')) cutover = options[++i];
+      else throw new Error('Unknown, repeated or incomplete release option');
     }
-    const result = mode === '--verify' ? verifyReleaseCandidate(process.cwd(), released, head)
-      : releasePlan(process.cwd(), released, head, mode === '--write');
+    if (!released || !head) {
+      throw new Error('Usage: node scripts/prepare-release.mjs RELEASED_SHA HEAD_SHA [--write|--verify] [--cutover SHA]');
+    }
+    const result = mode === '--verify' ? verifyReleaseCandidate(process.cwd(), released, head, cutover)
+      : releasePlan(process.cwd(), released, head, mode === '--write', head, cutover);
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(error.message);

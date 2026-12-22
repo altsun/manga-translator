@@ -128,6 +128,32 @@ try {
   assert.equal(ok(release, repair, '--write').next, '1.2.5');
   const notChore = snapshot('ordinary change tried to allocate a version');
   refuses(/Unexpected release commit subject/, release, notChore, '--write');
+
+  git('checkout', '-q', '--detach', release);
+  write('package.json', json({ name: 'fixture', version: '1.2.6' }));
+  write('package-lock.json', json({ name: 'fixture', version: '1.2.6', packages: {
+    '': { name: 'fixture', version: '1.2.6' }, 'node_modules/inert': { version: '1.2.3' },
+  } }));
+  write('src/version.js', 'export const APP_VERSION = "1.2.6";\n');
+  write('src/main.js', 'export const fixture = true;\n');
+  const legacy = snapshot('legacy feature with inline version bump');
+  write('scripts/prepare-release.mjs', '// marker for the actual first-parent policy cutover');
+  const policy = snapshot('enable dedicated release policy');
+  refuses(/No releasable changes before version allocation/, release, policy);
+  refuses(/Cutover must be/, release, policy, '--cutover', release);
+  refuses(/Cutover must be/, release, policy, '--cutover', policy);
+  refuses(/full|incomplete/, release, policy, '--cutover', 'HEAD');
+  const rollover = ok(release, policy, '--cutover', legacy, '--write');
+  assert.equal(rollover.released, release);
+  assert.equal(rollover.ledgerBase, legacy);
+  assert.equal(rollover.next, '1.2.7');
+  assert.ok(rollover.batchPaths.includes('src/main.js'));
+  assert.deepEqual(rollover.paths, ['scripts/prepare-release.mjs']);
+  const cutoverBump = snapshot('chore(release): bump version to 1.2.7');
+  assert.equal(ok(release, cutoverBump, '--verify', '--cutover', legacy).candidate, cutoverBump);
+  assert.equal(ok(release, cutoverBump, '--cutover', legacy).retryCandidate, cutoverBump);
+  assert.equal(ok(cutoverBump, cutoverBump, '--cutover', legacy).retryCandidate, null);
+
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
