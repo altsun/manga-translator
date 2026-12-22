@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isReleaseChange, nextPatch } from '../../scripts/prepare-release.mjs';
+import { isReleaseChange, nextPatch, writeVersionFiles } from '../../scripts/prepare-release.mjs';
 
 const population = ['README.md', 'docs/build.txt', 'test/spec.mjs', 'src/main.js',
   'src/AGENTS.md', '.agents/guide.md', '.github/workflows/ci.yml', 'unclassified',
@@ -24,6 +24,90 @@ for (const mutant of [() => true, () => false, p => !p.startsWith('test/') && is
 assert.equal(nextPatch('2.8.9999999999999999'), '2.8.10000000000000000');
 assert.throws(() => nextPatch('1.02.3'));
 assert.throws(() => nextPatch('1.2.3-beta.1'));
+
+// Independent fault oracle: any destination changed by the forward attempt must end
+// with its original bytes, unless its own recovery failed and was explicitly reported.
+const fileNames = ['package.json', 'package-lock.json', 'src/version.js'];
+function rollbackScenario(subject, failAt, partial, denied) {
+  const original = fileNames.map(path => Buffer.from(`old:${path}`));
+  const updated = fileNames.map(path => Buffer.from(`new:${path}`));
+  const bytes = original.slice();
+  const attempted = [];
+  const restores = [];
+  const failure = Error('injected forward failure');
+  const io = {
+    read: path => bytes[fileNames.indexOf(path)],
+    write: (path, value) => {
+      const i = fileNames.indexOf(path);
+      if (value === original[i]) {
+        restores.push(i);
+        if (denied & (1 << i)) throw Error('injected restore failure');
+      } else {
+        attempted.push(i);
+        if (i === failAt) {
+          if (partial) bytes[i] = Buffer.from('truncated');
+          throw failure;
+        }
+      }
+      bytes[i] = Buffer.from(value);
+    },
+  };
+  let error;
+  try { subject(fileNames, original, updated, io); } catch (caught) { error = caught; }
+  return { original, updated, bytes, attempted, restores, error, failure };
+}
+
+function assertRollback(subject, failAt, partial, denied) {
+  const { original, updated, bytes, attempted, restores, error, failure } =
+    rollbackScenario(subject, failAt, partial, denied);
+  const indexes = fileNames.map((_, i) => i);
+  if (failAt === -1) {
+    assert.deepEqual(attempted, indexes);
+    assert.deepEqual(restores, []);
+    assert.deepEqual(bytes, updated);
+    assert.equal(error, undefined);
+    return;
+  }
+  assert.deepEqual(attempted, indexes.slice(0, failAt + 1));
+  assert.deepEqual(restores.slice().sort(), indexes.slice(0, failAt + 1));
+  const incomplete = indexes.filter(i => (i < failAt || i === failAt && partial) && denied & (1 << i));
+  assert.deepEqual(indexes.filter(i => !bytes[i].equals(original[i])), incomplete);
+  if (incomplete.length) {
+    assert.equal(error.cause, failure);
+    assert.match(error.message, /Release write failed: injected forward failure; rollback incomplete:/);
+    for (const i of indexes) assert.equal(error.message.includes(`${fileNames[i]}:`), incomplete.includes(i));
+  } else {
+    assert.equal(error, failure);
+  }
+}
+
+let rollbackStates = 1;
+assertRollback(writeVersionFiles, -1, false, 0);
+for (const failAt of [0, 1, 2]) {
+  for (const partial of [false, true]) {
+    for (let denied = 0; denied < 2 ** (failAt + 1); denied++) {
+      assertRollback(writeVersionFiles, failAt, partial, denied);
+      rollbackStates++;
+    }
+  }
+}
+// Mutation control: the replaced implementation aborted on the first failed restoration.
+function stopAtFirstRestoreFailure(paths, original, updated, { write }) {
+  const attempted = [];
+  try {
+    for (const [i, path] of paths.entries()) {
+      attempted.push(i);
+      write(path, updated[i]);
+    }
+  } catch (error) {
+    for (const i of attempted.reverse()) write(paths[i], original[i]);
+    throw error;
+  }
+}
+for (const failAt of [1, 2]) {
+  assert.throws(() => assertRollback(stopAtFirstRestoreFailure, failAt, false, 1 << failAt),
+    { code: 'ERR_ASSERTION' });
+}
 
 const root = mkdtempSync(join(tmpdir(), 'release-version-'));
 const entry = fileURLToPath(new URL('../../scripts/prepare-release.mjs', import.meta.url));
@@ -173,4 +257,4 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log('Release version: 4096 path-set states, 5 rejected mutants, and real Git controls.');
+console.log(`Release version: 4096 path-set states, 5 path mutants, ${rollbackStates} rollback states, 2 rollback mutation controls, and real Git controls.`);

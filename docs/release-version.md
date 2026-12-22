@@ -33,6 +33,9 @@ distinguish previews at the same version.
    `retryCandidate` identifies the existing release to retry after checking
    its exact CI, branch eligibility and failed provider receipt. Otherwise rerun with `--write`, inspect
    the three-file diff, and create the dedicated chore commit in a normal PR.
+   If a write fails, inspect the worktree before continuing. A reported rollback
+   failure names files whose original bytes could not be restored or verified;
+   discard that disposable worktree and start from the same clean HEAD.
    The tool writes version metadata only; it never commits, pushes, creates a
    tag or deploys. Upgrades other than PATCH are explicit release decisions.
 4. If `fork-main` changes before release, recompute the batch from its new
@@ -57,7 +60,9 @@ CI-green chore release commit on `fork-main`. Never push application commits
 directly onto the production branch. Verify the production deployment reports
 the released commit and the expected version. If the provider cutover cannot
 be confirmed, keep the release-only route disabled. No Cloudflare settings or
-deployment credentials are changed by this repository patch. Use squash merge for the dedicated chore PR. In
+deployment credentials are changed by this repository patch. Use squash merge for the dedicated chore PR
+and set its commit subject to exactly `chore(release): bump version to X.Y.Z`
+(no appended PR number). In
 a clean checkout of the exact merged candidate, run
 `node scripts/prepare-release.mjs RELEASED_SHA CANDIDATE_SHA --verify`.
 This refuses bundled files, mode changes, unexpected metadata edits or a stale
@@ -81,7 +86,12 @@ a source fix allocates 1.2.5, which verifies from both the older served SHA
 and an independently selected 1.2.4 baseline. A separate legacy fixture
 verifies that rollback before cutover uses the old served SHA without treating
 an inline bump as a new-policy release. A wrong anchor fails closed. No provider
-failure was induced. This checks classification and the version-write contract only.
+failure was induced. A separate finite write-failure model exhausts 29 states:
+clean success and first/second/third-write failures, before or after partial writes,
+with every combination of rollback failures for attempted destinations. It rejects
+the original stop-at-first-restore-error behavior on failed second and third writes.
+This verifies synchronous recovery within the model, not power loss or concurrent
+worktree modifications. This checks classification and the version-write contract only.
 CI receipt authentication, serialization across users, merge protection, and
 Cloudflare promotion are external gates, not proven by this test.
 

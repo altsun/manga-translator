@@ -131,6 +131,34 @@ function allocationHistory(git, released, head) {
   return { version, allocated };
 }
 
+// Explicit filesystem seam for deterministic rollback fault controls.
+export function writeVersionFiles(paths, original, updated, { read = readFileSync, write = writeFileSync } = {}) {
+  const attempted = [];
+  try {
+    for (const [i, path] of paths.entries()) {
+      attempted.push(i); // A failed write may have already changed this file.
+      write(path, updated[i]);
+    }
+  } catch (cause) {
+    const rollbackErrors = [];
+    for (const i of attempted.reverse()) {
+      const path = paths[i];
+      try {
+        write(path, original[i]);
+      } catch (error) {
+        // A pre-write failure can leave the original bytes intact despite a failed restore.
+        let unchanged = false;
+        try { unchanged = read(path).equals(original[i]); } catch { /* unverified rollback */ }
+        if (!unchanged) rollbackErrors.push(`${versionPaths[i]}: ${error.message}`);
+      }
+    }
+    if (rollbackErrors.length) {
+      throw new Error(`Release write failed: ${cause.message}; rollback incomplete: ${rollbackErrors.join('; ')}`, { cause });
+    }
+    throw cause;
+  }
+}
+
 export function releasePlan(root, released, head, write = false, expectedCheckout = head, cutover) {
   const git = gitAt(root);
   if (write && expectedCheckout !== head) throw new Error('Write must target the checkout');
@@ -153,17 +181,12 @@ export function releasePlan(root, released, head, write = false, expectedCheckou
       git('status', '--porcelain=v1', '--untracked-files=all').trim()) {
     throw new Error('Checkout changed before release write');
   }
-  const written = [];
-  try {
-    for (const [i, path] of versionPaths.entries()) {
-      written.push(i);
-      const eol = original[i].includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
-      writeFileSync(join(root, path), updated[i].replace(/\r?\n/gu, eol));
-    }
-  } catch (error) {
-    for (const i of written.reverse()) writeFileSync(join(root, versionPaths[i]), original[i]);
-    throw error;
-  }
+  const paths = versionPaths.map(path => join(root, path));
+  const prepared = updated.map((contents, i) => {
+    const eol = original[i].includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
+    return contents.replace(/\r?\n/gu, eol);
+  });
+  writeVersionFiles(paths, original, prepared);
   return plan;
 }
 
