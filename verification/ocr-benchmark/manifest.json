@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "origin": "synthetic-windows-fonts",
+  "cases": [
+    {
+      "id": "en-plain",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "The rain stops before dawn.",
+      "file": "en-plain.png"
+    },
+    {
+      "id": "en-low-contrast",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "The rain stops before dawn.",
+      "file": "en-low-contrast.png"
+    },
+    {
+      "id": "en-vertical",
+      "language": "en",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "The rain stops before dawn.",
+      "file": "en-vertical.png"
+    },
+    {
+      "id": "en-small",
+      "language": "en",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "The rain stops before dawn.",
+      "file": "en-small.png"
+    },
+    {
+      "id": "vi-plain",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "file": "vi-plain.png"
+    },
+    {
+      "id": "vi-low-contrast",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "file": "vi-low-contrast.png"
+    },
+    {
+      "id": "vi-vertical",
+      "language": "vi",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "file": "vi-vertical.png"
+    },
+    {
+      "id": "vi-small",
+      "language": "vi",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "Trời tạnh mưa trước bình minh.",
+      "file": "vi-small.png"
+    },
+    {
+      "id": "ja-plain",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "plain",
+      "text": "夜明け前に雨が止む",
+      "file": "ja-plain.png"
+    },
+    {
+      "id": "ja-low-contrast",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "low-contrast",
+      "text": "夜明け前に雨が止む",
+      "file": "ja-low-contrast.png"
+    },
+    {
+      "id": "ja-vertical",
+      "language": "ja",
+      "orientation": "vertical",
+      "difficulty": "orientation",
+      "text": "夜明け前に雨が止む",
+      "file": "ja-vertical.png"
+    },
+    {
+      "id": "ja-small",
+      "language": "ja",
+      "orientation": "horizontal",
+      "difficulty": "small",
+      "text": "夜明け前に雨が止む",
+      "file": "ja-small.png"
+    }
+  ]
+}

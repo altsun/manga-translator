@@ -7,14 +7,18 @@ import { fileURLToPath } from 'node:url';
 import { isReleaseChange, nextPatch } from '../../scripts/prepare-release.mjs';
 
 const population = ['README.md', 'docs/build.txt', 'test/spec.mjs', 'src/main.js',
-  'src/AGENTS.md', '.agents/guide.md', '.github/workflows/ci.yml', 'unclassified'];
-const releasePaths = new Set([2, 3, 6, 7]); // Independent path inventory for this finite model.
+  'src/AGENTS.md', '.agents/guide.md', '.github/workflows/ci.yml', 'unclassified',
+  'verification/optional-experiments/README.md', 'verification/release-version/check.mjs',
+  'src/runtime-input.md', 'verification/fixtures/example.md'];
+const releasePaths = new Set([2, 3, 6, 7, 9, 10, 11]); // Independent path inventory for this finite model.
 const expectedSets = Array.from({ length: 2 ** population.length }, (_, state) =>
   population.filter((_, i) => Math.floor(state / (2 ** i)) % 2 === 1 && releasePaths.has(i)));
 const observed = classify => expectedSets.map((_, state) => population.filter((p, i) =>
   (state & (1 << i)) && classify(p)));
 assert.deepEqual(observed(isReleaseChange), expectedSets);
-for (const mutant of [() => true, () => false, p => !p.startsWith('test/') && isReleaseChange(p)]) {
+for (const mutant of [() => true, () => false, p => !p.startsWith('test/') && isReleaseChange(p),
+  p => p.startsWith('verification/') || isReleaseChange(p),
+  p => !p.endsWith('.md') && isReleaseChange(p)]) {
   assert.notDeepEqual(observed(mutant), expectedSets);
 }
 assert.equal(nextPatch('2.8.9999999999999999'), '2.8.10000000000000000');
@@ -60,6 +64,18 @@ try {
   write('src/main.js', 'export {};\n');
   const release = snapshot('initial verified release');
   assert.equal(ok(release, release, '--write').next, null);
+  write('ROADMAP.md', 'optional experiments decision');
+  write('verification/optional-experiments/README.md', 'defer optional experiments');
+  const optionalDocs = snapshot('record gates for optional experiments');
+  assert.deepEqual(ok(release, optionalDocs, '--write').paths, []);
+  assert.equal(ok(release, optionalDocs, '--write').next, null);
+  assert.equal(git('status', '--porcelain'), '');
+  write('verification/release-version/check.mjs', '// executable verification');
+  write('src/runtime-input.md', 'runtime input must count even with a prose suffix');
+  const guard = snapshot('executable verifier and runtime content');
+  assert.deepEqual(ok(optionalDocs, guard).paths, ['src/runtime-input.md', 'verification/release-version/check.mjs']);
+  assert.equal(ok(optionalDocs, guard).next, '1.2.4');
+  git('checkout', '-q', '--detach', release);
   write('docs/guide.md', 'docs');
   write('AGENTS.md', 'rules');
   const docs = snapshot('docs and instructions');
@@ -157,4 +173,4 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log('Release version: 256 path-set states, 3 rejected mutants, and real Git controls.');
+console.log('Release version: 4096 path-set states, 5 rejected mutants, and real Git controls.');

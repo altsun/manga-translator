@@ -18,6 +18,8 @@ export function isReleaseChange(path) {
   if (path.startsWith('docs/') || path.startsWith('.agents/')) return false;
   if (/(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$/u.test(path)) return false;
   if (!path.includes('/') && /\.(?:md|rst|adoc)$/iu.test(path)) return false;
+  // A verification README is prose; unfamiliar inputs and executable checks still count.
+  if (/^verification\/(?:[^/]+\/)*README\.md$/u.test(path)) return false;
   return true; // Unknown paths count; don't silently omit a runtime/configuration change.
 }
 

@@ -3,7 +3,9 @@
 Merge normal changes without editing version metadata. After one or more code
 or test changes have merged, a verified batch receives one patch version in a
 version-only `chore(release): bump version to X.Y.Z` commit. Docs-only and
-agent-guidance-only changes do not produce a batch. Use the build commit ID to
+agent-guidance-only changes do not produce a batch. A `README.md` under
+`verification/` is documentation; executable checks and unfamiliar inputs
+there still count as release changes. Use the build commit ID to
 distinguish previews at the same version.
 
 ## Prepare and verify
