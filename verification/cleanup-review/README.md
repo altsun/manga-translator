@@ -434,3 +434,64 @@ Property: successful admission of a replacement raster may clear only the omissi
 The bounded known-answer oracle takes the historical omission and admission outcome from the fixture, not from the implementation: omission after retry is historical omission OR non-admission. Distinct byte sentinels independently identify the first and sibling rasters. Twenty-two reachable two-chapter cases drive the actual import and retry bodies with synthetic archive entries, deadlines and storage. They witness direct admission, deferred admission in the importer, editor retry after a spent, unattempted or shortened decode budget, cancellation and save rejection. All 22 passed. The original baseline failed on the historical-omission cases, and three targeted mutations (lost provenance, always clear, always preserve) each failed nine assertions for the intended property.
 
 Limits: synthetic bytes stand in for decoded pixels; archive entry reads, decoding and storage are injected. This verifies the bounded provenance/admission property, not real ZIP expansion bounds, renderer pixels, IndexedDB reload, historical browser/profile compatibility, full re-export, performance, or production. Re-run applicable L4 browser, real ZIP/PNG, re-export and rollback checks before merge. No real manga project is needed by this verifier.
+
+### PR 40 — L4 recovery checkpoint evidence
+
+Risk is L4 because a lost warning can hide omitted brush pixels. The test patch
+targets 15efdffe70d1f943bbd96de049fd34657a057fff, with rollback to
+e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f. Rules reviewed at agent-ops
+db1bcba1cf0794a03d5490b7b473c0b172ee2550. Use a clean detached rollback
+worktree at that SHA, local locked JSZip, Python Playwright and an installed
+Chromium (set CHROMIUM_PATH if needed). Run from the repository root.
+
+    node --test
+    npm run verify:formal
+    python verification/cleanup-review/recovery_l4.py ../old
+
+The Python entry point first reruns check-recovery-provenance.mjs and
+check-recovery-model.mjs. The browser suite is separate from Node CI because
+it requires two source trees and a browser. All routes are fulfilled locally
+or denied. Each scenario uses a disposable browser context.
+
+**Model.** For one pending page with immutable historical loss H and an intact
+source, let A mean current raster admitted. In RAM and committed storage,
+warning = H OR NOT A and deferred = NOT A. An aborted write preserves the
+previous checkpoint. Start at a saved deferral for both H values. Exhaust the
+reachable graph until no new states remain, including retry success/abort,
+cancel, checkpoint, reload, archive round trip and reopen intact source.
+The last three discard retry handles. Serialization fidelity and atomicity
+are model assumptions tested separately in Chromium. Eight states and seven
+event kinds are reachable. Cancel witnesses pending with a handle, abort
+witnesses admitted RAM and pending disk, and reload loses the handle.
+Always-clear violates H=true, always-keep violates H=false, and writing
+through abort violates atomicity. This proves the finite abstraction only.
+
+**Implementation.** Python zipfile and zlib construct nested v3/v1 ZIPs with
+distinct 16x16 RGB PNGs. Zero-based even chapters carry history. Every third
+chapter is a direct sibling. Known answers derive from chapter indices and
+checkpoint phase, independently of JSZip, app metadata generation and decode
+decisions. The input and oracle share the PNG generator and format assumptions.
+Check original and recovery bytes, IDs/order, pending review, warning flag and
+message location, plus absence of recovery pixels in nested legacy files.
+Real browser decode precedes injected shortened timeouts. Retry uses the
+editor function body with UI/history spies and real workspace persistence.
+Abort a real IndexedDB transaction after queuing the project put. Check
+failure reporting, RAM, reload, re-export and original-source recovery.
+Switch modules at the same origin on reload to test old and new readers
+against both IndexedDB and ZIP. A new retry on the base is a required
+counterexample, never a supported recovery path. Keep the intact source.
+A deferred export cannot recreate absent pixels or session-only entry handles.
+
+**Local results.** Node 24.24.0, Python Playwright 1.62.0, Linux Chromium
+158.0.8127.0, local JSZip 3.10.2. Commands above exited 0. Node passed
+260/260 with zero skips. Formal suite passed. Existing 22 cases passed,
+three source mutants detected (nine mismatches each). Model rejected all
+three additional mutants. Browser passed six scenarios including the expected
+base fault, save, cancel then retry, transaction abort, interruption and a
+60-chapter run (40 deferred). Repeated invocations are the same evidence.
+No runtime logic changed. The patch increments the version per AGENTS.md.
+
+**Open gates.** The 60 small rasters test fan-out only. Byte ceilings,
+real quota exhaustion, mid-decode cancellation, full UI/undo, Windows,
+independent review and final remote CI remain unverified here. No production,
+private projects or remote assets. Repeat on final HEAD before merge.
