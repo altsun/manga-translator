@@ -1,0 +1,59 @@
+# Release versions on fork-main
+
+Merge normal changes without editing version metadata. After one or more code
+or test changes have merged, a verified batch receives one patch version in a
+version-only `chore(release): bump version to X.Y.Z` commit. Docs-only and
+agent-guidance-only changes do not produce a batch. Use the build commit ID to
+distinguish previews at the same version.
+
+## Prepare and verify
+
+1. Serialize release preparation: no second release PR while one is open.
+   Record the SHA of the last **verified deployed** commit. At cutover, confirm
+   that its source version agrees with `fork-main`; resolve older in-flight
+   PRs with embedded version bumps instead of blindly incrementing again.
+2. Fetch and record the current `fork-main` SHA. Verify normal CI passed on
+   that exact SHA, then use a new clean worktree based on it. Run
+   `node scripts/prepare-release.mjs RELEASED_SHA HEAD_SHA` for the read-only
+   plan. Pass full immutable commit SHAs, not branch names.
+3. If `next` is null, do not release. Otherwise rerun with `--write`, inspect
+   the three-file diff, and create the dedicated chore commit in a normal PR.
+   The tool writes version metadata only; it never commits, pushes, creates a
+   tag or deploys. Upgrades other than PATCH are explicit release decisions.
+4. If `fork-main` changes before release, recompute the batch from its new
+   verified head. Don't merge a stale PR or force-update a release branch.
+   Check exact candidate CI again before promoting.
+
+## Cloudflare cutover (not enabled by this change)
+
+The release PR and production promotion are separate. Before switching over,
+verify the current Git integration and branch settings in Cloudflare. Seed a
+dedicated production branch (for example `release-pages`) at the currently
+verified deployed commit. Prevent the ordinary `fork-main` push path from
+publishing to production, while preserving authorized previews. Verify this
+setup on an isolated test Pages project before changing the live project.
+After the cutover, fast-forward the production branch only to an approved,
+CI-green chore release commit on `fork-main`. Never push application commits
+directly onto the production branch. Verify the production deployment reports
+the released commit and the expected version. If the provider cutover cannot
+be confirmed, keep the release-only route disabled. No Cloudflare settings or
+deployment credentials are changed by this repository patch. Use squash merge for the dedicated chore PR. In
+a clean checkout of the exact merged candidate, run
+`node scripts/prepare-release.mjs RELEASED_SHA CANDIDATE_SHA --verify`.
+This refuses bundled files, mode changes, unexpected metadata edits or a stale
+baseline. A verified tree alone is not proof that CI or Cloudflare passed.
+
+[Cloudflare Pages branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/)
+
+## Verification
+
+Run `node verification/release-version/check.mjs` or `npm test`. The finite
+model enumerates 256 file sets using an independent explicit path inventory.
+It rejects always-release, never-release and omit-test mutants. The CLI
+control uses a disposable real Git history to witness docs-only, two merged
+changes batched into one version, dry-run immutability, a stale head and
+baseline, dirty worktree, inconsistent metadata and unchanged dependency
+versions. Promotion controls pass the exact version-only bump and reject a
+bundled doc or modified dependency. This checks classification and the version-write contract only.
+CI receipt authentication, serialization across users, merge protection, and
+Cloudflare promotion are external gates, not proven by this test.

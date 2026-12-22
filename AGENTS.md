@@ -2,9 +2,9 @@
 
 ## Mandatory rules
 
-### Bump the version only for code or test changes
+### Version is assigned in a dedicated release commit
 
-- A commit that changes code or tests must include a version bump in the same commit, even if it also changes documentation or agent instructions.
-- Do not bump the version for documentation-only or agent-instructions-only changes. This includes changes to this file.
-- Increase the PATCH version by default (for example, `0.14.24` → `0.14.25`). Increase MINOR or MAJOR only when the change or the user's request warrants it.
-- Keep `package.json` (`version`) and `src/version.js` (`APP_VERSION`) synchronized to the same SemVer value.
+- Normal PRs targeting `fork-main` do not change the application version, including PRs that change code or tests. Documentation and agent-guidance changes alone do not trigger a release.
+- Batch merged code or test changes. Prepare the next release only after CI passes on the exact `fork-main` candidate. Use a separate `chore(release): bump version to X.Y.Z` commit. The release commit changes only `package.json`, `package-lock.json` and `src/version.js`; keep all four version fields synchronized.
+- Increase PATCH by default; use MINOR or MAJOR only when explicitly planned. Do not bypass branch protection, force-push, release with stale evidence or infer deployed state from the version number.
+- Follow [the release runbook](docs/release-version.md). Do not enable a release-only production route before the Cloudflare cutover has been verified.
