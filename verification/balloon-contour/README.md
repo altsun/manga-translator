@@ -19,7 +19,11 @@ consistent with `drawRegionText`. Candidate line counts are capped at 64,
 contour fitting is skipped for text longer than 4096 characters, and the
 contour candidate budget is capped at 512 wrap attempts; non-positive/non-finite
 `lineHeight` also bypasses contour fitting, so malformed or oversized imported
-content falls back to the finite boxed search. Wrapping checks the destination
+content falls back to the finite boxed search without rerunning it. Bounded
+contour wrapping aborts a candidate as soon as a line exceeds its band or the
+candidate needs more than its allowed lines, and `fitText` returns `null`
+immediately for inadmissible contour input so `computeLayout` reuses its
+already-computed boxed result. Wrapping checks the destination
 band before skipping splitting, and auto-hyphenation checks the left half
 against the current line width and the right half against the following
 line's width.

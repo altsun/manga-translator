@@ -393,6 +393,7 @@ const AUTO_HYPHEN_MIN_GRAPHEMES = 8;
 const AUTO_HYPHEN_MIN_SIDE = 3;
 const MAX_CONTOUR_TEXT_LENGTH = 4096;
 const MAX_CONTOUR_CANDIDATES = 512;
+const CONTOUR_WRAP_ABORT = Symbol("contour-wrap-abort");
 const LETTER_START = /^\p{L}/u;
 const ROMAJI_MORA_PATTERNS = [...new Set([
   "kya", "kyu", "kyo", "gya", "gyu", "gyo", "sha", "shi", "shu", "sho",
@@ -493,13 +494,21 @@ function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth) {
   return best?.parts ?? null;
 }
 
-export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false) {
+export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false, bounds = null) {
   const lines = [];
   let line = "";
   const widthAt = typeof maxWidth === "function" ? maxWidth : () => maxWidth;
+  const checkLine = () => {
+    if (!bounds) return;
+    if (lines.length > bounds.maxLines ||
+        ctx.measureText(line).width > widthAt(lines.length) + 0.5) {
+      throw CONTOUR_WRAP_ABORT;
+    }
+  };
   const push = () => {
     lines.push(line.trimEnd());
     line = "";
+    if (bounds && lines.length > bounds.maxLines) throw CONTOUR_WRAP_ABORT;
   };
   const fits = (text) => ctx.measureText(text).width <= widthAt(lines.length);
   const place = (part, hyphenate = false) => {
@@ -516,6 +525,7 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false) {
       }
     }
     line += part;
+    checkLine();
   };
   for (const tok of tokens) {
     if (tok === " ") {
@@ -524,6 +534,7 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false) {
     }
     if (fits(line + tok)) {
       line += tok;
+      checkLine();
       continue;
     }
     if (fits(tok)) {
@@ -580,13 +591,22 @@ function wrapContourLines(ctx, raw, widths, allowHyphenation) {
   const lines = [];
   for (const segment of String(raw ?? "").split(/\r\n|\r|\n/)) {
     const offset = lines.length;
-    const wrapped = wrapText(
-      ctx,
-      tokenize(segment),
-      (index) => widths[offset + index] ?? 0,
-      allowHyphenation,
-    );
+    if (offset >= widths.length) return null;
+    let wrapped;
+    try {
+      wrapped = wrapText(
+        ctx,
+        tokenize(segment),
+        (index) => widths[offset + index] ?? 0,
+        allowHyphenation,
+        { maxLines: widths.length - offset },
+      );
+    } catch (error) {
+      if (error === CONTOUR_WRAP_ABORT) return null;
+      throw error;
+    }
     for (const line of wrapped) lines.push(line);
+    if (lines.length > widths.length) return null;
   }
   return lines.length ? lines : [""];
 }
@@ -617,7 +637,7 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
   const safeW = Math.max(8, boxW - 4);
   const raw = applyTransform(text || "", style.textTransform);
   const min = 7;
-  const contourAllowed = Boolean(contour && raw.length <= MAX_CONTOUR_TEXT_LENGTH);
+  const contourAllowed = Boolean(contour);
   let contourCandidates = 0;
   let contourAborted = false;
 
@@ -628,6 +648,8 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
     const lh = size * style.lineHeight;
     return { size, lines, lh, total: lines.length * lh };
   }
+  if (contour && (raw.length > MAX_CONTOUR_TEXT_LENGTH ||
+      !Number.isFinite(style.lineHeight) || style.lineHeight <= 0)) return null;
 
   const preferred = Number.isFinite(style.size) && style.size > 0 ? style.size : 24;
   const cap = Math.floor(clamp(Math.min(boxH, preferred), min, 160));
@@ -646,7 +668,7 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
         const widths = contourLineWidths(contour, style, boxH, lh, count, safeW);
         if (widths.some((width) => width < 8)) continue;
         const lines = wrapContourLines(ctx, raw, widths, allowHyphenation);
-        if (lines.length !== count) continue;
+        if (!lines || lines.length !== count) continue;
         const total = count * lh;
         const measured = lines.map((line) => ctx.measureText(line).width);
         const widest = Math.max(...measured);
@@ -665,6 +687,9 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
       const widths = contourLineWidths(contour, style, boxH, lh, count, safeW)
         .map((width) => Math.max(8, width));
       const lines = wrapContourLines(ctx, raw, widths, allowHyphenation);
+      if (!lines) {
+        return { size, lines: [], lh, total: 0, widest: 0, fits: false, lineWidths: widths };
+      }
       const total = lines.length * lh;
       const widest = Math.max(...lines.map((line) => ctx.measureText(line).width));
       return { size, lines, lh, total, widest, fits: false, lineWidths: widths };
