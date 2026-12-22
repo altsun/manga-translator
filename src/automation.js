@@ -6,9 +6,25 @@ export const needsAutoOcr = (r) => untranslated(r) && !(r.source || "").trim();
 // A translated page may still need its cleanup retried. Do not enqueue arbitrary
 // manually translated pages or repeat successful work on the rest of a chapter.
 const retryCleanup = new WeakSet();
+function setCleanupRetry(page, enabled) {
+  if (enabled) {
+    page.cleanupRetryPending = true;
+    retryCleanup.add(page);
+  } else {
+    delete page.cleanupRetryPending;
+    retryCleanup.delete(page);
+  }
+}
 export function needsAutomation(page) {
   return pageAutomationEligible(page) &&
-    (pageStatus(page) !== "done" || (retryCleanup.has(page) && !page.cleanBlob));
+    (pageStatus(page) !== "done" ||
+      ((retryCleanup.has(page) || page.cleanupRetryPending === true) && !page.cleanBlob));
+}
+export function markCleanupRetry(page) {
+  if (page && !page.cleanBlob) setCleanupRetry(page, true);
+}
+export function clearCleanupRetry(page) {
+  if (page) setCleanupRetry(page, false);
 }
 
 // Never infer success from a handler resolving: providers may yield blanks,
@@ -69,22 +85,29 @@ export async function processAutomaticPage(page, { detect, ocr, translate, clean
     }
 
     stage = "cleanup";
-    retryCleanup.delete(page);
+    setCleanupRetry(page, false);
+    const pendingReview = (page.regions || []).filter((region) =>
+      region?.cleanupReview?.status === "pending").length;
+    if (pendingReview) return { stage, status: "review", review: pendingReview, skipped: 0 };
     if (!page.regions.some((r) => !r.style.keep && r.style.eraseMode !== "none")) {
       return { status: "done" };
     }
     if (page.cleanBlob) return { stage, status: "preserved" };
-    retryCleanup.add(page);
+    setCleanupRetry(page, true);
     const result = await runStage(cleanup, { automatic: true });
     if (stopped()) return interrupted;
     if (!result || result.failed) return { stage, status: "failed" };
+    if (result.review) {
+      setCleanupRetry(page, false);
+      return { stage, status: "review", review: result.review, skipped: result.skipped || 0 };
+    }
     if (result.skipped) return { stage, status: "partial", skipped: result.skipped };
     if (result.processed === 0) {
-      retryCleanup.delete(page);
+      setCleanupRetry(page, false);
       return { stage, status: "no-targets" };
     }
     if (!page.cleanBlob || page.regions.some(untranslated)) return { stage, status: "failed" };
-    retryCleanup.delete(page);
+    setCleanupRetry(page, false);
     return { status: "done" };
   } catch {
     return { stage, status: "failed" };
@@ -100,6 +123,7 @@ export function automaticMessage(result) {
   if (status === "key") return "Thiếu Gemini API key. Nhập key trong menu ⋯ hoặc chọn Offline.";
   if (status === "empty") return "Không phát hiện được vùng nào.";
   if (status === "preserved") return "Đã có bản dịch. Giữ nền đã chỉnh; dùng Xoá chữ AI nếu cần làm lại.";
+  if (status === "review") return `Đã dịch; ${result.review} vùng cần duyệt nền. Mở Duyệt nền để xem đề xuất.`;
   if (skipped) return `Chưa lưu nền mới: ${skipped} vùng khó tách chữ. Thử lại hoặc dùng Cọ tẩy.`;
   if (stage === "cleanup") return "Đã dịch, chưa xoá được chữ. Bấm Tự động để thử lại.";
   if (stage === "detect") return "Lỗi nhận diện. Bấm Tự động để thử lại.";

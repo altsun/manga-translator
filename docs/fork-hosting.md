@@ -127,3 +127,22 @@ required checks are missing.
 If retaining compatible assets is not possible, alert users to save explicitly
 and confirm the saved project before reloading into the restored release.
 Do not promise recovery of edits whose save transaction has not completed.
+
+### Cleanup-review workspace upgrade (version 0.14.65 and later)
+
+The cleanup-review release opens the workspace IndexedDB at schema version 2
+during boot, before any review is saved. After that upgrade, the previous
+release's explicit version-1 open cannot read the database, including projects
+that never used cleanup review. Closing older tabs lets the new tab finish the
+upgrade, but it cannot make the old editor read schema version 2 again.
+
+Do not treat a same-origin rollback to the version-1 editor, or a
+compatibility artifact that preserves that old application byte for byte, as
+workspace recovery. Before rollout, keep a verified build capable of opening
+schema version 2 available as the recovery path and ask users to export a
+backup before their first load of the new release. A pre-upgrade v2 archive
+preserves only an earlier copy, not edits made after the upgrade; the old
+reader also cannot hydrate pages from a new v3 archive.
+Format-2 backups remain importable in the schema-2-capable editor, including
+legacy clean layers whose decoded dimensions differ from the original; those
+layers are preserved unchanged rather than silently discarded.

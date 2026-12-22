@@ -71,6 +71,11 @@ async function checkFallbackReviewOutcome() {
       outcome.review !== true || !outcome.shape || outcome.reason !== "fallback-mask") {
     throw new Error("known fallback soft-mask case did not produce a reviewable outcome");
   }
+  region.cleanupReview = { status: "kept", reason: outcome.reason, shape: outcome.shape };
+  const kept = await inpaintImage(source, [region]);
+  if (kept.processed !== 0 || kept.skipped !== 0 || kept.outcomes[0].status !== "ignored") {
+    throw new Error("a kept-original review decision was reprocessed");
+  }
 }
 
 export async function runBenchmark(split) {

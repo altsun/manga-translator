@@ -57,7 +57,14 @@ import {
   translateGeminiTargets,
 } from "./gemini-batch.js";
 import { sameGeminiHeartMarks } from "./gemini-hearts.js";
-import { automaticMessage, needsAutomation, needsAutoOcr, processAutomaticPage } from "./automation.js";
+import {
+  automaticMessage,
+  clearCleanupRetry,
+  markCleanupRetry,
+  needsAutomation,
+  needsAutoOcr,
+  processAutomaticPage,
+} from "./automation.js";
 import { APP_VERSION } from "./version.js";
 import {
   buildRegions,
@@ -79,6 +86,7 @@ import {
   regionBounds,
   rectCorners,
   rectangleDimensions,
+  pathShape,
 } from "./regions.js";
 import { VIETNAMESE_TEXT_CODEPOINTS, fontDataSupportsVietnamese } from "./font-coverage.js";
 import { findFontMatchesInImage, fontMatchText } from "./font-match-browser.js";
@@ -96,7 +104,24 @@ import { createImageDisplayGate } from "./image-display.js";
 import { nestedLabelDuplicates } from "./nested-labels.js";
 import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
-import { inpaintImage, inpaintRaster, clearInpaintModel } from "./inpaint.js";
+import {
+  inpaintImage,
+  inpaintRaster,
+  inpaintRasterWindow,
+  clearInpaintModel,
+} from "./inpaint.js";
+import { shapeFor } from "./cleanup-policy.js";
+import {
+  cleanupReviewCrop,
+  cleanupReviewRegionGeometry,
+  cleanupReviewShapeBounds,
+  cleanupReviewShapeCrop,
+  cleanupReviewShapesOverlap,
+  invalidateOverlappingCleanupReviews,
+  isValidCleanupReviewShape,
+  mergeCleanupReviewPixels,
+  recordCleanupReviewOutcomes,
+} from "./cleanup-review.js";
 import { flatBrushBounds, repairFlatBrush } from "./flat-brush.js";
 import {
   brushCommitSource,
@@ -114,7 +139,9 @@ import {
   pageStatus,
 } from "./page-policy.js";
 import {
+  archiveDecodeBudget,
   createPageFromBlob,
+  decodeArchiveImage,
   normalizeStoredStyle,
 } from "./project.js";
 import {
@@ -172,6 +199,12 @@ const els = {
   chapterStatus: $("chapterStatus"),
   btnKeepPage: $("btnKeepPage"),
   btnResetPage: $("btnResetPage"),
+  btnCleanupReview: $("btnCleanupReview"),
+  cleanupReviewModal: $("cleanupReviewModal"),
+  cleanupReviewList: $("cleanupReviewList"),
+  cleanupReviewStatus: $("cleanupReviewStatus"),
+  cleanupReviewClose: $("cleanupReviewClose"),
+  cleanupReviewDone: $("cleanupReviewDone"),
   btnKeepPageLabel: $("btnKeepPageLabel"),
   transferModal: $("transferModal"),
   transferTitle: $("transferTitle"),
@@ -1048,6 +1081,7 @@ function setBusy(v) {
   }
   syncOcrButton();
   syncPageKeepUI();
+  if (typeof syncCleanupReviewButtons === "function") syncCleanupReviewButtons();
 }
 
 // Khi hàng đợi Tự động chạy nền: chỉ sửa dữ liệu, KHÔNG dựng lại UI (tránh cướp focus/nháy).
@@ -1116,6 +1150,9 @@ function cloneModel(s) {
     pages: s.pages.map((p) => ({
       ...p, // Includes pending reader slots, stable source IDs and indices.
       brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
+      ...(Object.hasOwn(p, "cleanManualStrokes")
+        ? { cleanManualStrokes: p.cleanManualStrokes ? structuredClone(p.cleanManualStrokes) : null }
+        : {}),
       keepOriginal: keepOriginalEnabled(p),
       thumb: null,
       regions: structuredClone(p.regions),
@@ -1153,6 +1190,7 @@ function renderAll() {
   if (state.display.compare) renderResult();
 }
 function applySnapshot(snap) {
+  if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage) closeCleanupReview(true);
   updateUndoUI();
   const previousActive = activePage();
   const nextPages = new Map(snap.pages.map((p) => [p.id, p]));
@@ -1175,6 +1213,9 @@ function applySnapshot(snap) {
     ...p, thumb: oldThumbs.get(p.id) || null,
     regions: structuredClone(p.regions),
     brushMask: p.brushMask ? structuredClone(p.brushMask) : null,
+    ...(Object.hasOwn(p, "cleanManualStrokes")
+      ? { cleanManualStrokes: p.cleanManualStrokes ? structuredClone(p.cleanManualStrokes) : null }
+      : {}),
   }));
   enforceTranslationFontPolicy();
   els.projectName.value = state.name || "";
@@ -1262,6 +1303,87 @@ function renderChaptersUI() {
   }
 }
 
+function cleanupRecoveryWarningMessages(project) {
+  const warnings = [];
+  for (const [chapterIndex, chapter] of (project?.chapters || []).entries()) {
+    for (const [pageIndex, page] of (chapter.pages || []).entries()) {
+      if (page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred ||
+          page.cleanupReviewRecoveryOmitted) {
+        warnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: bản sao lưu thiếu nền đã xoá chưa khôi phục được (hết thời gian đọc ảnh).`);
+      }
+    }
+  }
+  return warnings;
+}
+
+async function retryDeferredRecovery(project) {
+  const entries = project?.deferredRecovery || [];
+  if (!entries.length) return;
+  if (!confirm(`Có ${entries.length} trang chưa khôi phục được nền đã xoá do giới hạn thời gian đọc ảnh.\n\nOK = thử lại ngay (giới hạn 20 giây cho việc đọc ảnh, chưa tính thời gian giải nén file) · Cancel = bỏ qua và giữ bản sao lưu gốc.`)) return;
+  const budget = archiveDecodeBudget(decodeArchiveImage, { total: 20_000, perImage: 20_000 });
+  let restored = 0;
+  const recoveryKey = (page) => JSON.stringify({
+    review: (page.regions || []).map((region) => region.cleanupReview ?? null),
+    missing: page.cleanupReviewRecoveryMissing === true,
+    deferred: page.cleanupReviewRecoveryDeferred === true,
+    omitted: page.cleanupReviewRecoveryOmitted === true,
+  });
+  const finalize = async (failure = "") => {
+    if (!restored) {
+      if (failure) setStatus(failure);
+      return;
+    }
+    if (project !== state) return;
+    commitHistory();
+    try {
+      await persistProject(project);
+    } catch (err) {
+      reportAutosaveError(err);
+      setStatus(`Đã khôi phục nền cho ${restored} trang trong bộ nhớ nhưng chưa lưu được — hãy giữ bản sao lưu gốc và thử lưu lại.`);
+      return;
+    }
+    renderPages();
+    if (state.activeId) renderResult();
+    setStatus(failure || `Đã khôi phục nền đã xoá cho ${restored} trang từ bản sao lưu đang mở.`, false, !failure);
+  };
+  for (const item of entries) {
+    if (project !== state || budget.remaining <= 0) break;
+    const page = (project.chapters || []).flatMap((chapter) => chapter.pages || [])
+      .find((candidate) => candidate.id === item.pageId);
+    if (!page || !page.cleanupReviewRecoveryDeferred || page.cleanBlob) continue;
+    const startClean = page.cleanBlob, startKey = recoveryKey(page);
+    try {
+      const bytes = await item.entry.async("uint8array");
+      if (project !== state) break;
+      if (budget.remaining <= 0) break;
+      const blob = new Blob([bytes], { type: "image/png" });
+      const size = await budget(blob);
+      if (project !== state) break;
+      const current = (project.chapters || []).flatMap((chapter) => chapter.pages || [])
+        .find((candidate) => candidate.id === item.pageId);
+      if (!current || current.cleanBlob !== startClean ||
+          recoveryKey(current) !== startKey || !current.cleanupReviewRecoveryDeferred) {
+        continue;
+      }
+      if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+          size.width !== current.width || size.height !== current.height) {
+        throw new Error("Ảnh nền đã xoá có kích thước không khớp trang.");
+      }
+      current.cleanBlob = blob;
+      delete current.cleanupReviewRecoveryMissing;
+      delete current.cleanupReviewRecoveryDeferred;
+      delete current.cleanupReviewRecoveryOmitted;
+      dropCleanImage(current.id);
+      restored++;
+    } catch (err) {
+      if (err?.name === "TimeoutError") continue;
+      await finalize(`Không thử lại được nền đã xoá: ${err.message}`);
+      return;
+    }
+  }
+  await finalize();
+}
+
 async function activateProject(next, message = "", { rememberSelection = true } = {}) {
   if (!next) return;
   persistSoon.cancel();
@@ -1327,7 +1449,12 @@ async function activateProject(next, message = "", { rememberSelection = true } 
   if (state.display.compare) renderResult();
   resetHistory();
   if (rememberSelection) setLastProjectId(state.id).catch(() => {});
-  if (message) setStatus(message, false, true);
+  const recoveryWarnings = typeof cleanupRecoveryWarningMessages === "function"
+    ? cleanupRecoveryWarningMessages(state) : [];
+  if (recoveryWarnings.length) {
+    const warning = `Cảnh báo: ${recoveryWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`;
+    setStatus(message ? `${message} ${warning}` : warning);
+  } else if (message) setStatus(message, false, true);
   refreshIcons();
 }
 
@@ -2725,6 +2852,39 @@ function strokesToCanvas(page, crop) {
   for (const st of (page.brushMask && page.brushMask.strokes) || []) drawStrokePath(ctx, st, 1);
   return c;
 }
+function brushProtectWindow(page, maskCanvas) {
+  const ctx = maskCanvas?.getContext?.("2d");
+  if (!ctx?.getImageData) return null;
+  const data = ctx.getImageData(0, 0, page.width, page.height).data;
+  let minX = page.width, minY = page.height, maxX = -1, maxY = -1;
+  for (let y = 0; y < page.height; y++) for (let x = 0; x < page.width; x++) {
+    if (data[(y * page.width + x) * 4] <= 127) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (maxX < 0) return null;
+  return inpaintRasterWindow({
+    x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1,
+  }, page.width, page.height);
+}
+function brushTouchesKeptReview(page, rect) {
+  if (typeof cleanupReviewShapesOverlap !== "function" || typeof shapeFor !== "function") return false;
+  const shape = { kind: "rect", x: rect.x, y: rect.y, w: rect.w, h: rect.h, rot: 0 };
+  return (page.regions || []).some((region) => region.cleanupReview?.status === "kept" &&
+    cleanupReviewShapesOverlap(shape, region.cleanupReview.shape ?? shapeFor(region)));
+}
+function normalizeBrushBase(image, page) {
+  const width = image?.naturalWidth || image?.width;
+  const height = image?.naturalHeight || image?.height;
+  if (width === page.width && height === page.height) return image;
+  const canvas = document.createElement("canvas");
+  canvas.width = page.width;
+  canvas.height = page.height;
+  canvas.getContext("2d").drawImage(image, 0, 0, page.width, page.height);
+  return canvas;
+}
 function setBrushMode(on) {
   if (on && keepOriginalEnabled(activePage())) {
     setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dùng cọ tẩy.");
@@ -2788,11 +2948,19 @@ async function applyBrush() {
   setBusy(true);
   try {
     setStatus("Đang chuẩn bị xoá vùng đã tô…", true);
-    const base = brushCommitSource(!!page.cleanBlob) === "clean"
+    const rawBase = brushCommitSource(!!page.cleanBlob) === "clean"
       ? (await getCleanImage(page)).img
       : (await getPageImage(page)).img;
+    const base = typeof normalizeBrushBase === "function"
+      ? normalizeBrushBase(rawBase, page) : rawBase;
     if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
     const mask = strokesToCanvas(page);
+    const protectWindow = typeof brushProtectWindow === "function" ? brushProtectWindow(page, mask) : null;
+    if (protectWindow && typeof brushTouchesKeptReview === "function" &&
+        brushTouchesKeptReview(page, protectWindow)) {
+      setStatus("Nét cọ chạm vùng đã giữ bản gốc. Hoàn tác quyết định giữ hoặc tô tránh vùng đó.");
+      return;
+    }
     const out = await inpaintRaster(base, mask, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
@@ -2803,9 +2971,29 @@ async function applyBrush() {
     if (out) {
       const cleaned = await canvasToBlob(out, "image/png");
       if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
+      if (protectWindow && typeof brushTouchesKeptReview === "function" &&
+          brushTouchesKeptReview(page, protectWindow)) {
+        setStatus("Nét cọ chạm vùng đã giữ bản gốc trong lúc xử lý. Chưa thay đổi ảnh.");
+        return;
+      }
       if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
       page.cleanBlob = cleaned;
+      delete page.cleanupReviewRecoveryMissing;
+      delete page.cleanupReviewRecoveryDeferred;
       dropCleanImage(page.id);
+      if (page.brushMask?.strokes?.length) {
+        if (!Array.isArray(page.cleanManualStrokes)) page.cleanManualStrokes = [];
+        page.cleanManualStrokes.push(...JSON.parse(JSON.stringify(page.brushMask.strokes))
+          .map((stroke) => ({ ...stroke, protectBlur: true,
+            ...(protectWindow ? { protectWindow } : {}) })));
+      }
+      if (protectWindow && typeof invalidateOverlappingCleanupReviews === "function") {
+        invalidateOverlappingCleanupReviews(page, null, {
+          kind: "rect", x: protectWindow.x, y: protectWindow.y,
+          w: protectWindow.w, h: protectWindow.h, rot: 0,
+        });
+      }
+      if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
       page.brushMask = null;
       renderBrush();
       renderResult();
@@ -2850,8 +3038,14 @@ async function applyFlatBrush() {
     return b.x < crop.x + crop.w && b.x + b.w > crop.x &&
       b.y < crop.y + crop.h && b.y + b.h > crop.y;
   });
+  const touchesKeptReview = () => typeof brushTouchesKeptReview === "function" &&
+    brushTouchesKeptReview(page, crop);
   if (touchesKept()) {
     setStatus("Nét cọ ở sát vùng Giữ nguyên. Chưa thay đổi ảnh.");
+    return;
+  }
+  if (touchesKeptReview()) {
+    setStatus("Nét cọ ở sát vùng đã giữ bản gốc. Chưa thay đổi ảnh.");
     return;
   }
   const strokesKey = JSON.stringify(strokes);
@@ -2874,6 +3068,10 @@ async function applyFlatBrush() {
     const cleaned = await canvasToBlob(canvas, "image/png");
     if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
     if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+    if (touchesKeptReview()) {
+      setStatus("Nét cọ chạm vùng đã giữ bản gốc trong lúc xử lý. Chưa thay đổi ảnh.");
+      return;
+    }
 
     // Like Reset Page, use an exact before/after pair and cancel deferred
     // checkpoints so the first Undo restores the current raster and stroke.
@@ -2881,11 +3079,33 @@ async function applyFlatBrush() {
     const before = cloneModel(project);
     const after = { ...before, pages: [...before.pages] };
     const index = project.pages.indexOf(page);
-    after.pages[index] = { ...before.pages[index], cleanBlob: cleaned, brushMask: null };
+    after.pages[index] = {
+      ...before.pages[index],
+      cleanBlob: cleaned,
+      brushMask: null,
+      cleanManualStrokes: [
+        ...(before.pages[index].cleanManualStrokes || []),
+        ...JSON.parse(JSON.stringify(strokes)),
+      ],
+    };
     persistSoon.cancel();
     commitSoon.cancel();
     recordSnapshot(before);
     page.cleanBlob = cleaned;
+    delete page.cleanupReviewRecoveryMissing;
+    delete page.cleanupReviewRecoveryDeferred;
+    if (!Array.isArray(page.cleanManualStrokes)) page.cleanManualStrokes = [];
+    page.cleanManualStrokes.push(...JSON.parse(JSON.stringify(strokes))
+      .map((stroke) => ({ ...stroke, protectBlur: false })));
+    if (typeof invalidateOverlappingCleanupReviews === "function") {
+      invalidateOverlappingCleanupReviews(page, null, {
+        kind: "rect", x: crop.x, y: crop.y, w: crop.w, h: crop.h, rot: 0,
+      });
+    }
+    if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
+    after.pages[index].regions = JSON.parse(JSON.stringify(page.regions));
+    delete after.pages[index].cleanupReviewRecoveryMissing;
+    delete after.pages[index].cleanupReviewRecoveryDeferred;
     page.brushMask = null;
     recordSnapshot(after);
     projectDirty = true;
@@ -3294,6 +3514,7 @@ function toggleKeep() {
 
 document.addEventListener("keydown", (e) => {
   if (projectOpen.active) return;
+  if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage) return;
   const tag = document.activeElement?.tagName;
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
   const mod = e.metaKey || e.ctrlKey;
@@ -3344,6 +3565,14 @@ function select(id) {
 function deleteRegion(id) {
   const page = activePage();
   if (!page) return;
+  const target = page.regions.find((region) => region.id === id);
+  if (target?.cleanupReview?.status === "pending") {
+    setStatus("Vùng đang chờ duyệt nền — hãy dùng Duyệt nền để dùng kết quả, giữ bản gốc hoặc thử lại trước khi xoá vùng.");
+    return;
+  }
+  if (target?.cleanupReview?.status === "kept" && typeof confirm === "function" && !confirm(
+    "Vùng này đang được giữ bản gốc từ Duyệt nền. Xoá vùng sẽ bỏ quyết định giữ và lớp bảo vệ trước các thao tác xoá chữ/ cọ sau này.\n\nOK = vẫn xoá · Cancel = giữ lại.",
+  )) return;
   page.regions = page.regions.filter((r) => r.id !== id);
   if (selectedId === id) selectedId = null;
   renderOverlay();
@@ -3356,6 +3585,7 @@ function deleteRegion(id) {
 
 function renderRegionsList() {
   syncPageKeepUI();
+  renderCleanupReviewEntry();
   const page = activePage();
   els.regionList.innerHTML = "";
   if (!page || !page.regions.length) {
@@ -3437,7 +3667,7 @@ function renderFields() {
   els.fields.innerHTML = `
     <div class="inline-title">
       <label style="margin:0">Bản dịch</label>
-      <span class="cls">${escapeHtml(CLASS_LABEL_VI[r.cls] || r.cls)} · ${r.w}×${r.h}</span>
+<span class="cls">${escapeHtml(CLASS_LABEL_VI[r.cls] || r.cls)} · ${escapeHtml(String(r.w))}×${escapeHtml(String(r.h))}</span>
     </div>
     <div class="custom-row">
       <label><input type="checkbox" id="fldCustom" ${r.custom ? "checked" : ""}/> Tùy chỉnh riêng khung này</label>
@@ -4048,12 +4278,23 @@ async function runDetect(pageArg, { canPublish } = {}) {
     setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi nhận diện.");
     return;
   }
-  const { img } = await getPageImage(page);
-  if (canPublish && !canPublish()) return false;
+  if (typeof cleanupReviewRegions === "function" && cleanupReviewRegions(page).length) {
+    setStatus("Còn vùng đang chờ duyệt nền — hãy dùng Duyệt nền trước khi nhận diện lại.");
+    return;
+  }
+  const hasKeptReview = typeof cleanupReviewRegions === "function" &&
+    (page.regions || []).some((region) => region.cleanupReview?.status === "kept");
+  if (hasKeptReview && typeof confirm === "function" && !confirm(
+    "Nhận diện lại sẽ thay danh sách vùng và bỏ bảo vệ các vùng đã giữ bản gốc từ Duyệt nền.\n\nOK = tiếp tục · Cancel = quay lại.",
+  )) return;
+  const startImageBlob = page.imageBlob;
+  const startCleanBlob = page.cleanBlob;
   const t0 = performance.now();
   setBusy(true);
-  setStatus("Đang tải model nhận diện…", true);
   try {
+    const { img } = await getPageImage(page);
+    if (canPublish && !canPublish()) return false;
+    setStatus("Đang tải model nhận diện…", true);
     const dets = await detect(img, {
       threshold: Number(els.threshold.value),
       onProgress: ({ phase, ratio }) => {
@@ -4063,6 +4304,11 @@ async function runDetect(pageArg, { canPublish } = {}) {
     });
     setStatus(`Nhận diện xong: ${dets.length} đối tượng. Đang tạo vùng…`, true);
     if (canPublish && !canPublish()) return false;
+    if (page.imageBlob !== startImageBlob || page.cleanBlob !== startCleanBlob ||
+        (typeof cleanupReviewRegions === "function" && cleanupReviewRegions(page).length)) {
+      setStatus("Trang đã thay đổi trong lúc nhận diện — chưa thay thế vùng. Hãy thử lại.");
+      return false;
+    }
     const splitDets = splitImageTextDetectionRows(img, dets);
     const regions = buildRegions(splitDets);
     regions.forEach(applyGlobalToRegion);
@@ -4930,12 +5176,14 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     return { cancelled: true };
   }
   const tInpaint0 = performance.now();
+  const cleanupReturnFocus = typeof document !== "undefined" ? document.activeElement : null;
+  let reviewRollback = null;
   setBusy(true);
   try {
     setStatus("Đang kiểm tra vùng chữ cần xoá…", true);
     const { img } = await getPageImage(page);
     if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
-    const { canvas, processed, skipped, flat, fallback } = await inpaintImage(img, page.regions, {
+    const { canvas, processed, skipped, flat, fallback, outcomes = [] } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
         if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
         else if (phase === "cache") setStatus("Model đã có trong cache.", true);
@@ -4943,31 +5191,95 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
         else setStatus("Đang khởi tạo model xoá chữ…", true);
       },
     });
+    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    const reviewCount = outcomes.filter((outcome) => outcome?.review).length;
+    const automaticSkips = automatic && skipped >= 1;
+    const publishesNewRaster = processed > 0 && !automaticSkips &&
+      !(automatic && reviewCount > 0);
+    const keepsOldMarkers = !publishesNewRaster && !!cleanBlob;
+    const applyWithheldMarkers = () => {
+      if (keepsOldMarkers || typeof recordCleanupReviewOutcomes !== "function") return false;
+      const beforeMarkers = JSON.stringify(page.regions.map((region) => region.cleanupReview ?? null));
+      reviewRollback = {
+        regions: page.regions.slice(),
+        markers: page.regions.map((region) => region.cleanupReview ?? null),
+        cleanBlob,
+      };
+      recordCleanupReviewOutcomes(page, outcomes, { applied: false });
+      return JSON.stringify(page.regions.map((region) => region.cleanupReview ?? null)) !== beforeMarkers;
+    };
     // A partial automatic raster would suppress all future retries, because
-    // cleanBlob is also the only evidence of prior manual brush edits.
+    // cleanBlob is also the only evidence of prior manual brush edits. An
+    // uncertain automatic result stays untouched and waits for manual review.
     if (!processed || (automatic && skipped > 0)) {
-      if (skipped) setStatus(`Giữ nguyên nền đang lưu: ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+      const markersChanged = applyWithheldMarkers();
+      if ((reviewCount || markersChanged) && !keepsOldMarkers) {
+        if (automatic && reviewCount && typeof clearCleanupRetry === "function") clearCleanupRetry(page);
+        if (typeof renderRegionsList === "function") renderRegionsList();
+        schedulePersist();
+        if (reviewCount && !automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
+      }
+      if (keepsOldMarkers) {
+        const failedCount = Math.max(skipped, reviewCount);
+        if (failedCount) setStatus(`Không tạo được vùng xoá mới cho ${failedCount} vùng. Giữ nguyên nền và quyết định cũ; hãy dùng Cọ tẩy hoặc chạy lại Xoá chữ AI khi vùng đã sẵn sàng.`);
+        else setStatus("Không có vùng nào cần xoá chữ.");
+      } else if (skipped) setStatus(`Giữ nguyên nền đang lưu: ${skipped} vùng khó tách chữ. ${reviewCount ? "Hãy mở Duyệt nền để xem đề xuất." : "Có thể dùng Cọ tẩy."}`);
+      else if (reviewCount) setStatus(`Giữ nguyên nền đang lưu: ${reviewCount} vùng cần duyệt đề xuất xoá chữ.`);
       else setStatus("Không có vùng nào cần xoá chữ.");
-      return { skipped, processed };
+      if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
+      return { skipped, processed, review: reviewCount };
+    }
+    if (automatic && reviewCount > 0) {
+      applyWithheldMarkers();
+      if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
+      if (typeof renderRegionsList === "function") renderRegionsList();
+      schedulePersist();
+      setStatus(`Giữ nguyên nền đang lưu: ${reviewCount} vùng cần duyệt đề xuất xoá chữ.`);
+      if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
+      return { skipped, processed, review: reviewCount };
     }
     const cleaned = await canvasToBlob(canvas, "image/png");
     if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
     if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
     page.cleanBlob = cleaned;
+    delete page.cleanupReviewRecoveryMissing;
+    delete page.cleanupReviewRecoveryDeferred;
+    delete page.cleanManualStrokes;
+    delete page.cleanupReviewHistoryLost;
+    if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
     dropCleanImage(page.id);
+    if (typeof recordCleanupReviewOutcomes === "function") {
+      recordCleanupReviewOutcomes(page, outcomes, { applied: true });
+    }
+    if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
     schedulePersist();
     if (!bgMode) {
       renderPages();
       renderResult();
     }
+    if (typeof renderRegionsList === "function") renderRegionsList();
     const epI = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
-    if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
+    if (reviewCount) {
+      setStatus(`Đã xoá ${processed} vùng; ${reviewCount} vùng cần duyệt nền.`);
+      if (!automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
+    } else if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
     else if (fallback) setStatus(`Đã xoá chữ ${processed} vùng (${fallback} vùng dùng vùng chữ đầy đủ để không còn sót chữ gốc).`, false, true);
     else if (flat) setStatus(`Đã xoá ${processed} vùng (${flat} nền phẳng, ${processed - flat} LaMa).`, false, true);
     else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
-    return { skipped, processed };
+    return { skipped, processed, review: reviewCount };
   } catch (err) {
     console.error(err);
+    if (reviewRollback && state.pages.includes(page) && page.cleanBlob === reviewRollback.cleanBlob) {
+      for (const [index, region] of reviewRollback.regions.entries()) {
+        if (!page.regions.includes(region)) continue;
+        const previous = reviewRollback.markers[index];
+        if (previous == null) delete region.cleanupReview;
+        else region.cleanupReview = previous;
+      }
+      if (typeof renderRegionsList === "function") renderRegionsList();
+      if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
+      if (typeof schedulePersist === "function") schedulePersist();
+    }
     setStatus(`Lỗi xoá chữ: ${err.message}`);
     return { failed: true };
   } finally {
@@ -4983,9 +5295,18 @@ function undoInpaint() {
     return;
   }
   page.cleanBlob = null;
+  delete page.cleanupReviewRecoveryMissing;
+  delete page.cleanupReviewRecoveryDeferred;
+  delete page.cleanupReviewRecoveryOmitted;
+  delete page.cleanManualStrokes;
+  delete page.cleanupReviewHistoryLost;
+  if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
+  if (typeof clearCleanupReview === "function") clearCleanupReview(page);
+  if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage === page) closeCleanupReview(true);
   dropCleanImage(page.id);
   schedulePersist();
   renderPages();
+  renderOverlay();
   renderResult();
   setStatus("Đã bỏ nền đã xoá chữ, quay lại ảnh gốc.", false, true);
 }
@@ -4999,11 +5320,20 @@ function restorePageClean(pageId) {
   const n = pageNumber(pageId);
   if (!confirm(`Phục hồi ảnh gốc cho trang ${n}?\n\nGỡ nền đã xoá chữ AI và nét cọ (giữ nguyên vùng nhận diện và bản dịch).`)) return;
   page.cleanBlob = null;
+  delete page.cleanupReviewRecoveryMissing;
+  delete page.cleanupReviewRecoveryDeferred;
+  delete page.cleanupReviewRecoveryOmitted;
+  delete page.cleanManualStrokes;
+  delete page.cleanupReviewHistoryLost;
+  if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
   page.brushMask = null;
+  if (typeof clearCleanupReview === "function") clearCleanupReview(page);
+  if (typeof cleanupReviewPage !== "undefined" && cleanupReviewPage === page) closeCleanupReview(true);
   dropCleanImage(page.id);
   schedulePersist();
   renderPages();
   if (state.activeId === pageId) {
+    renderOverlay();
     renderResult();
     renderBrush();
   }
@@ -5060,14 +5390,61 @@ function confirmProfileReviewForExport(chapters, label) {
   return true;
 }
 
+function pendingCleanupReviewRegions(chapters) {
+  const pending = [];
+  for (const chapter of chapters || []) {
+    for (const page of chapter.pages || []) {
+      if (page.pending || keepOriginalEnabled(page)) continue;
+      for (const region of page.regions || []) {
+        if (region.cleanupReview?.status === "pending") pending.push(region);
+      }
+    }
+  }
+  return pending;
+}
+
+function confirmCleanupReviewForExport(chapters, label) {
+  const pending = pendingCleanupReviewRegions(chapters);
+  const incomplete = chapters.flatMap((chapter) => chapter.pages || []).filter((page) =>
+    !page.pending && (page.cleanupReviewRecoveryMissing ||
+      page.cleanupReviewRecoveryDeferred || page.cleanupReviewRecoveryOmitted));
+  if (!pending.length && !incomplete.length) return true;
+  if (!pending.length) {
+    return confirm(`Trước khi ${label}, ${incomplete.length} trang được khôi phục một phần từ bản sao lưu: nền đã xoá (và có thể cả chỉnh sửa cọ) chưa được khôi phục.\n\nOK = xuất ảnh dù thiếu dữ liệu này · Cancel = dừng xuất để giữ bản sao lưu gốc và thử khôi phục lại.`);
+  }
+  const applied = pending.filter((region) => region.cleanupReview?.applied === true).length;
+  const unverified = pending.filter((region) =>
+    region.cleanupReview?.imported === true || region.cleanupReview?.unverifiedRaster === true).length;
+  const message = `Trước khi ${label}, còn ${pending.length} vùng xoá nền chưa được duyệt.\n` +
+    `${applied} vùng đang dùng đề xuất đã áp dụng nhưng chưa được bạn chấp nhận.\n\n` +
+    (unverified
+      ? `${unverified} vùng nhập từ bản sao lưu hoặc bị thay đổi cục bộ có thể vẫn còn nền đã xoá chưa được xác minh — ảnh xuất có thể chứa nội dung xoá chưa được duyệt.\n\n`
+      : "") +
+    (incomplete.length
+      ? `${incomplete.length} trang được khôi phục một phần từ bản sao lưu vẫn thiếu nền đã xoá/chỉnh sửa cọ chưa khôi phục được.\n\n`
+      : "") +
+    `OK = xuất ảnh với ngoại lệ (không thay đổi quyết định đã lưu) · Cancel = dừng xuất; chọn trang có vùng chờ duyệt và mở Duyệt nền.`;
+  return confirm(message);
+}
+
 async function exportPng() {
   const project = state;
   const page = activePage();
-  if (!page) return;
+  if (!page || busy || (typeof projectOpen !== "undefined" && projectOpen.active)) return;
+  if (!confirmCleanupReviewForExport([{ pages: [page] }], "xuất PNG")) return;
   if (!confirmProfileReviewForExport([{ pages: [page] }], "xuất PNG")) return;
-  const canContinue = () => state === project && project.pages.includes(page);
+  const raster = page.cleanBlob;
+  const reviewKey = () => JSON.stringify({
+    regions: (page.regions || []).map((region) => region.cleanupReview ?? null),
+    recovery: [page.cleanupReviewRecoveryMissing, page.cleanupReviewRecoveryDeferred,
+      page.cleanupReviewRecoveryOmitted],
+  });
+  const startReviewKey = reviewKey();
+  const canContinue = () => state === project && project.pages.includes(page) &&
+    page.cleanBlob === raster && reviewKey() === startReviewKey;
   const suffix = pageRenderPolicy(page).keepOriginal ? "original" : "translated";
   const filename = `${baseName(project.name || "manga")}_${baseName(page.name)}.${suffix}.png`;
+  setBusy(true);
   try {
     const blob = await encodePagePng(page, globalTextStyle().size);
     if (!canContinue()) return;
@@ -5075,6 +5452,8 @@ async function exportPng() {
     setStatus("Đã xuất PNG.", false, true);
   } catch (err) {
     if (canContinue()) setStatus(`Lỗi xuất PNG: ${err.message}`);
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -5084,10 +5463,23 @@ async function exportZipChapters(chapters, filename, label) {
     .filter((page) => !page.pending)
     .map((page, index) => ({ page, chapter, indexInChapter: index })));
   if (!jobs.length || busy) return;
+  if (!confirmCleanupReviewForExport(chapters, label.toLowerCase())) return;
   if (!confirmProfileReviewForExport(chapters, label.toLowerCase())) return;
+  const reviewKey = (page) => JSON.stringify({
+    regions: (page.regions || []).map((region) => region.cleanupReview ?? null),
+    recovery: [page.cleanupReviewRecoveryMissing, page.cleanupReviewRecoveryDeferred,
+      page.cleanupReviewRecoveryOmitted],
+  });
+  for (const job of jobs) {
+    job.imageBlob = job.page.imageBlob;
+    job.cleanBlob = job.page.cleanBlob;
+    job.reviewKey = reviewKey(job.page);
+  }
   const canContinue = () => {
     if (state !== project) return false;
-    return jobs.every(({ page, chapter }) => project.chapters.includes(chapter) && chapter.pages.includes(page));
+    return jobs.every(({ page, chapter, imageBlob, cleanBlob, reviewKey: startReviewKey }) =>
+      project.chapters.includes(chapter) && chapter.pages.includes(page) &&
+      page.imageBlob === imageBlob && page.cleanBlob === cleanBlob && reviewKey(page) === startReviewKey);
   };
   const cancelCheck = () => {
     if (canContinue()) return true;
@@ -5417,6 +5809,617 @@ function openUrlModal() {
 function closeUrlModal() {
   els.urlModal.classList.add("hidden");
 }
+
+const CLEANUP_REVIEW_REASON_TEXT = {
+  "fallback-mask": "Không tách được mặt nạ bám nét; đề xuất xoá theo ô chữ.",
+  "legacy-conflict": "Mặt nạ bám nét chạm nét vẽ được bảo vệ.",
+  "no-supported-mask": "Không tạo được mặt nạ an toàn.",
+  "invalid-window": "Vùng cần tái tạo không hợp lệ.",
+  "empty-model-mask": "Mặt nạ đưa vào model bị rỗng.",
+  "composite-failed": "Không ghép được kết quả tái tạo.",
+};
+
+let cleanupReviewPage = null;
+let cleanupReviewPreviousFocus = null;
+let cleanupReviewRenderToken = 0;
+
+function cleanupReviewRegions(page = activePage()) {
+  return (page?.regions || []).filter((region) => region.cleanupReview?.status === "pending");
+}
+
+function clearCleanupReview(page) {
+  for (const region of page?.regions || []) delete region.cleanupReview;
+  if (typeof renderCleanupReviewEntry === "function") renderCleanupReviewEntry();
+}
+
+function refreshCleanupReviewPreview() {
+  if (bgMode) return;
+  if (typeof renderOverlay === "function") renderOverlay();
+  if (state.display && state.display.compare && typeof renderResult === "function") renderResult();
+}
+
+function renderCleanupReviewEntry() {
+  const button = els.btnCleanupReview;
+  if (!button) return;
+  const pending = cleanupReviewRegions(activePage()).length;
+  button.classList.toggle("hidden", pending === 0);
+  button.textContent = `Duyệt nền (${pending})`;
+  button.disabled = busy || projectOpen.active;
+}
+
+function syncCleanupReviewButtons() {
+  els.cleanupReviewList?.querySelectorAll("button[data-cleanup-action]").forEach((button) => {
+    button.disabled = busy || projectOpen.active ||
+      (button.dataset.requiresApplied === "true" && button.dataset.applied !== "true") ||
+      (button.dataset.requiresPreview === "true" && button.dataset.previewReady !== "true") ||
+      (button.dataset.requiresBaseline === "true" && !cleanupReviewPage?.cleanBlob);
+  });
+  renderCleanupReviewEntry();
+}
+
+function setCleanupReviewStatus(message = "", error = false) {
+  if (!els.cleanupReviewStatus) return;
+  els.cleanupReviewStatus.textContent = message;
+  els.cleanupReviewStatus.classList.toggle("error", error);
+}
+
+function cleanupReviewReason(reason) {
+  return CLEANUP_REVIEW_REASON_TEXT[reason] || "Thuật toán chưa chắc chắn ở vùng này.";
+}
+
+function cleanupReviewRasterMask(crop, draw) {
+  const canvas = document.createElement("canvas");
+  canvas.width = crop.w;
+  canvas.height = crop.h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "#fff";
+  ctx.translate(-crop.x, -crop.y);
+  draw(ctx);
+  const data = ctx.getImageData(0, 0, crop.w, crop.h).data;
+  const mask = new Uint8Array(crop.w * crop.h);
+  for (let p = 0; p < mask.length; p++) mask[p] = data[p * 4 + 3] ? 1 : 0;
+  return mask;
+}
+
+function cleanupReviewShapeCovers(page, oldShape, newShape) {
+  const bounds = cleanupReviewShapeBounds(oldShape);
+  if (!bounds) return false;
+  const x = Math.max(0, Math.floor(bounds.x));
+  const y = Math.max(0, Math.floor(bounds.y));
+  const right = Math.min(page.width, Math.ceil(bounds.x + bounds.w));
+  const bottom = Math.min(page.height, Math.ceil(bounds.y + bounds.h));
+  if (right <= x || bottom <= y) return false;
+  const crop = { x, y, w: right - x, h: bottom - y };
+  const oldMask = cleanupReviewRasterMask(crop, (ctx) => {
+    pathShape(ctx, oldShape);
+    ctx.fill();
+  });
+  const newMask = cleanupReviewRasterMask(crop, (ctx) => {
+    pathShape(ctx, newShape);
+    ctx.fill();
+  });
+  for (let p = 0; p < oldMask.length; p++) if (oldMask[p] && !newMask[p]) return false;
+  return true;
+}
+
+function cleanupReviewManualMask(page, crop) {
+  const strokes = Array.isArray(page.cleanManualStrokes) ? page.cleanManualStrokes : [];
+  if (!strokes.length) return null;
+  let mask = null;
+  const add = (draw) => {
+    const next = cleanupReviewRasterMask(crop, draw);
+    if (!mask) mask = next;
+    else for (let p = 0; p < mask.length; p++) if (next[p]) mask[p] = 1;
+  };
+  const windows = strokes.filter((stroke) =>
+    [stroke?.protectWindow?.x, stroke?.protectWindow?.y, stroke?.protectWindow?.w,
+      stroke?.protectWindow?.h].every(Number.isFinite) && stroke.protectWindow.w > 0 &&
+    stroke.protectWindow.h > 0);
+  if (windows.length) add((ctx) => {
+    ctx.fillStyle = "#fff";
+    for (const stroke of windows) ctx.fillRect(
+      stroke.protectWindow.x, stroke.protectWindow.y, stroke.protectWindow.w, stroke.protectWindow.h);
+  });
+  const windowed = new Set(windows);
+  for (const blurred of [false, true]) {
+    const part = strokes.filter((stroke) => !windowed.has(stroke) &&
+      (stroke?.protectBlur === true) === blurred);
+    if (!part.length) continue;
+    add((ctx) => {
+      if (blurred) ctx.filter = "blur(4px)";
+      for (const stroke of part) drawStrokePath(ctx, stroke, 1);
+      if (blurred) ctx.filter = "none";
+    });
+  }
+  return mask;
+}
+
+function cleanupReviewProtectMask(page, region, crop) {
+  let mask = cleanupReviewManualMask(page, crop);
+  for (const other of page.regions || []) {
+    if (other === region || other.cleanupReview?.status !== "kept") continue;
+    const otherShape = other.cleanupReview.shape ?? shapeFor(other);
+    const kept = cleanupReviewRasterMask(crop, (ctx) => {
+      pathShape(ctx, otherShape);
+      ctx.fill();
+    });
+    if (!mask) mask = kept;
+    else for (let p = 0; p < mask.length; p++) if (kept[p]) mask[p] = 1;
+  }
+  return mask;
+}
+
+function cleanupReviewImageData(image, crop) {
+  const canvas = document.createElement("canvas");
+  canvas.width = crop.w;
+  canvas.height = crop.h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+  return ctx.getImageData(0, 0, crop.w, crop.h).data;
+}
+
+function cleanupReviewImageAtPage(image, page) {
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  if (width === page.width && height === page.height) return image;
+  const canvas = document.createElement("canvas");
+  canvas.width = page.width;
+  canvas.height = page.height;
+  canvas.getContext("2d").drawImage(image, 0, 0, page.width, page.height);
+  return canvas;
+}
+
+function cleanupReviewComposedCanvas(page, region, baseImage, patchImage, shape) {
+  const crop = cleanupReviewShapeCrop(page, shape);
+  if (!crop || !shape) return null;
+  const mask = cleanupReviewRasterMask(crop, (ctx) => {
+    pathShape(ctx, shape);
+    ctx.fill();
+  });
+  const protect = cleanupReviewProtectMask(page, region, crop);
+  const base = cleanupReviewImageData(baseImage, crop);
+  const patch = cleanupReviewImageData(patchImage, crop);
+  const merged = mergeCleanupReviewPixels(
+    base,
+    patch,
+    mask,
+    protect,
+  );
+  let changed = false;
+  let compared = 0;
+  let candidatePresent = true;
+  for (let p = 0; p < merged.length; p++) {
+    if (merged[p] !== base[p]) { changed = true; break; }
+  }
+  for (let p = 0; p < mask.length; p++) {
+    if (!mask[p] || (protect && protect[p])) continue;
+    compared++;
+    const k = p * 4;
+    if (base[k] !== patch[k] || base[k + 1] !== patch[k + 1] ||
+        base[k + 2] !== patch[k + 2] || base[k + 3] !== patch[k + 3]) {
+      candidatePresent = false;
+    }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = page.width;
+  canvas.height = page.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(baseImage, 0, 0, page.width, page.height);
+  ctx.putImageData(new ImageData(merged, crop.w, crop.h), crop.x, crop.y);
+  return { canvas, changed, candidatePresent: compared > 0 && candidatePresent };
+}
+
+function applyCleanupReviewMutation(project, before, mutate) {
+  persistSoon.cancel();
+  commitSoon.cancel();
+  recordSnapshot(before);
+  mutate();
+  recordSnapshot(cloneModel(project));
+  projectDirty = true;
+  void persistProject(project).catch(reportAutosaveError);
+}
+
+function cleanupReviewCard(page, region, index) {
+  const card = document.createElement("div");
+  card.className = "cleanup-review-card";
+  card.dataset.regionId = region.id;
+  const head = document.createElement("div");
+  head.className = "cleanup-review-card-head";
+  const title = document.createElement("span");
+  title.className = "title";
+  title.textContent = `Vùng ${index + 1} · ${(region.source || "").trim() || CLASS_LABEL_VI[region.cls] || "Vùng chữ"}`;
+  const reason = document.createElement("span");
+  reason.className = "reason";
+  reason.textContent = cleanupReviewReason(region.cleanupReview?.reason);
+  head.append(title, reason);
+
+  const figures = document.createElement("div");
+  figures.className = "cleanup-review-figures";
+  const figure = (label) => {
+    const wrap = document.createElement("figure");
+    wrap.className = "cleanup-review-figure";
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-label", label);
+    const caption = document.createElement("figcaption");
+    caption.textContent = label;
+    wrap.append(canvas, caption);
+    figures.append(wrap);
+    return canvas;
+  };
+  const originalCanvas = figure("Ảnh gốc");
+  const maskCanvas = figure(region.cleanupReview?.shape ? "Vùng đề xuất" : "Chưa có mặt nạ đề xuất");
+  const applied = region.cleanupReview?.applied === true && Boolean(page.cleanBlob) &&
+    Boolean(region.cleanupReview?.shape);
+  const resultCanvas = figure(applied
+    ? "Kết quả hiện tại"
+    : (page.cleanBlob ? "Nền hiện tại (chưa áp dụng đề xuất)" : "Chưa áp dụng — ảnh gốc"));
+
+  const actions = document.createElement("div");
+  actions.className = "cleanup-review-actions";
+  for (const [action, label, primary] of [
+    ["keep", "Giữ bản gốc", false],
+    ["retry", "Thử lại trên bản sao", false],
+    ["accept", "Dùng kết quả", true],
+  ]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.cleanupAction = action;
+    button.textContent = label;
+    if (primary) button.className = "primary";
+    if (action === "accept") {
+      button.dataset.requiresApplied = "true";
+      button.dataset.applied = String(applied);
+      button.dataset.requiresPreview = "true";
+      button.dataset.previewReady = "false";
+      if (!applied) button.title = "Đề xuất chưa được áp dụng. Hãy chạy “Xoá chữ AI” hoặc “Thử lại trên bản sao” trước.";
+    }
+    if (action === "retry") {
+      button.dataset.requiresBaseline = "true";
+      if (!page.cleanBlob) button.title = "Chạy “Xoá chữ AI” để có nền sạch trước khi thử lại.";
+    }
+    actions.append(button);
+  }
+  card.append(head, figures, actions);
+  return { card, originalCanvas, maskCanvas, resultCanvas };
+}
+
+async function paintCleanupReviewCard(page, region, canvases, token) {
+  const original = (await getPageImage(page)).img;
+  const clean = page.cleanBlob
+    ? cleanupReviewImageAtPage((await getCleanImage(page)).img, page)
+    : original;
+  if (token !== cleanupReviewRenderToken || cleanupReviewPage !== page ||
+      !page.regions.includes(region)) return false;
+  const crop = cleanupReviewShapeCrop(page, region.cleanupReview?.shape) ||
+    cleanupReviewCrop(page, region);
+  if (!crop) return false;
+  const paint = (canvas, image, overlay) => {
+    canvas.width = crop.w;
+    canvas.height = crop.h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+    if (!overlay || !region.cleanupReview?.shape) return;
+    ctx.save();
+    ctx.translate(-crop.x, -crop.y);
+    ctx.fillStyle = "rgba(225, 29, 72, 0.5)";
+    pathShape(ctx, region.cleanupReview.shape);
+    ctx.fill();
+    ctx.restore();
+  };
+  paint(canvases.originalCanvas, original, false);
+  paint(canvases.maskCanvas, original, true);
+  paint(canvases.resultCanvas, clean, false);
+  return true;
+}
+
+async function renderCleanupReview() {
+  const page = cleanupReviewPage;
+  const token = ++cleanupReviewRenderToken;
+  if (!page || !state.pages.includes(page) || keepOriginalEnabled(page)) {
+    closeCleanupReview(true);
+    return;
+  }
+  const pending = cleanupReviewRegions(page);
+  if (!pending.length) {
+    const empty = document.createElement("p");
+    empty.className = "cleanup-review-empty";
+    empty.textContent = "Không còn vùng nào cần duyệt nền.";
+    els.cleanupReviewList.replaceChildren(empty);
+    syncCleanupReviewButtons();
+    if (els.cleanupReviewModal.contains(document.activeElement) ||
+        document.activeElement === document.body) {
+      els.cleanupReviewDone?.focus({ preventScroll: true });
+    }
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  const cards = [];
+  for (const region of pending) {
+    const index = page.regions.indexOf(region);
+    const card = cleanupReviewCard(page, region, index);
+    fragment.append(card.card);
+    cards.push({ region, canvases: card });
+  }
+  els.cleanupReviewList.replaceChildren(fragment);
+  syncCleanupReviewButtons();
+  if (!els.cleanupReviewModal.contains(document.activeElement)) {
+    els.cleanupReviewModal.querySelector(".modal-box")?.focus({ preventScroll: true });
+  }
+  const painted = await Promise.all(cards.map(async ({ region, canvases }) => {
+    try {
+      return (await paintCleanupReviewCard(page, region, canvases, token)) === true;
+    } catch (err) {
+      console.error(err);
+      return false;
+    }
+  }));
+  if (token !== cleanupReviewRenderToken || cleanupReviewPage !== page) return;
+  for (const [index, { canvases }] of cards.entries()) {
+    const accept = canvases.card.querySelector('button[data-cleanup-action="accept"]');
+    if (accept && painted[index]) {
+      accept.dataset.previewReady = "true";
+      canvases.card.dataset.previewReady = "true";
+    }
+  }
+  syncCleanupReviewButtons();
+  if (painted.some((ok) => !ok)) {
+    setCleanupReviewStatus("Không hiển thị được đầy đủ ảnh xem trước cho một vùng; chưa thể dùng kết quả ở vùng đó.", true);
+  }
+}
+
+function openCleanupReview(pageArg = null, returnFocus = null) {
+  const page = pageArg || activePage();
+  if (!page || !state.pages.includes(page) || keepOriginalEnabled(page)) return;
+  let active = returnFocus || document.activeElement;
+  const inspector = document.getElementById("inspector");
+  const pagesDrawer = document.getElementById("pages");
+  const inspectorOpen = !!inspector?.classList.contains("open");
+  const pagesOpen = !!pagesDrawer?.classList.contains("open");
+  if (inspectorOpen && active && inspector.contains(active)) active = els.btnToggleInspector || null;
+  else if (pagesOpen && active && pagesDrawer.contains(active)) active = els.btnTogglePages || null;
+  if (inspectorOpen || pagesOpen) closeDrawers();
+  cleanupReviewPreviousFocus = active && active !== document.body &&
+    typeof active.focus === "function" ? active : null;
+  cleanupReviewPage = page;
+  cleanupReviewRenderToken++;
+  setCleanupReviewStatus("");
+  els.cleanupReviewModal?.classList.remove("hidden");
+  els.cleanupReviewModal?.querySelector(".modal-box")?.focus({ preventScroll: true });
+  void renderCleanupReview();
+}
+
+function closeCleanupReview(force = false) {
+  if (!els.cleanupReviewModal || els.cleanupReviewModal.classList.contains("hidden")) return;
+  if (!force && busy) return;
+  const previous = cleanupReviewPreviousFocus;
+  cleanupReviewPreviousFocus = null;
+  els.cleanupReviewModal.classList.add("hidden");
+  cleanupReviewPage = null;
+  cleanupReviewRenderToken++;
+  setCleanupReviewStatus("");
+  if (previous && document.contains(previous) && typeof previous.focus === "function") {
+    previous.focus({ preventScroll: true });
+  }
+}
+
+function acceptCleanupReview(region) {
+  const page = cleanupReviewPage;
+  if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
+      region.cleanupReview?.status !== "pending") return;
+  if (region.cleanupReview.applied !== true || !page.cleanBlob || !region.cleanupReview.shape) {
+    setCleanupReviewStatus("Đề xuất này chưa được áp dụng. Hãy chạy “Xoá chữ AI” hoặc thử lại trên bản sao trước.", true);
+    return;
+  }
+  const card = [...(els.cleanupReviewList?.querySelectorAll(".cleanup-review-card") || [])]
+    .find((element) => element.dataset.regionId === region.id);
+  if (!card || card.dataset.previewReady !== "true") {
+    setCleanupReviewStatus("Đang hiển thị ảnh xem trước — hãy đợi tải xong trước khi dùng kết quả.", true);
+    return;
+  }
+  const project = state;
+  const before = cloneModel(project);
+  applyCleanupReviewMutation(project, before, () => {
+    region.cleanupReview = { ...region.cleanupReview, status: "accepted", unverifiedRaster: false };
+  });
+  renderRegionsList();
+  void renderCleanupReview();
+  setStatus("Đã dùng kết quả xoá chữ cho vùng đang duyệt.", false, true);
+}
+
+async function cleanupReviewCleanImageForPage(page) {
+  const clean = (await getCleanImage(page)).img;
+  const width = clean.naturalWidth || clean.width;
+  const height = clean.naturalHeight || clean.height;
+  if (!Number.isSafeInteger(page.width) || !Number.isSafeInteger(page.height) ||
+      width !== page.width || height !== page.height) {
+    throw new Error("Nền đã xoá của trang có kích thước khác ảnh gốc. Hãy chạy “Xoá chữ AI” hoặc nhập lại trang có nền đã xoá cùng kích thước.");
+  }
+  return clean;
+}
+
+async function keepCleanupReviewOriginal(region) {
+  const page = cleanupReviewPage;
+  if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
+      region.cleanupReview?.status !== "pending") return;
+  if (page.cleanupReviewHistoryLost && !confirm(
+    "Bản sao lưu này có chỉnh sửa cọ nhưng lịch sử bảo vệ không thể xác minh. Tiếp tục khôi phục có thể ghi đè chỉnh sửa tay trên vùng chồng nhau.\n\nOK = tiếp tục · Cancel = quay lại.",
+  )) return;
+  const project = state;
+  const before = cloneModel(project);
+  const imageBlob = page.imageBlob;
+  const cleanBlob = page.cleanBlob;
+  setBusy(true);
+  setCleanupReviewStatus("Đang khôi phục ảnh gốc cho vùng đang chọn…");
+  let message = "";
+  let error = false;
+  try {
+    if (region.cleanupReview.imported) {
+      const archivedGeometry = region.cleanupReview.archivedGeometry;
+      if (!archivedGeometry || archivedGeometry !== cleanupReviewRegionGeometry(region)) {
+        throw new Error("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ để tạo lại quyết định.");
+      }
+      const archivedShape = region.cleanupReview.archivedShape;
+      if (page.cleanBlob && archivedShape) {
+        const candidateShape = region.cleanupReview.shape ?? shapeFor(region);
+        if (!isValidCleanupReviewShape(archivedShape)) {
+          throw new Error("Dữ liệu hình vùng xoá cũ của bản sao lưu không hợp lệ. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ.");
+        }
+        if (!cleanupReviewShapeCovers(page, archivedShape, candidateShape)) {
+          throw new Error("Không xác nhận được vùng khôi phục bao phủ toàn bộ vùng xoá cũ của bản sao lưu. Hãy phục hồi ảnh gốc của trang nếu có nền/nét cọ hoặc chạy “Xoá chữ AI” để tạo lại đề xuất.");
+        }
+      }
+    }
+    let restored = null;
+    const shape = region.cleanupReview.shape ?? shapeFor(region);
+    if (page.cleanBlob) {
+      const original = (await getPageImage(page)).img;
+      const clean = cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page);
+      const composed = cleanupReviewComposedCanvas(page, region, clean, original, shape);
+      if (!composed?.canvas) throw new Error("Không xác định được vùng ảnh cần khôi phục.");
+      restored = await canvasToBlob(composed.canvas, "image/png");
+      if (!restored?.size || restored.type !== "image/png") throw new Error("Không tạo được ảnh nền.");
+    }
+    if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
+        page.cleanBlob !== cleanBlob || !page.regions.includes(region)) {
+      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    }
+    applyCleanupReviewMutation(project, before, () => {
+      if (restored) {
+        page.cleanBlob = restored;
+        dropCleanImage(page.id);
+      }
+      region.cleanupReview = {
+        ...region.cleanupReview,
+        status: "kept",
+        shape: structuredClone(shape),
+        unverifiedRaster: false,
+      };
+      if (restored) invalidateOverlappingCleanupReviews(page, region, shape);
+      if (!page.cleanBlob &&
+          !(page.regions || []).some((item) => item.cleanupReview?.status === "pending") &&
+          typeof markCleanupRetry === "function") markCleanupRetry(page);
+    });
+    renderPages();
+    renderResult();
+    renderOverlay();
+    renderBrush();
+    renderRegionsList();
+    message = "Đã giữ ảnh gốc cho vùng đang duyệt.";
+    setStatus(message, false, true);
+  } catch (err) {
+    console.error(err);
+    message = `Không giữ được ảnh gốc: ${err.message}`;
+    error = true;
+    setStatus(message);
+  } finally {
+    setBusy(false);
+  }
+  await renderCleanupReview();
+  if (cleanupReviewPage === page) setCleanupReviewStatus(message, error);
+}
+
+async function retryCleanupReview(region) {
+  const page = cleanupReviewPage;
+  if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
+      region.cleanupReview?.status !== "pending") return;
+  if (!page.cleanBlob) {
+    setCleanupReviewStatus("Cần nền sạch đầy đủ trước khi thử lại. Hãy chạy “Xoá chữ AI” trước.", true);
+    return;
+  }
+  if (!region.cleanupReview.geometry) {
+    setCleanupReviewStatus("Đề xuất này chưa có vị trí vùng đáng tin cậy. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) trước khi thử lại.", true);
+    return;
+  }
+  if (region.cleanupReview.geometry !== cleanupReviewRegionGeometry(region)) {
+    setCleanupReviewStatus("Vùng đã di chuyển hoặc đổi hình sau lần xoá trước. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại đề xuất.", true);
+    return;
+  }
+  if (page.cleanupReviewHistoryLost && !confirm(
+    "Bản sao lưu này có chỉnh sửa cọ nhưng lịch sử bảo vệ không thể xác minh. Tiếp tục thử lại có thể ghi đè chỉnh sửa tay trên vùng chồng nhau.\n\nOK = tiếp tục · Cancel = quay lại.",
+  )) return;
+  const project = state;
+  const before = cloneModel(project);
+  const imageBlob = page.imageBlob;
+  const cleanBlob = page.cleanBlob;
+  const proposalKey = () => JSON.stringify([
+    region.cls, region.shape, region.x, region.y, region.w, region.h, region.rot, region.quad,
+    region.bubble, region.style?.eraseMode, region.style?.keep, region.style?.fill,
+  ]);
+  const startProposalKey = proposalKey();
+  setBusy(true);
+  setCleanupReviewStatus("Đang thử lại vùng này trên bản sao…");
+  let message = "";
+  let error = false;
+  try {
+    const original = (await getPageImage(page)).img;
+    if (proposalKey() !== startProposalKey) throw new Error("Vùng đã thay đổi. Hãy thử lại.");
+    const copy = structuredClone(region);
+    delete copy.cleanupReview;
+    const result = await inpaintImage(original, [copy], {
+      onProgress: ({ phase, ratio }) => {
+        if (phase === "download") setCleanupReviewStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`);
+        else if (phase === "inpaint") setCleanupReviewStatus("Đang thử lại vùng đang chọn trên bản sao…");
+      },
+    });
+    const outcome = result.outcomes?.[0];
+    if (result.processed !== 1 || result.skipped || !outcome?.shape || outcome.status === "skipped") {
+      throw new Error("Vùng này vẫn chưa tạo được đề xuất xoá chữ an toàn.");
+    }
+    if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
+        page.cleanBlob !== cleanBlob || !page.regions.includes(region) ||
+        proposalKey() !== startProposalKey) {
+      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    }
+    const base = page.cleanBlob
+      ? cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page)
+      : original;
+    const composed = cleanupReviewComposedCanvas(page, region, base, result.canvas, outcome.shape);
+    if (!composed?.canvas) throw new Error("Không ghép được kết quả thử lại.");
+    const retried = await canvasToBlob(composed.canvas, "image/png");
+    if (!retried?.size || retried.type !== "image/png") throw new Error("Không tạo được ảnh nền.");
+    if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
+        page.cleanBlob !== cleanBlob || !page.regions.includes(region) ||
+        proposalKey() !== startProposalKey) {
+      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    }
+    if (region.cleanupReview.shape &&
+        !cleanupReviewShapeCovers(page, region.cleanupReview.shape, outcome.shape)) {
+      throw new Error("Kết quả thử lại không bao phủ vùng đã xoá trước đó. Chưa thay đổi ảnh; hãy chạy Xoá chữ AI hoặc giữ bản gốc.");
+    }
+    const applied = (composed.changed || composed.candidatePresent) && outcome.applied !== false;
+    applyCleanupReviewMutation(project, before, () => {
+      page.cleanBlob = retried;
+      dropCleanImage(page.id);
+      region.cleanupReview = {
+        ...region.cleanupReview,
+        status: "pending",
+        reason: outcome.reason || "fallback-mask",
+        applied,
+        shape: structuredClone(outcome.shape),
+      };
+      region.cleanupReview.unverifiedRaster = !applied;
+      if (applied || composed.changed) invalidateOverlappingCleanupReviews(page, region, outcome.shape);
+    });
+    renderPages();
+    renderResult();
+    if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
+    renderBrush();
+    renderRegionsList();
+    message = "Đã thử lại trên bản sao. Kết quả mới đang chờ bạn dùng hoặc giữ bản gốc.";
+    setStatus(message, false, true);
+  } catch (err) {
+    console.error(err);
+    message = `Không thử lại được: ${err.message}`;
+    error = true;
+    setStatus(message);
+  } finally {
+    setBusy(false);
+  }
+  await renderCleanupReview();
+  if (cleanupReviewPage === page) setCleanupReviewStatus(message, error);
+}
+
 
 /* ---------------- Hồ sơ dịch & xưng hô ---------------- */
 let profileDraft = null;
@@ -6336,6 +7339,10 @@ async function newProject() {
 
 async function exportProjectFile() {
   if (!state.chapters?.length) return;
+  if (busy || projectOpen.active) {
+    setStatus("Đang có tác vụ xử lý khác — chưa đóng gói project.");
+    return;
+  }
   setBusy(true);
   setStatus("Đang đóng gói project…", true);
   try {
@@ -6417,7 +7424,20 @@ async function loadProjectFile(file) {
     await renderPages();
     await renderActive({ throwOnError: true });
     if (typeof setLastProjectId === "function") setLastProjectId(state.id).catch(() => {});
-    setStatus(`Đã mở ${typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length} trang.`, false, true);
+    const openedCount = typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length;
+    const importWarnings = [...new Set([
+      ...(state.importWarnings || []),
+      ...(typeof cleanupRecoveryWarningMessages === "function"
+        ? cleanupRecoveryWarningMessages(state) : []),
+    ])];
+    if (importWarnings.length) {
+      setStatus(`Đã mở ${openedCount} trang. Cảnh báo: ${importWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`);
+    } else {
+      setStatus(`Đã mở ${openedCount} trang.`, false, true);
+    }
+    if (typeof retryDeferredRecovery === "function" && state.deferredRecovery?.length) {
+      void retryDeferredRecovery(state);
+    }
   } catch (e) {
     console.error(e);
     const detail = e?.message || "Không thể đọc hoặc lưu project.";
@@ -6632,6 +7652,7 @@ function wire() {
     if (!els.urlModal.classList.contains("hidden")) closeUrlModal();
     if (els.keyModal && !els.keyModal.classList.contains("hidden")) closeKeyModal();
     if (els.profileModal && !els.profileModal.classList.contains("hidden")) closeProfileModal();
+    if (els.cleanupReviewModal && !els.cleanupReviewModal.classList.contains("hidden")) closeCleanupReview();
     if (els.glossaryModal && !els.glossaryModal.classList.contains("hidden")) closeGlossary();
     if (els.helpModal && !els.helpModal.classList.contains("hidden")) closeHelp();
     els.topMenu.classList.add("hidden");
@@ -6649,6 +7670,45 @@ function wire() {
   $("btnOcr").addEventListener("click", () => runOcr());
   $("btnInpaint").addEventListener("click", () => runInpaint());
   $("btnInpaintUndo").addEventListener("click", undoInpaint);
+  els.btnCleanupReview?.addEventListener("click", () => openCleanupReview());
+  els.cleanupReviewClose?.addEventListener("click", () => closeCleanupReview());
+  els.cleanupReviewDone?.addEventListener("click", () => closeCleanupReview());
+  els.cleanupReviewModal?.addEventListener("click", (e) => {
+    if (e.target === els.cleanupReviewModal) closeCleanupReview();
+  });
+  els.cleanupReviewModal?.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const focusable = [...els.cleanupReviewModal.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), ' +
+      'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )].filter((element) => !element.hidden && element.getClientRects().length > 0);
+    if (!focusable.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    const dialog = els.cleanupReviewModal.querySelector(".modal-box");
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog ||
+        !els.cleanupReviewModal.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || document.activeElement === dialog)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  els.cleanupReviewList?.addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-cleanup-action]");
+    if (!button) return;
+    const card = button.closest("[data-region-id]");
+    const page = cleanupReviewPage;
+    const region = page?.regions.find((item) => item.id === card?.dataset.regionId);
+    if (!region) return;
+    if (button.dataset.cleanupAction === "accept") acceptCleanupReview(region);
+    else if (button.dataset.cleanupAction === "keep") void keepCleanupReviewOriginal(region);
+    else if (button.dataset.cleanupAction === "retry") void retryCleanupReview(region);
+  });
   $("btnBrush").addEventListener("click", () => setBrushMode(!brushMode));
   els.brushDone.addEventListener("click", () => setBrushMode(false));
   els.brushApply.addEventListener("click", applyBrush);
@@ -7006,11 +8066,19 @@ async function boot() {
     setInterval(updateGeminiUsageUI, 5000);
     await loadAppFonts();
     let refusedLocalIdentity = false;
-    const restored = await restoreWorkspace().catch((e) => {
-      refusedLocalIdentity = isWorkspaceIdentityConflict(e);
-      console.warn(e);
-      return null;
-    });
+    const onWorkspaceUpgradeBlocked = () => setStatus(
+      "Không thể nâng cấp kho project vì một tab manga-translator cũ đang mở. Hãy đóng tất cả tab cũ; trang này sẽ tự tiếp tục khi chúng đóng lại.");
+    globalThis.addEventListener?.("workspace-upgrade-blocked", onWorkspaceUpgradeBlocked);
+    let restored = null;
+    try {
+      restored = await restoreWorkspace().catch((e) => {
+        refusedLocalIdentity = isWorkspaceIdentityConflict(e);
+        console.warn(e);
+        return null;
+      });
+    } finally {
+      globalThis.removeEventListener?.("workspace-upgrade-blocked", onWorkspaceUpgradeBlocked);
+    }
     if (restored) {
       await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
     } else if (refusedLocalIdentity) {

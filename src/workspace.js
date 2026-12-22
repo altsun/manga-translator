@@ -1,7 +1,10 @@
 import { loadJSZip } from "./browser-deps.js";
 import { uid } from "./util.js";
+import { distrustImportedCleanupReview } from "./cleanup-review.js";
 import {
   createState,
+  archiveDecodeBudget,
+  decodeArchiveImage,
   exportProject as exportLegacyProject,
   preflightProjectExportPages,
   importProject as importLegacyProject,
@@ -18,7 +21,11 @@ import {
 } from "./workspace-model.js";
 
 const DB_NAME = "manga-translator-v2";
-const DB_VERSION = 1;
+// Version 2 is also a compatibility gate: older editors open version 1 and
+// must not hydrate or export a workspace that may contain pending cleanup
+// candidates without the review obligation.
+const DB_VERSION = 2;
+const WORKSPACE_FORMAT_VERSION = 3;
 const STORE_META = "meta";
 const STORE_PROJECTS = "projects";
 const STORE_ASSETS = "assets";
@@ -44,8 +51,21 @@ function openDB() {
         assets.createIndex("projectId", "projectId", { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      globalThis.dispatchEvent?.(new CustomEvent("workspace-upgrade-blocked"));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
   });
   return dbPromise;
 }
@@ -112,7 +132,7 @@ async function writeProject(project) {
           const actual = currentRequest.result?.revision ?? null;
           if (actual !== expected) {
             failure = new DOMException(
-              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Hãy xuất project để giữ bản đang sửa rồi tải lại trang.",
+              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
               "ProjectRevisionConflict",
             );
             tx.abort();
@@ -270,12 +290,49 @@ async function archiveFormat(file) {
  * Sao lưu toàn bộ project. Mỗi chương dùng lại định dạng kiểm tra ảnh của v1,
  * bọc trong một kho lưu v2 để vẫn đọc được project cũ mà không nới lỏng kiểm tra.
  */
+async function validateWorkspaceExportRasters(chapters) {
+  if (typeof document === "undefined" || typeof Image === "undefined") return;
+  for (const [chapterIndex, chapter] of chapters.entries()) {
+    const decodeWithinBudget = archiveDecodeBudget(decodeArchiveImage);
+    for (const [pageIndex, page] of chapter.entries()) {
+      if (!page.cleanBlob) continue;
+      const hasPendingReview = (page.regions || []).some((region) =>
+        region.cleanupReview?.status === "pending");
+      if (!hasPendingReview) continue;
+      let cleanSize;
+      try {
+        cleanSize = await decodeWithinBudget(page.cleanBlob);
+      } catch (err) {
+        if (err?.name === "TimeoutError") continue;
+        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+      }
+      let width = page.width, height = page.height;
+      if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) {
+        try {
+          const originalSize = await decodeWithinBudget(page.imageBlob);
+          width = originalSize.width; height = originalSize.height;
+        } catch (err) {
+          if (err?.name !== "TimeoutError") {
+            throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+          }
+        }
+      }
+      if (![cleanSize?.width, cleanSize?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+          (Number.isSafeInteger(width) && cleanSize.width !== width) ||
+          (Number.isSafeInteger(height) && cleanSize.height !== height)) {
+        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} có kích thước khác ảnh gốc; chưa thể sao lưu.`);
+      }
+    }
+  }
+}
+
 export async function exportWorkspaceProject(project) {
   // Check every chapter before allocating a ZIP or serializing chapter 1.
   const chapters = withLegacyPendingExportIds(project.chapters);
+  const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const readyChapters = chapters.map((chapter, index) =>
     preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
-  const meta = projectMetadata({ ...project, chapters });
+  await validateWorkspaceExportRasters(readyChapters);
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   for (const [index, chapter] of meta.chapters.entries()) {
@@ -283,7 +340,38 @@ export async function exportWorkspaceProject(project) {
     if (pages.length) {
       const legacy = createState();
       legacy.name = chapter.title || meta.name || "";
-      legacy.pages = pages;
+      for (const metaPage of meta.chapters[index].pages) delete metaPage.reviewCleanFile;
+      legacy.pages = pages.map((page, pageIndex) => {
+        const hasPendingReview = (page.regions || []).some((region) =>
+          region.cleanupReview?.status === "pending");
+        const hasKeptReview = (page.regions || []).some((region) =>
+          region.cleanupReview?.status === "kept");
+        if (!hasPendingReview && !hasKeptReview) return page;
+        const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
+        if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
+        for (const region of manifestPage.regions || []) {
+          const mode = region.style?.eraseMode;
+          region.style = {
+            ...region.style,
+            eraseMode: ["text", "bubble", "none"].includes(mode) ? mode : "text",
+          };
+        }
+        if (hasPendingReview && page.cleanBlob) {
+          const cleanFile = `review-clean/${String(index + 1).padStart(4, "0")}-${String(pageIndex + 1).padStart(4, "0")}.png`;
+          zip.file(cleanFile, page.cleanBlob);
+          manifestPage.reviewCleanFile = cleanFile;
+        }
+        const safe = {
+          ...page,
+          ...(hasPendingReview ? { cleanBlob: null } : {}),
+          regions: (page.regions || []).map((region) => ({
+            ...region,
+            style: { ...region.style, eraseMode: "none" },
+          })),
+        };
+        delete safe.cleanManualStrokes;
+        return safe;
+      });
       legacy.activeId = chapter.activePageId || pages[0].id;
       const blob = await exportLegacyProject(legacy);
       zip.file(`chapters/${String(index + 1).padStart(4, "0")}.mtproj`, blob);
@@ -292,15 +380,23 @@ export async function exportWorkspaceProject(project) {
       ? `chapters/${String(index + 1).padStart(4, "0")}.mtproj`
       : null;
   }
-  zip.file("project.json", JSON.stringify({ ...meta, version: 2, app: "manga-translator" }, null, 2));
+  zip.file("project.json", JSON.stringify({
+    ...meta,
+    version: WORKSPACE_FORMAT_VERSION,
+    app: "manga-translator",
+    // A version-1 standalone reader treats non-v2 workspaces as legacy
+    // projects. This non-array sentinel makes that reader reject v3 instead
+    // of reporting a successful open with zero pages.
+    pages: { workspaceFormat: WORKSPACE_FORMAT_VERSION },
+  }, null, 2));
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
 export async function importWorkspaceProject(file, decodeImage, options = {}) {
   const data = await archiveFormat(file);
-  if (data?.version !== 2) {
+  if (data?.version !== 2 && data?.version !== 3) {
     const legacy = await importLegacyProject(file, decodeImage, options);
-    return migrateLegacyProject(legacy);
+    return distrustImportedCleanupReview(migrateLegacyProject(legacy));
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
   // A ZIP can carry same-ID pages in separate nested archives safely. The
@@ -311,14 +407,31 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   const candidate = hydrateProject(data, []);
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;
+  const recoveryWarnings = [];
+  const deferredRecovery = [];
+  const markRecoveryMissing = (chapterIndex, pageIndex, page) => {
+    page.cleanupReviewRecoveryMissing = true;
+    page.cleanupReviewRecoveryOmitted = true;
+    delete page.cleanupReviewRecoveryDeferred;
+    recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+  };
+  const markRecoveryDeferred = (chapterIndex, pageIndex, page) => {
+    page.cleanupReviewRecoveryDeferred = true;
+    page.cleanupReviewRecoveryOmitted = true;
+    recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: nền đã xoá chưa được khôi phục (giới hạn thời gian đọc ảnh).`);
+  };
   for (const [index, chapter] of candidate.chapters.entries()) {
+    const chapterDecodeBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
     const chapterFile = data.chapters[index]?.chapterFile;
     let imported = [];
     if (chapterFile) {
       const entry = zip.file(chapterFile);
       if (!entry) throw new Error(`Thiếu dữ liệu của chương ${index + 1}.`);
       const blob = await entry.async("blob");
-      const result = await importLegacyProject(blob, decodeImage, options);
+      const result = await importLegacyProject(blob, decodeImage, {
+        ...options,
+        decodeBudget: chapterDecodeBudget,
+      });
       imported = result.pages;
     }
     const byId = new Map(imported.map((page) => [page.id, page]));
@@ -326,8 +439,109 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       if (page.pending) return page;
       const found = byId.get(page.id);
       if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
-      return { ...page, ...found, pending: false };
+      const merged = { ...page, ...found, pending: false };
+      const protectedOuter = (page.regions || []).filter((region) =>
+        region.cleanupReview?.status === "pending" || region.cleanupReview?.status === "kept");
+      if (protectedOuter.length) {
+        const outerById = new Map((page.regions || []).map((region) => [region.id, region]));
+        merged.regions = (found.regions || []).map((region) => {
+          const outer = outerById.get(region.id);
+          if (!outer) return region;
+          let eraseMode = region.style.eraseMode;
+          if (outer.style && Object.hasOwn(outer.style, "eraseMode")) {
+            if (!["text", "bubble", "none"].includes(outer.style.eraseMode)) {
+              throw new Error("Chế độ xoá chữ trong project không hợp lệ.");
+            }
+            eraseMode = outer.style.eraseMode;
+          }
+          return { ...region, style: { ...region.style, eraseMode } };
+        });
+      }
+      return merged;
     });
+    const recoveryPages = data.chapters[index]?.pages || [];
+    for (const [pageIndex, page] of chapter.pages.entries()) {
+      const reviewCleanFile = recoveryPages[pageIndex]?.reviewCleanFile;
+      delete page.reviewCleanFile;
+      if (!reviewCleanFile) continue;
+      const pendingReview = (page.regions || []).some((region) =>
+        region.cleanupReview?.status === "pending");
+      if (!pendingReview) {
+        throw new Error(`Dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đi kèm đề xuất cần duyệt.`);
+      }
+      const entry = zip.file(reviewCleanFile);
+      if (!entry) throw new Error(`Thiếu dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1}.`);
+      if (chapterDecodeBudget.remaining <= 0) {
+        deferredRecovery.push({ index, pageIndex, page, entry });
+        continue;
+      }
+      const bytes = await entry.async("uint8array");
+      const blob = new Blob([bytes], { type: "image/png" });
+      try {
+        const size = await chapterDecodeBudget(blob);
+        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+            size.width !== page.width || size.height !== page.height) {
+          throw new Error("Invalid decoded image dimensions");
+        }
+      } catch (err) {
+        if (err?.name === "TimeoutError") {
+          if (err.unattempted || err.shortened) {
+            deferredRecovery.push({ index, pageIndex, page, entry });
+          } else {
+            markRecoveryMissing(index, pageIndex, page);
+          }
+          continue;
+        }
+        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đọc được.`);
+      }
+      page.cleanBlob = blob;
+      delete page.cleanupReviewRecoveryMissing;
+      delete page.cleanupReviewRecoveryDeferred;
+    }
   }
-  return candidate;
+  if (deferredRecovery.length) {
+    const retryBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage, {
+      total: 20_000, perImage: 20_000,
+    });
+    for (const deferred of deferredRecovery) {
+      const { index: chapterIndex, pageIndex, page, entry } = deferred;
+      if (retryBudget.remaining <= 0) {
+        markRecoveryDeferred(chapterIndex, pageIndex, page);
+        continue;
+      }
+      let blob = deferred.blob;
+      try {
+        if (!blob) {
+          const bytes = await entry.async("uint8array");
+          blob = new Blob([bytes], { type: "image/png" });
+        }
+        const size = await retryBudget(blob);
+        if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+            size.width !== page.width || size.height !== page.height) {
+          throw new Error("Invalid decoded image dimensions");
+        }
+      } catch (err) {
+        if (err?.name === "TimeoutError") {
+          if (err.unattempted || err.shortened) markRecoveryDeferred(chapterIndex, pageIndex, page);
+          else markRecoveryMissing(chapterIndex, pageIndex, page);
+          continue;
+        }
+        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được.`);
+      }
+      page.cleanBlob = blob;
+      delete page.cleanupReviewRecoveryMissing;
+      delete page.cleanupReviewRecoveryDeferred;
+    }
+  }
+  const result = distrustImportedCleanupReview(candidate);
+  Object.defineProperty(result, "importWarnings", { value: recoveryWarnings, enumerable: false });
+  Object.defineProperty(result, "deferredRecovery", {
+    value: deferredRecovery
+      .filter(({ page }) => page.cleanupReviewRecoveryDeferred)
+      .map(({ index, pageIndex, page, entry }) => ({
+        chapterIndex: index, pageIndex, pageId: page.id, entry,
+      })),
+    enumerable: false,
+  });
+  return result;
 }

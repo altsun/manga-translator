@@ -260,6 +260,7 @@
 
     <aside class="inspector" id="inspector">
       <div class="aside-title">Vùng dịch</div>
+      <button id="btnCleanupReview" class="cleanup-review-open hidden" type="button" title="Xem lại các vùng xoá chữ mà thuật toán chưa chắc chắn"></button>
       <div id="regionList" class="region-list"></div>
       <details class="global-style" id="globalStyle">
         <summary>Kiểu chữ mặc định của dự án</summary>
@@ -415,6 +416,21 @@
         <button id="profileCancel">Huỷ</button>
         <button id="profileApply" class="primary">Áp dụng thay đổi</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="cleanupReviewModal">
+    <div class="modal-box cleanup-review-box" role="dialog" aria-modal="true" aria-labelledby="cleanupReviewTitle" tabindex="-1">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="cleanupReviewTitle">Duyệt nền đã xoá chữ</div>
+          <p class="muted">Các vùng thuật toán chưa chắc chắn được đưa vào đây để bạn xem ảnh gốc, vùng đề xuất và kết quả cạnh nhau. Chọn dùng kết quả, giữ bản gốc hoặc thử lại trên bản sao.</p>
+        </div>
+        <button id="cleanupReviewClose" title="Đóng">×</button>
+      </div>
+      <div id="cleanupReviewList" class="cleanup-review-list"></div>
+      <div id="cleanupReviewStatus" class="modal-status"></div>
+      <div class="modal-actions"><button id="cleanupReviewDone" class="primary">Đóng</button></div>
     </div>
   </div>
 
