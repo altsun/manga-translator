@@ -28,18 +28,25 @@ export async function probe() {
     canvas.width=f.w; canvas.height=f.h;
     canvas.getContext("2d").putImageData(new ImageData(f.original, f.w, f.h), 0, 0);
     const before = calls;
-    const initialRuns = f.lobe ? inkMaskRuns(f.original, f.w, f.h,
+    const initialRuns = (f.lobe || f.glyphRuns) ? inkMaskRuns(f.original, f.w, f.h,
       { inpaintFringe:true, focus:box, adaptivePolarity:true }) : null;
     const initialPaper = initialRuns ? flatPaperColor(f.original, f.w, f.h, initialRuns,
       { allowQuantized:true }) : null;
     const result = await inpaintImage(canvas, [{...box, cls, shape:"rect", style:{eraseMode:"text",keep},
       bubble:cls==="text_bubble"?{...box}:null}]);
     const bytes = result.canvas.getContext("2d").getImageData(0,0,f.w,f.h).data;
+    let glyphExpected = 0, glyphCleared = 0;
+    for (const [x,y,n] of f.glyphRuns ?? []) for (let i=0;i<n;i++) {
+      const p=4*(y*f.w+x+i);
+      if (![0,1,2,3].some(c=>f.original[p+c]!==f.truth[p+c])) continue;
+      glyphExpected++;
+      if ([0,1,2,3].every(c=>bytes[p+c]===f.truth[p+c])) glyphCleared++;
+    }
     let wrong = 0;
     for (let k=0;k<bytes.length;k+=4)
       if ([0,1,2,3].some(c => bytes[k+c] !== (keep ? f.original : f.truth)[k+c])) wrong++;
     return {flat:result.flat, reconstructed:result.reconstructed || 0, processed:result.processed,
-      initialPaper,
+      initialPaper, glyphExpected, glyphCleared,
       corePaper: f.lobe ? bytes.filter((v,k) => k%4===0 && f.lobe(k/4%f.w,Math.floor(k/4/f.w)) && v===255).length : 0,
       rimChanged: f.rim ? bytes.filter((v,k) => k%4===0 && f.rim(k/4%f.w,Math.floor(k/4/f.w)) && v!==f.original[k]).length : 0,
       reason:result.outcomes?.[0]?.reason ?? null, wrong, calls:calls-before, fallback:result.fallback, skipped:result.skipped, glyph:bytes[4*(f.w*17+14)], stripeHole:bytes[4*(f.w*32+67)]};
@@ -90,11 +97,13 @@ export async function probe() {
   const early={w:56,h:42,lobe:earlyGlyph,focus:{x:6,y:6,w:44,h:30}};
   early.original=raster(early.w,early.h,(x,y)=>earlyGlyph(x,y)?15:255);
   early.truth=raster(early.w,early.h,()=>255);
+  const mixedTip=onPaper({ring:"weak"});
+  mixedTip.glyphRuns=mixedTip.runs;
   return {
     initialPaperPositive:await run(early,early.focus,"text_bubble"),
     shortRimArt, shortRimGlyph, completeModel, blockedModel, actualMask,
     paperTip:await run(onPaper(),onPaper().focus,"text_bubble"),
-    mixedTip:await run(onPaper({ring:"weak"}),onPaper().focus,"text_bubble"),
+    mixedTip:await run(mixedTip,mixedTip.focus,"text_bubble"),
     strongContour:await contour({tones:[220,220,220]}),
     faintContour231:await contour({tones:[231,231,231]}),
     faintContour242:await contour({tones:[242,242,242]}),

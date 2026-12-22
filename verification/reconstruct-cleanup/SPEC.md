@@ -374,3 +374,21 @@ fail. `python3 verification/reconstruct-cleanup/browser.py --chromium
 four glyph cases with no external engine: unchanged RGBA, no model run, and a
 review-required skip for art; erased glyph cores with the rim unchanged in
 the supported cases. No private crop was used or re-tested.
+
+### Mixed-tip Canvas route witness
+
+The weak-ring mixed-tip fixture has 101 authored glyph pixels. Its early
+sparse paper classifier declines, but the existing contour-aware sealed
+path accepts: one flat region, zero skips, zero model calls and zero geometry
+fallbacks. The independent expected raster checks every RGBA byte, including
+the deliberately mottled ring and all 101 glyph pixels. A model call is not a
+necessary outcome for this particular image. The separate split-tone,
+screentone-hole and large-glyph completion cases still require a model call
+and verify the selected route independently.
+
+This is a browser expectation correction only. The weak-ring output and
+counters were the same with the `95fb0d91` (pre-PR), `b324b077` and
+`87479dc` cleanup implementations in isolated Chromium 158, using
+`python3 verification/reconstruct-cleanup/browser.py --chromium <path>`
+and the checked-in synthetic source. No real project, remote model, Windows
+browser or production run is covered.

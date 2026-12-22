@@ -54,7 +54,14 @@ if __name__ == "__main__":
         assert result["blockedModel"]["wrong"] == 0 and result["blockedModel"]["calls"] == 0
         assert result["paperTip"]["flat"] == 1 and result["paperTip"]["calls"] == 0
         assert result["paperTip"]["wrong"] == 0, "remove every procedural glyph, preserve the contour and mottled raster"
-        assert result["mixedTip"]["flat"] == 0 and result["mixedTip"]["calls"] == 1
+        # The weak local ring rejects the early sparse paper choice, but the
+        # independently authored raster still admits the existing sealed path.
+        mixed=result["mixedTip"]
+        assert mixed["initialPaper"] is None and mixed["processed"] == 1
+        assert mixed["flat"] == 1 and mixed["reconstructed"] == 0
+        assert mixed["calls"] == 0 and mixed["fallback"] == 0 and mixed["skipped"] == 0
+        assert mixed["glyphExpected"] == 101 and mixed["glyphCleared"] == 101
+        assert mixed["wrong"] == 0, "erase every labelled glyph pixel, preserving weak-ring paper and rim"
         assert len(result["shortRimArt"]) == 8
         assert all(x["wrong"] == 0 and x["skipped"] == 1 and
                    x["processed"] == 0 and x["calls"] == 0 and x["reason"] == "legacy-conflict" and
