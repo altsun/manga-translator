@@ -24,6 +24,7 @@ export function originalPage(page) {
   delete reset.cleanupRetryPending;
   delete reset.cleanupReviewRecoveryMissing;
   delete reset.cleanupReviewRecoveryDeferred;
+  delete reset.cleanupReviewRecoveryOmitted;
   return reset;
 }
 

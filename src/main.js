@@ -1305,7 +1305,8 @@ function cleanupRecoveryWarningMessages(project) {
   const warnings = [];
   for (const [chapterIndex, chapter] of (project?.chapters || []).entries()) {
     for (const [pageIndex, page] of (chapter.pages || []).entries()) {
-      if (page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred) {
+      if (page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred ||
+          page.cleanupReviewRecoveryOmitted) {
         warnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: bản sao lưu thiếu nền đã xoá chưa khôi phục được (hết thời gian đọc ảnh).`);
       }
     }
@@ -3033,6 +3034,8 @@ async function applyFlatBrush() {
     }
     if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
     after.pages[index].regions = JSON.parse(JSON.stringify(page.regions));
+    delete after.pages[index].cleanupReviewRecoveryMissing;
+    delete after.pages[index].cleanupReviewRecoveryDeferred;
     page.brushMask = null;
     recordSnapshot(after);
     projectDirty = true;
@@ -5229,6 +5232,7 @@ function undoInpaint() {
   page.cleanBlob = null;
   delete page.cleanupReviewRecoveryMissing;
   delete page.cleanupReviewRecoveryDeferred;
+  delete page.cleanupReviewRecoveryOmitted;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
   if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
@@ -5253,6 +5257,7 @@ function restorePageClean(pageId) {
   page.cleanBlob = null;
   delete page.cleanupReviewRecoveryMissing;
   delete page.cleanupReviewRecoveryDeferred;
+  delete page.cleanupReviewRecoveryOmitted;
   delete page.cleanManualStrokes;
   delete page.cleanupReviewHistoryLost;
   if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
@@ -5335,7 +5340,13 @@ function pendingCleanupReviewRegions(chapters) {
 
 function confirmCleanupReviewForExport(chapters, label) {
   const pending = pendingCleanupReviewRegions(chapters);
-  if (!pending.length) return true;
+  const incomplete = chapters.flatMap((chapter) => chapter.pages || []).filter((page) =>
+    !page.pending && (page.cleanupReviewRecoveryMissing ||
+      page.cleanupReviewRecoveryDeferred || page.cleanupReviewRecoveryOmitted));
+  if (!pending.length && !incomplete.length) return true;
+  if (!pending.length) {
+    return confirm(`Trước khi ${label}, ${incomplete.length} trang được khôi phục một phần từ bản sao lưu: nền đã xoá (và có thể cả chỉnh sửa cọ) chưa được khôi phục.\n\nOK = xuất ảnh dù thiếu dữ liệu này · Cancel = dừng xuất để giữ bản sao lưu gốc và thử khôi phục lại.`);
+  }
   const applied = pending.filter((region) => region.cleanupReview?.applied === true).length;
   const unverified = pending.filter((region) =>
     region.cleanupReview?.imported === true || region.cleanupReview?.unverifiedRaster === true).length;
@@ -5343,6 +5354,9 @@ function confirmCleanupReviewForExport(chapters, label) {
     `${applied} vùng đang dùng đề xuất đã áp dụng nhưng chưa được bạn chấp nhận.\n\n` +
     (unverified
       ? `${unverified} vùng nhập từ bản sao lưu hoặc bị thay đổi cục bộ có thể vẫn còn nền đã xoá chưa được xác minh — ảnh xuất có thể chứa nội dung xoá chưa được duyệt.\n\n`
+      : "") +
+    (incomplete.length
+      ? `${incomplete.length} trang được khôi phục một phần từ bản sao lưu vẫn thiếu nền đã xoá/chỉnh sửa cọ chưa khôi phục được.\n\n`
       : "") +
     `OK = xuất ảnh với ngoại lệ (không thay đổi quyết định đã lưu) · Cancel = dừng xuất; chọn trang có vùng chờ duyệt và mở Duyệt nền.`;
   return confirm(message);
@@ -5355,7 +5369,11 @@ async function exportPng() {
   if (!confirmCleanupReviewForExport([{ pages: [page] }], "xuất PNG")) return;
   if (!confirmProfileReviewForExport([{ pages: [page] }], "xuất PNG")) return;
   const raster = page.cleanBlob;
-  const reviewKey = () => JSON.stringify((page.regions || []).map((region) => region.cleanupReview ?? null));
+  const reviewKey = () => JSON.stringify({
+    regions: (page.regions || []).map((region) => region.cleanupReview ?? null),
+    recovery: [page.cleanupReviewRecoveryMissing, page.cleanupReviewRecoveryDeferred,
+      page.cleanupReviewRecoveryOmitted],
+  });
   const startReviewKey = reviewKey();
   const canContinue = () => state === project && project.pages.includes(page) &&
     page.cleanBlob === raster && reviewKey() === startReviewKey;
@@ -5382,7 +5400,11 @@ async function exportZipChapters(chapters, filename, label) {
   if (!jobs.length || busy) return;
   if (!confirmCleanupReviewForExport(chapters, label.toLowerCase())) return;
   if (!confirmProfileReviewForExport(chapters, label.toLowerCase())) return;
-  const reviewKey = (page) => JSON.stringify((page.regions || []).map((region) => region.cleanupReview ?? null));
+  const reviewKey = (page) => JSON.stringify({
+    regions: (page.regions || []).map((region) => region.cleanupReview ?? null),
+    recovery: [page.cleanupReviewRecoveryMissing, page.cleanupReviewRecoveryDeferred,
+      page.cleanupReviewRecoveryOmitted],
+  });
   for (const job of jobs) {
     job.imageBlob = job.page.imageBlob;
     job.cleanBlob = job.page.cleanBlob;

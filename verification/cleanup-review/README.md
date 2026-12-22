@@ -326,7 +326,7 @@ rather than reported as failed. After all chapters, one project-wide 20-second
 aggregate retry budget gives deferred rasters a later bounded attempt. If a
 raster is still skipped (a full attempt timed out or that retry budget is
 spent), its page gets a durable `cleanupReviewRecoveryMissing` or
-`cleanupReviewRecoveryDeferred` flag; the
+`cleanupReviewRecoveryDeferred` flag plus `cleanupReviewRecoveryOmitted`; the
 pending marker remains without a candidate, the whole project still opens,
 and both the import status and later restore/library open name the affected
 chapter/page and tell the user to keep the original backup for a faster-device
@@ -335,7 +335,12 @@ for them, so a large archive cannot accumulate unvalidated recovery blobs in
 memory while the editor is disabled. Both direct and deferred successful
 admission clear the warning flags; rebuilding a clean raster, brush commit,
 undo or page reset also clears them because the missing layer is no longer
-part of that page. Failed decode attempts count toward the per-chapter allowance so
+part of that page. Brush/rebuild paths clear only the current-raster
+Missing/Deferred flags; the historical `cleanupReviewRecoveryOmitted` flag
+survives because a new raster from the original did not recover the omitted
+brush pixels. PNG and ZIP export check omitted/deferred pages separately from
+region approval, so resolving the last pending region with Keep still requires
+an explicit export exception. Failed decode attempts count toward the per-chapter allowance so
 repeated timeouts stay bounded, and any page dimension already known is still
 compared before packaging. That
 matches the recovery reader's stricter alignment check
