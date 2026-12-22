@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
+import { activeProfileWarnings } from "../../src/translation-profile.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const gateStart = main.indexOf("function pendingProfileReviewRegions(");
@@ -19,9 +20,10 @@ const productionGate = main.slice(gateStart, gateEnd);
 
 function buildGate(source, decision) {
   const calls = { confirm: [], persist: 0 };
-  const api = new Function("keepOriginalEnabled", "confirm", "schedulePersist",
+  const api = new Function("keepOriginalEnabled", "activeProfileWarnings", "confirm", "schedulePersist",
     source + "\nreturn { pendingProfileReviewRegions, confirmProfileReviewForExport };")(
     keepOriginalEnabled,
+    activeProfileWarnings,
     (message) => {
       calls.confirm.push(message);
       return decision;
