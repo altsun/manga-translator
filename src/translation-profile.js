@@ -395,7 +395,136 @@ export function validateRegionTranslation({
       });
     }
   }
-  return warnings;
+  const scope = {
+    speakerId: asText(region.speakerId),
+    listenerId: asText(region.listenerId),
+    chapterNumber,
+    resolvedRuleId: resolved.rule?.id || "",
+    conflictRuleIds: resolved.conflict ? resolved.matches.map((item) => item.id).sort() : [],
+  };
+  return warnings.map((warning) => ({ ...warning, scope }));
+}
+
+export function profileWarningKey(warning) {
+  const scope = asObject(warning?.scope);
+  return JSON.stringify([
+    asText(warning?.code),
+    asText(warning?.ruleId),
+    asText(warning?.message),
+    asText(scope.speakerId),
+    asText(scope.listenerId),
+    scope.chapterNumber ?? null,
+    asText(scope.resolvedRuleId),
+    Array.isArray(scope.conflictRuleIds) ? scope.conflictRuleIds.map(asText) : [],
+  ]);
+}
+
+export function isProfileWarningExcepted(region, warning) {
+  const key = profileWarningKey(warning);
+  return Array.isArray(region?.profileExceptions) &&
+    region.profileExceptions.some((entry) => entry?.key === key);
+}
+
+export function activeProfileWarnings(region) {
+  if (region?.reviewAccepted) return [];
+  return (Array.isArray(region?.validationWarnings) ? region.validationWarnings : [])
+    .filter((warning) => !isProfileWarningExcepted(region, warning));
+}
+
+export function acceptProfileWarnings(region, warnings, at = new Date().toISOString()) {
+  if (!region || !Array.isArray(warnings) || !warnings.length) return 0;
+  const exceptions = Array.isArray(region.profileExceptions) ? region.profileExceptions.slice() : [];
+  let added = 0;
+  for (const warning of warnings) {
+    const key = profileWarningKey(warning);
+    if (exceptions.some((entry) => entry?.key === key)) continue;
+    exceptions.push({
+      key,
+      code: asText(warning.code),
+      ruleId: asText(warning.ruleId),
+      message: asText(warning.message),
+      acceptedAt: at,
+    });
+    added++;
+  }
+  region.profileExceptions = exceptions;
+  return added;
+}
+
+function characterReviewLabel(profile, id) {
+  const character = profile.characters.find((item) => item.id === id);
+  return character ? character.name : (id || "Chưa gán");
+}
+
+export function groupProfileWarnings({ chapters = [], profile } = {}) {
+  const normalized = normalizeTranslationProfile(profile);
+  const groups = new Map();
+  for (const [chapterIndex, chapter] of (Array.isArray(chapters) ? chapters : []).entries()) {
+    const chapterNumber = Number.isInteger(chapter?.number) ? chapter.number : chapterIndex + 1;
+    for (const page of Array.isArray(chapter?.pages) ? chapter.pages : []) {
+      if (page?.pending) continue;
+      for (const region of Array.isArray(page?.regions) ? page.regions : []) {
+        const warnings = activeProfileWarnings(region);
+        if (!warnings.length) continue;
+        const speakerId = asText(region.speakerId);
+        const listenerId = asText(region.listenerId);
+        const resolved = resolveAddressRule(normalized, { speakerId, listenerId, chapterNumber });
+        const rule = resolved.rule;
+        const arcKey = rule
+          ? [rule.startChapter ?? 1, rule.endChapter ?? "end", rule.id]
+          : ["chapter", chapterNumber];
+        const pairKey = JSON.stringify([speakerId, listenerId]);
+        const groupKey = JSON.stringify([speakerId, listenerId, arcKey]);
+        let group = groups.get(groupKey);
+        if (!group) {
+          const arcLabel = rule
+            ? `Chương ${rule.startChapter ?? 1}–${rule.endChapter ?? "∞"}`
+            : `Chương ${chapterNumber}`;
+          group = {
+            key: groupKey,
+            pairKey,
+            pairLabel: `${characterReviewLabel(normalized, speakerId)} → ${characterReviewLabel(normalized, listenerId)}`,
+            arcKey,
+            arcLabel,
+            rule: rule ? {
+              id: rule.id,
+              label: rule.label,
+              selfTerm: rule.selfTerm,
+              addressTerm: rule.addressTerm,
+              enforcement: rule.enforcement,
+              startChapter: rule.startChapter,
+              endChapter: rule.endChapter,
+            } : resolved.conflict ? { conflict: true, matchIds: resolved.matches.map((item) => item.id) } : null,
+            items: [],
+          };
+          groups.set(groupKey, group);
+        }
+        for (const warning of warnings) {
+          group.items.push({
+            key: profileWarningKey(warning),
+            warning,
+            chapterNumber,
+            chapterId: chapter.id,
+            chapterTitle: chapter.title || "",
+            pageId: page.id,
+            regionId: region.id,
+            region,
+          });
+        }
+      }
+    }
+  }
+  return [...groups.values()];
+}
+
+export function acceptProfileWarningGroup(group, at = new Date().toISOString()) {
+  if (!Array.isArray(group?.items)) return 0;
+  let added = 0;
+  for (const item of group.items) {
+    if (!item?.region || !item.warning) continue;
+    added += acceptProfileWarnings(item.region, [item.warning], at);
+  }
+  return added;
 }
 
 function resolveCharacterReference(profile, value) {
