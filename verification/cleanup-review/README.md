@@ -335,8 +335,14 @@ retry. Recovery entries are not decompressed until an allowance is available
 for them, so a large archive cannot accumulate unvalidated recovery blobs in
 memory while the editor is disabled. Deferred entry references stay on the
 imported candidate; after the open finishes and the editor is enabled, a
-cancellable confirmation offers one bounded retry (matched by page ID) that
-clears the flags only after valid admission. Both direct and deferred successful
+cancellable confirmation offers a retry whose decode budget is 20 seconds (ZIP
+extraction time is not covered by that promise). After extraction/decode it
+rechecks the current project, page ID, empty starting cleanBlob, deferred flag
+and review state, so a Keep/rebuild/project switch during the await cannot be
+overwritten; stale results are skipped. Restored pages commit one undo history
+state before saving, completed entries are finalized before reporting another
+entry's error, and a failed save reports that recovery is only in memory rather
+than claiming success. Flags clear only after valid admission. Both direct and deferred successful
 admission clear the warning flags; rebuilding a clean raster, brush commit,
 undo or page reset also clears them because the missing layer is no longer
 part of that page. Brush/rebuild paths clear only the current-raster
