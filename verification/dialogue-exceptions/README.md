@@ -39,3 +39,10 @@ zero overwritten manual corrections across a profile change.
 This is a synthetic development set, not a measurement on production or
 independently editor-labelled real pages; replace it with a blind labelled
 chapter set before claiming a production false-alarm rate.
+
+## Independent synthetic evaluation
+
+Run `npm run verify:dialogue-holdout` for the [frozen 80-region evaluation](holdout/README.md).
+It separates supplied metadata from manual text edits, counts missing and
+extra warning identities and checks for regressions. The optional
+`-- --strict` flag rejects all editorial mismatches, including known findings.

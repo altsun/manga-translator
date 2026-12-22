@@ -1,0 +1,81 @@
+id|pair|chapter|source|text|self|listener|entities|rendered|expected|note
+V01|home|1|I saved you some rice.|Con để cơm cho mẹ rồi.|con|mẹ|-|-|-|Con gái nói với mẹ
+V02|home|1|I fixed it for you.|Tôi sửa cho mẹ rồi.|tôi|mẹ|-|-|S|Đổi ngôi xưng
+V03|parent|2|I'll pick you up at noon.|Trưa mẹ đón con.|mẹ|con|-|-|-|Đảo hướng cặp gia đình
+V04|parent|2|I'll take you home.|Mẹ đưa cậu về.|mẹ|cậu|-|-|L|Gọi con như bạn
+V05|class|3|I sent you the draft.|Em gửi thầy bản nháp rồi ạ.|em|thầy|-|-|-|Học trò với giáo viên
+V06|class|3|I owe you an apology.|Tớ phải xin lỗi cậu.|tớ|cậu|-|-|SL|Nói với thầy như bạn
+V07|coach|3|I will wait for you outside.|Thầy chờ em ngoài cổng.|thầy|em|-|-|-|Giáo viên đáp học trò
+V08|coach|3|I believe you.|Tôi tin em.|tôi|em|-|-|S|Xưng khác quy ước dù lịch sự
+V09|friend|1|I left you a ticket.|Tớ để vé cho cậu rồi.|tớ|cậu|-|-|-|Bạn cùng lớp
+V10|friend|1|I can lend you my bike.|Tớ cho anh mượn xe nhé.|tớ|anh|-|-|L|Sai vai người nghe
+V11|kin|1|I made you tea.|Cháu pha trà cho bà nhé.|cháu|bà|-|-|-|Cháu với bà
+V12|kin|1|I brought you a shawl.|Con mang khăn cho cô đây.|con|cô|-|-|SL|Sai cả hai theo quy ước gia đình
+V13|work|2|I'll call you later.|Lát tôi gọi lại cho sếp.|tôi|sếp|-|-|-|Cấp dưới báo cáo
+V14|work|2|I need your signature.|Tôi cần chữ ký của bác.|tôi|bác|-|-|L|Thay chức danh
+V15|soft|2|I'll see you downstairs.|Tao gặp mày dưới nhà nhé.|tao|mày|-|-|-|Cặp ngược chỉ có gợi ý
+V16|home|3|I can hear you.|Mẹ nghe con mà.|mẹ|con|-|-|SL|Đảo người nói và người nghe trong bản dịch
+C01|friend|1|My brother went first.|Anh trai tớ đi trước rồi.|tớ|-|-|-|-|Anh trai là người thứ ba
+C02|friend|2|My mother wants to see you.|Mẹ tớ muốn gặp cậu.|tớ|cậu|-|-|-|Mẹ là chủ ngữ bên thứ ba
+C03|friend|2|The note says “I agree”.|Mảnh giấy ghi “Tôi đồng ý”.|-|-|-|-|-|Đọc nguyên văn lời người khác
+C04|class|3|He shouted “You wait!”|Nó hét “Mày đợi đấy!”|-|-|-|-|-|Lời trích dẫn
+C05|home|1|That lady is waiting.|Bà ấy đang chờ đấy ạ.|-|-|-|-|-|Ngôi ba có chỉ định
+C06|home|1|Look at the kitten!|Nhìn con mèo nhỏ kìa!|-|-|-|-|-|Con là loại từ
+C07|friend|2|They wrote the word “you”.|Họ viết chữ “bạn”.|-|-|-|-|-|Nhắc đến từ ngữ
+C08|class|4|The mechanic just arrived.|Chú thợ máy mới đến ạ.|-|-|-|-|-|Chú không phải người nghe
+C09|friend|1|I heard my sister say “I won”.|Tôi nghe chị gái nói “Tớ thắng rồi”.|tôi|-|-|-|S|Tớ ở trong lời trích dẫn
+C10|friend|1|He called me buddy. Where are you going?|Nó gọi tớ là cậu bạn. Mày đi đâu đấy?|tớ|mày|-|-|L|Cậu bạn không chỉ người nghe
+C11|home|2|I saw the puppy.|Tao thấy con chó nhỏ rồi.|tao|-|-|-|S|Loại từ con không bù được ngôi sai
+C12|class|2|Sir, I will tell my martial arts teacher.|Anh ơi, em sẽ nói với thầy dạy võ của em.|em|anh|-|-|L|Thầy dạy võ là người thứ ba
+C13|friend|1|I said so, not him.|Chính mình nói, chứ đâu phải nó.|mình|-|-|-|S|Ngôi một nhấn mạnh
+C14|home|2|You said “I will go”.|Cô bảo “Mẹ sẽ đi”.|-|cô|-|-|L|Lời trích không sửa cách gọi trực tiếp
+C15|friend|3|I told you they were siblings.|Tao bảo mày họ là anh em rồi mà.|tao|mày|-|-|SL|Cụm anh em chỉ số nhiều
+C16|work|3|The guests asked for tea.|Khách bảo cho xin ấm trà.|-|-|-|-|-|Thuật lại yêu cầu
+D01|class|4|Already done.|Xong rồi ạ.|-|-|-|-|-|Lược cả hai vai
+D02|home|1|Wait a minute!|Đợi chút nhé!|-|-|-|-|-|Mệnh lệnh lược chủ ngữ
+D03|friend|2|Coming?|Đi cùng không?|-|-|-|-|-|Câu hỏi rút gọn
+D04|kin|2|Thank you.|Cảm ơn bà ạ.|-|bà|-|-|-|Chỉ gọi bà
+D05|work|3|As you wish.|Vâng, thưa sếp.|-|sếp|-|-|-|Chỉ gọi chức danh
+D06|class|4|I'll submit tomorrow.|Mai em nộp ạ.|em|-|-|-|-|Lược người nghe
+D07|friend|1|I forgot.|Tớ quên mất.|tớ|-|-|-|-|Chỉ ngôi một
+D08|parent|1|Sleep tight.|Ngủ ngon nhé, con!|-|con|-|-|-|Hô ngữ cuối
+D09|home|1|Please wait.|Đợi một chút, mày!|-|mày|-|-|L|Chỉ hô ngữ sai
+D10|kin|2|More tea?|Uống thêm trà không, chị?|-|chị|-|-|L|Lược người rót
+D11|class|3|Please sign here.|Ký vào đây, cậu nhé.|-|cậu|-|-|L|Lược người yêu cầu
+D12|work|1|Please take a seat.|Mời ông ngồi.|-|ông|-|-|L|Chỉ sai chức danh
+D13|friend|2|I'll do it.|Để tao làm.|tao|-|-|-|S|Không gọi người nghe
+D14|home|1|I am back.|Tui về rồi nè.|tui|-|-|-|S|Khẩu ngữ địa phương
+D15|coach|3|I will check.|Để mình xem lại.|mình|-|-|-|S|Giáo viên tự xưng
+D16|class|2|I didn't know.|TÔI… không biết ạ.|tôi|-|-|-|S|Viết hoa và dấu lửng
+A01|arc|2|I know you.|Tớ biết cậu.|tớ|cậu|-|-|-|Trước khi có quy tắc
+A02|arc|3|I know you.|Tớ biết cậu.|tớ|cậu|-|-|SL|Đúng đầu giai đoạn xã giao
+A03|arc|3|I have your key.|Tôi giữ chìa khóa của anh.|tôi|anh|-|-|-|Áp dụng từ chương đầu
+A04|arc|4|I trust you.|Em tin anh.|em|anh|-|-|S|Chưa chuyển sang thân mật
+A05|arc|5|I trust you.|Tôi tin anh.|tôi|anh|-|-|-|Chương cuối xã giao
+A06|arc|5|I trust you.|Em tin anh.|em|anh|-|-|S|Biên phải vẫn còn hiệu lực
+A07|arc|6|I trust you.|Em tin anh.|em|anh|-|-|-|Đổi ngôi xưng
+A08|arc|6|I trust you.|Tôi tin anh.|tôi|anh|-|-|S|Còn giữ ngôi cũ
+A09|arc|7|I saved you a seat.|Em giữ chỗ cho bạn rồi.|em|bạn|-|-|L|Giữa giai đoạn thân mật
+A10|arc|8|I am calling you.|Tôi đang gọi cậu.|tôi|cậu|-|-|SL|Đúng cuối giai đoạn
+A11|arc|9|I am calling you.|Tôi đang gọi cậu.|tôi|cậu|-|-|-|Khoảng trống giữa hai quy tắc
+A12|arc|10|I am calling you.|Tôi đang gọi cậu.|tôi|cậu|-|-|SL|Bắt đầu đối địch
+A13|arc|10|I challenge you.|Ta thách ngươi đấy.|ta|ngươi|-|-|-|Cặp mới
+A14|arc|99|I'll spare you.|Ta sẽ tha cho anh.|ta|anh|-|-|L|Không có biên trên
+A15|free|6|I trust you.|Tôi tin anh.|tôi|anh|-|-|-|Cặp ngược không kế thừa
+A16|arc|11|Enough!|Đủ rồi!|-|-|-|-|-|Đổi vai vẫn được lược
+G01|friend|1|Reed is here.|Sậy tới rồi.|-|-|R|R|-|Tên riêng đúng
+G02|friend|1|Reed is here.|Lau tới rồi.|-|-|R|-|R|Dịch tên thành từ gần nghĩa
+G03|home|2|Let's meet at Blue Bay.|Hẹn ở Vịnh Lam nhé.|-|-|B|B|-|Địa danh đúng
+G04|home|2|Let's meet at Blue Bay.|Hẹn ở Vịnh Xanh nhé.|-|-|B|-|B|Sai địa danh
+G05|friend|1|Reedwood has a station.|Reedwood có ga tàu.|-|-|-|-|-|Địa danh khác có chung tiền tố
+G06|work|2|We agreed.|Đã thống nhất rồi.|-|-|-|-|-|agreed chứa chuỗi reed
+G07|class|2|Oak went home.|Sồi già đã về nhà.|-|-|O|O|-|Thuật ngữ mềm
+G08|class|2|Oak left.|Ô Kha đi rồi ạ.|-|-|O|-|-|Cho phép biến thể mềm
+G09|kin|1|REED!|SẬY!|-|-|R|R|-|Không phân biệt hoa thường
+G10|home|1|Where is Reed?|SẬY đâu rồi?|-|-|R|R|-|Tên riêng được giữ
+G11|friend|1|Reed saw the reeds.|Lau thấy bãi sậy.|-|-|R|-|R|Danh từ chung không dịch thay tên
+G12|work|3|Reed went to Blue Bay.|Sậy đã đến Vịnh Xanh.|-|-|RB|R|B|Chỉ sai địa danh
+G13|work|3|Reed went to Blue Bay.|Lau đã đến Vịnh Xanh.|-|-|RB|-|RB|Thiếu hai thuật ngữ
+G14|arc|9|I met Reed.|Tớ gặp Lau.|tớ|-|R|-|R|Glossary vẫn khóa trong khoảng trống
+G15|friend|2|I took you to Blue Bay.|Tao đưa mày ra Vịnh Xanh.|tao|mày|B|-|SLB|Sai ba mục
+G16|class|2|I showed you Reed at Blue Bay.|Em chỉ cho thầy thấy Sậy ở Vịnh Lam.|em|thầy|RB|RB|-|Khớp đồng thời
