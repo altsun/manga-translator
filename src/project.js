@@ -302,11 +302,18 @@ export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
       size = await decode(blob, budget);
     } catch (err) {
       spent += now() - start;
+      if (err?.name === "TimeoutError" && budget < perImage) {
+        Object.defineProperty(err, "shortened", { value: true });
+      }
       throw err;
     }
     const elapsed = now() - start;
     spent += elapsed;
-    if (elapsed > budget) throw archiveDecodeTimeout();
+    if (elapsed > budget) {
+      const error = archiveDecodeTimeout();
+      if (budget < perImage) Object.defineProperty(error, "shortened", { value: true });
+      throw error;
+    }
     return size;
   };
 }

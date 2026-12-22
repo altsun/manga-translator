@@ -1301,6 +1301,18 @@ function renderChaptersUI() {
   }
 }
 
+function cleanupRecoveryWarningMessages(project) {
+  const warnings = [];
+  for (const [chapterIndex, chapter] of (project?.chapters || []).entries()) {
+    for (const [pageIndex, page] of (chapter.pages || []).entries()) {
+      if (page.cleanupReviewRecoveryMissing) {
+        warnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: bản sao lưu thiếu nền đã xoá chưa khôi phục được (hết thời gian đọc ảnh).`);
+      }
+    }
+  }
+  return warnings;
+}
+
 async function activateProject(next, message = "", { rememberSelection = true } = {}) {
   if (!next) return;
   persistSoon.cancel();
@@ -1366,7 +1378,12 @@ async function activateProject(next, message = "", { rememberSelection = true } 
   if (state.display.compare) renderResult();
   resetHistory();
   if (rememberSelection) setLastProjectId(state.id).catch(() => {});
-  if (message) setStatus(message, false, true);
+  const recoveryWarnings = typeof cleanupRecoveryWarningMessages === "function"
+    ? cleanupRecoveryWarningMessages(state) : [];
+  if (recoveryWarnings.length) {
+    const warning = `Cảnh báo: ${recoveryWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`;
+    setStatus(message ? `${message} ${warning}` : warning);
+  } else if (message) setStatus(message, false, true);
   refreshIcons();
 }
 
@@ -5153,6 +5170,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
     if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
     page.cleanBlob = cleaned;
+    delete page.cleanupReviewRecoveryMissing;
     delete page.cleanManualStrokes;
     delete page.cleanupReviewHistoryLost;
     if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
@@ -7311,7 +7329,11 @@ async function loadProjectFile(file) {
     await renderActive({ throwOnError: true });
     if (typeof setLastProjectId === "function") setLastProjectId(state.id).catch(() => {});
     const openedCount = typeof projectRealPages === "function" ? projectRealPages(state).length : state.pages.length;
-    const importWarnings = state.importWarnings || [];
+    const importWarnings = [...new Set([
+      ...(state.importWarnings || []),
+      ...(typeof cleanupRecoveryWarningMessages === "function"
+        ? cleanupRecoveryWarningMessages(state) : []),
+    ])];
     if (importWarnings.length) {
       setStatus(`Đã mở ${openedCount} trang. Cảnh báo: ${importWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`);
     } else {

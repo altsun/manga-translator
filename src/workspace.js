@@ -408,6 +408,11 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   candidate.id = uid("project");
   candidate.sourceKey = `local:${candidate.id}`;
   const recoveryWarnings = [];
+  const deferredRecovery = [];
+  const markRecoveryMissing = (chapterIndex, pageIndex, page) => {
+    page.cleanupReviewRecoveryMissing = true;
+    recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+  };
   for (const [index, chapter] of candidate.chapters.entries()) {
     const chapterDecodeBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
     const chapterFile = data.chapters[index]?.chapterFile;
@@ -448,7 +453,6 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       return merged;
     });
     const recoveryPages = data.chapters[index]?.pages || [];
-    const deferredRecovery = [];
     for (const [pageIndex, page] of chapter.pages.entries()) {
       const reviewCleanFile = recoveryPages[pageIndex]?.reviewCleanFile;
       delete page.reviewCleanFile;
@@ -470,10 +474,10 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
         }
       } catch (err) {
         if (err?.name === "TimeoutError") {
-          if (err.unattempted) {
+          if (err.unattempted || err.shortened) {
             deferredRecovery.push({ index, pageIndex, page, blob });
           } else {
-            recoveryWarnings.push(`Chương ${index + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+            markRecoveryMissing(index, pageIndex, page);
           }
           continue;
         }
@@ -481,8 +485,12 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       }
       page.cleanBlob = blob;
     }
+  }
+  if (deferredRecovery.length) {
+    const retryBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage, {
+      total: 20_000, perImage: 20_000,
+    });
     for (const { index: chapterIndex, pageIndex, page, blob } of deferredRecovery) {
-      const retryBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
       try {
         const size = await retryBudget(blob);
         if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
@@ -491,12 +499,13 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
         }
       } catch (err) {
         if (err?.name === "TimeoutError") {
-          recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+          markRecoveryMissing(chapterIndex, pageIndex, page);
           continue;
         }
         throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được.`);
       }
       page.cleanBlob = blob;
+      delete page.cleanupReviewRecoveryMissing;
     }
   }
   const result = distrustImportedCleanupReview(candidate);

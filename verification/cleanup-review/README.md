@@ -320,14 +320,18 @@ page-sized (decoding the original when metadata is missing), and refuses an
 unreadable or misaligned layer. A decode timeout does not establish either
 condition, so it does not block packaging: the recovery raster is carried into
 the archive and the receiving device validates it on import. Recovery rasters
-not attempted because the chapter budget was already spent are retained for a
-later bounded validation attempt (a fresh allowance per unattempted raster).
-Only a raster whose decode was actually attempted and timed out is skipped;
-the pending marker remains without a candidate, the whole project still
-opens, and the status names the affected chapter/page and tells the user to
-keep the original backup for a faster-device retry. Failed decode attempts
-count toward the per-chapter allowance so repeated timeouts stay bounded, and
-any page dimension already known is still compared before packaging. That
+not attempted because the chapter budget was already spent, or attempted only
+with a shortened allowance below the 20-second per-image bound, are deferred
+rather than reported as failed. After all chapters, one project-wide 20-second
+aggregate retry budget gives deferred rasters a later bounded attempt. If a
+raster is still skipped (a full attempt timed out or that retry budget is
+spent), its page gets a durable `cleanupReviewRecoveryMissing` flag; the
+pending marker remains without a candidate, the whole project still opens,
+and both the import status and later restore/library open name the affected
+chapter/page and tell the user to keep the original backup for a faster-device
+retry. Failed decode attempts count toward the per-chapter allowance so
+repeated timeouts stay bounded, and any page dimension already known is still
+compared before packaging. That
 matches the recovery reader's stricter alignment check
 without discarding or rejecting legacy clean layers during schema-2 recovery.
 Each chapter gets its own writer decode allowance, matching the reader's
