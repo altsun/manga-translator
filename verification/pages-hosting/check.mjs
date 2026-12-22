@@ -258,6 +258,32 @@ try {
   stage(revisions);
   assertId(second.slice(0, 12));
 
+  // Git status alone misses ignored input and changes hidden by index flags.
+  const ignored = join(revisions, 'src', 'local-layout.js');
+  mkdirSync(join(revisions, '.git', 'info'), { recursive: true });
+  writeFileSync(join(revisions, '.git', 'info', 'exclude'), '/src/local-layout.js\n/private-note.txt\n');
+  writeFileSync(join(revisions, 'private-note.txt'), 'not staged');
+  stage(revisions);
+  assertId(second.slice(0, 12)); // Ignored non-inputs do not affect provenance.
+  writeFileSync(ignored, '// staged despite being ignored');
+  assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
+  stage(revisions);
+  assert.equal(readFileSync(join(revisions, '.hosting-dist', 'src', 'local-layout.js'), 'utf8'),
+    readFileSync(ignored, 'utf8'));
+  assertId(null);
+  rmSync(ignored);
+  stage(revisions);
+  assertId(second.slice(0, 12));
+  runGit('update-index', '--assume-unchanged', 'src/main.js');
+  writeFileSync(join(revisions, 'src', 'main.js'), '// modified tracked entry');
+  assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
+  stage(revisions);
+  assertId(null);
+  writeFileSync(join(revisions, 'src', 'main.js'), '// entry');
+  runGit('update-index', '--no-assume-unchanged', 'src/main.js');
+  stage(revisions);
+  assertId(second.slice(0, 12));
+
   // Targeted output mutations prove the oracle rejects stale and false IDs.
   const stagedInfo = join(revisions, '.hosting-dist', 'src', 'build-info.js');
   writeFileSync(stagedInfo, 'export const BUILD_COMMIT = ' + JSON.stringify(first.slice(0, 12)) + ';\n');
@@ -269,4 +295,4 @@ try {
 } finally {
   rmSync(revisions, { recursive: true, force: true });
 }
-console.log('Build provenance: 7 staging observations, 2 distinct commits and 2 rejected metadata mutations.');
+console.log('Build provenance: 12 staging observations, 2 distinct commits and 2 rejected metadata mutations.');
