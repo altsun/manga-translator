@@ -30,36 +30,121 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     return null;
   }
   const coreCutoff = 210;
-  // The contour can contain medium gray links. Trace eight-connected contour
-  // topology separately, while keeping the darker core and diagonal glyph fringe.
+  // The contour can contain medium gray links. A separable faint seam needs at
+  // least three samples before it can carry rim topology into another dark
+  // component; one- or two-pixel antialias contacts are ordinary ink fringes,
+  // not evidence that a nearby glyph is bubble art.
   const contour = new Uint8Array(gray.length);
-  const rimQueue = new Int32Array(gray.length);
-  let rimTail = 0;
-  const queueRim = (p) => {
-    // Only robust contour pixels propagate normal rim connectivity.
-    if (contour[p] || gray[p] >= 231) return;
-    contour[p] = 1;
-    rimQueue[rimTail++] = p;
+  const blocked = new Uint8Array(gray.length);
+  const anchors = [];
+  const visit = (p, fn) => {
+    const x = p % w, y = Math.floor(p / w);
+    if (x) fn(p - 1);
+    if (x + 1 < w) fn(p + 1);
+    if (y) fn(p - w);
+    if (y + 1 < h) fn(p + w);
+    if (x && y) fn(p - w - 1);
+    if (x + 1 < w && y) fn(p - w + 1);
+    if (x && y + 1 < h) fn(p + w - 1);
+    if (x + 1 < w && y + 1 < h) fn(p + w + 1);
   };
-  for (let x = 0; x < w; x++) { queueRim(x); queueRim((h - 1) * w + x); }
-  for (let y = 1; y < h - 1; y++) { queueRim(y * w); queueRim(y * w + w - 1); }
-  function traceRimFrom(start) {
-    for (let j = start; j < rimTail; j++) {
-      const p = rimQueue[j], x = p % w, y = Math.floor(p / w);
-      if (x) queueRim(p - 1);
-      if (x + 1 < w) queueRim(p + 1);
-      if (y) queueRim(p - w);
-      if (y + 1 < h) queueRim(p + w);
-      if (x && y) queueRim(p - w - 1);
-      if (x + 1 < w && y) queueRim(p - w + 1);
-      if (x && y + 1 < h) queueRim(p + w - 1);
-      if (x + 1 < w && y + 1 < h) queueRim(p + w + 1);
+  const acceptComponent = (seed) => {
+    if (contour[seed]) return false;
+    const stack = [seed];
+    for (let i = 0; i < stack.length; i++) {
+      const p = stack[i];
+      if (contour[p]) continue;
+      contour[p] = 1;
+      blocked[p] = 0;
+      anchors.push(p);
+      visit(p, (q) => { if (gray[q] < coreCutoff && !contour[q]) stack.push(q); });
     }
-  }
-  traceRimFrom(0);
-  const robustRimTail = rimTail;
+    return true;
+  };
+  const blockComponent = (seed) => {
+    if (contour[seed] || blocked[seed]) return;
+    const stack = [seed];
+    blocked[seed] = 1;
+    for (let i = 0; i < stack.length; i++) {
+      visit(stack[i], (q) => {
+        if (gray[q] < coreCutoff && !contour[q] && !blocked[q]) { blocked[q] = 1; stack.push(q); }
+      });
+    }
+  };
+  const growRim = (seeds) => {
+    for (const p of seeds) {
+      if (gray[p] < coreCutoff) {
+        if (!blocked[p]) acceptComponent(p);
+      } else if (!contour[p]) { contour[p] = 1; anchors.push(p); }
+    }
+    // 0-1 worklist: a weak sample costs one, an accepted dark component
+    // becomes a zero-cost anchor. Each weak pixel relaxes at most three times.
+    const dist = new Uint8Array(gray.length).fill(255);
+    // Every strict distance relaxation witnesses a predecessor. Only links
+    // actually used to admit a contour component may protect weak samples.
+    const previous = new Int32Array(gray.length);
+    const protectWitness = (start) => {
+      for (let p = start; dist[p] !== 0 && !contour[p]; p = previous[p]) contour[p] = 1;
+    };
+    const capacity = gray.length * 6 + 16;
+    const deque = new Int32Array(capacity);
+    let head = 0, tail = 0, count = 0;
+    const pushFront = (p) => {
+      head = (head + capacity - 1) % capacity;
+      deque[head] = p;
+      count++;
+    };
+    const pushBack = (p) => {
+      deque[tail] = p;
+      tail = (tail + 1) % capacity;
+      count++;
+    };
+    const popFront = () => {
+      const p = deque[head];
+      head = (head + 1) % capacity;
+      count--;
+      return p;
+    };
+    for (const p of anchors) { dist[p] = 0; pushBack(p); }
+    while (count) {
+      const p = popFront();
+      const d = dist[p];
+      visit(p, (q) => {
+        if (gray[q] >= 231) return;
+        if (gray[q] < coreCutoff) {
+          if (contour[q]) return;
+          if (d === 0 || (d >= 3 && !blocked[q])) {
+            const before = anchors.length;
+            if (acceptComponent(q)) {
+              protectWitness(p);
+              for (let i = before; i < anchors.length; i++) {
+                dist[anchors[i]] = 0;
+                pushFront(anchors[i]);
+              }
+            }
+          } else if (d < 3) blockComponent(q);
+        } else {
+          const nd = Math.min(3, d + 1);
+          if (nd < dist[q]) {
+            dist[q] = nd;
+            previous[q] = p;
+            pushBack(q);
+          }
+        }
+      });
+    }
+  };
+  const borderSeeds = [];
+  for (let x = 0; x < w; x++) borderSeeds.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) borderSeeds.push(y * w, y * w + w - 1);
+  growRim(borderSeeds.filter((p) => gray[p] < 231));
+  const rimQueue = [];
+  for (let p = 0; p < gray.length; p++) if (contour[p] && gray[p] <= 175) rimQueue.push(p);
+  const robustRimTail = rimQueue.length;
+  const extraAnchors = [];
+  const queueRim = (p) => { extraAnchors.push(p); };
   protectFaintBoundaryLinks(gray, w, h, focus, contour, rimQueue, robustRimTail, queueRim);
-  traceRimFrom(robustRimTail);
+  if (extraAnchors.length) growRim(extraAnchors);
   const legacy = legacyRuns?.length ? new Uint8Array(gray.length) : null;
   if (legacy) for (const [x, y, n] of legacyRuns) legacy.fill(1, y * w + x, y * w + x + n);
   let needsLegacy = false;
@@ -79,6 +164,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     queue[0] = seed;
     seen[seed] = 1;
     let tail = 1, boundary = false, dark = false, focusHit = false, withinFocus = true;
+    let shortRimContact = false;
     let minX = w, maxX = -1, minY = h, maxY = -1;
     for (let p = 0; p < tail; p++) {
       const q = queue[p], x = q % w, y = Math.floor(q / w);
@@ -86,6 +172,7 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       dark ||= gray[q] <= 175;
+      shortRimContact ||= blocked[q] === 1;
       const inFocus = x >= focus.x && x < fx && y >= focus.y && y < fy;
       focusHit ||= inFocus;
       withinFocus &&= inFocus;
@@ -100,6 +187,11 @@ export function balloonMaskPlan(rgba, w, h, focus, legacyRuns = null) {
     if (boundary || !dark || !focusHit || (cw * 4 >= w * 3 && ch * 2 >= h)) {
       conflicts(queue, tail);
       continue;
+    }
+    // A short bridge is not positive text evidence for an unusually large lobe.
+    // Do not pass it to either the nearby flat fill or the legacy/model mask.
+    if (shortRimContact && tail * 20 > gray.length) {
+      return { runs: null, needsLegacy: false, legacyConflict: true, ambiguousRimContact: true };
     }
     const lineLike = cw > ch * 8 && ch <= 3 || ch > cw * 8 && cw <= 3;
     if (tail * 100 > gray.length * 12) {
