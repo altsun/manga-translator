@@ -4,7 +4,7 @@ import * as app from "../../src/reconstruct-cleanup.js";
 import { checkAutomaticCompletion } from "./publication.mjs";
 import { cleanupCrop } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
-import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, completionFixture } from "./fixtures.mjs";
+import { balloon, balloonBox, stripe, stripeBox, raster, punctuationFixture, punctuationBox, edgeFixture, edgeBox, dashFixture, reportedDashFixture, contourLinkFixture, antialiasBridgeFixture, completionFixture } from "./fixtures.mjs";
 
 function checkStripes(subject) {
   let accepted = 0, rejected = 0;
@@ -306,8 +306,33 @@ function checkBalloonCompletion(subject) {
   return {flat,model,blocked,partialSupport:flat+model+blocked,artCases:4,wholePlanDeclines:2};
 }
 
+function checkAntialiasBridges(subject) {
+  let states=0, cleaned=0, protectedMarks=0;
+  for(const transpose of [false,true]) for(const first of [1,2,3]) for(const second of [1,2,3]) {
+    const f=antialiasBridgeFixture({first,second,transpose});
+    const runs=subject.balloonInk(f.original,f.w,f.h,f.focus);
+    const mask=new Uint8Array(f.w*f.h);
+    for(const [x,y,n] of runs||[]) mask.fill(1,y*f.w+x,y*f.w+x+n);
+    const firstKept=first>=3, secondKept=firstKept&&second>=3;
+    for(let y=0;y<f.h;y++) for(let x=0;x<f.w;x++) {
+      const p=y*f.w+x;
+      if(f.rim(x,y)) assert.equal(mask[p],0,"short antialias bridge: rim stays original");
+      if(f.firstMark(x,y)) assert.equal(mask[p],firstKept?0:1,
+        "short antialias bridge must not protect nearby glyph");
+      if(f.secondMark(x,y)) assert.equal(mask[p],secondKept?0:1,
+        "each faint bridge must be a witnessed seam");
+    }
+    if(runs?.length) assert.deepEqual(subject.balloonPaperColor(f.original,f.w,f.h,runs),
+      [f.paper,f.paper,f.paper],"witnessed paper behind the remaining marks");
+    if(firstKept) protectedMarks++;
+    if(!firstKept&&!secondKept) cleaned++;
+    states++;
+  }
+  return {states,cleaned,protectedMarks};
+}
+
 const actual = {...checkStripes(app), ...checkPaper(app),
-  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), completion:checkBalloonCompletion(app)};
+  punctuation:checkPunctuation(app), edge:checkOverhang(app), edgeConfidence:checkEdgeConfidence(app), dashes:checkDashes(app), contour:checkContourLinks(app), antialiasBridges:checkAntialiasBridges(app), completion:checkBalloonCompletion(app)};
 const original = await readFile(new URL("../../src/reconstruct-cleanup.js", import.meta.url), "utf8");
 async function rejectMutation(from, to, check, reason) {
   assert.equal(original.split(from).length, 2, "mutate exactly one production site");
@@ -341,4 +366,6 @@ await rejectMutation("queue.subarray(0, tail).every(p => legacy[p])",
   "queue.subarray(0, tail).some(p => legacy[p])", checkBalloonCompletion, "partial legacy claim");
 await rejectMutation("return { runs, needsLegacy, legacyConflict };",
   "return { runs, needsLegacy, legacyConflict: false };", checkBalloonCompletion, "legacy contour claims");
-console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 13});
+await rejectMutation("add(q, Math.min(3, d + 1));",
+  "add(q, 3);", checkAntialiasBridges, "bridge");
+console.log({...actual, automaticPublication:await checkAutomaticCompletion(), mutantsRejected: 14});

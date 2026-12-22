@@ -110,6 +110,24 @@ export function contourLinkFixture({tones=[242,242,242], transpose=false, diagon
     original:raster(w,h,before),truth:raster(w,h,artwork)};
 }
 
+// A crop-rim band, a first compact dark mark behind a faint bridge of
+// `first` samples, and a second mark behind a second bridge of `second`
+// samples. The geometry is independent of the selection algorithm: only a
+// witnessed three-sample bridge may carry rim protection into either mark.
+export const antialiasBridgeBox = {x:4,y:6,w:48,h:30};
+export function antialiasBridgeFixture({first=2,second=1,transpose=false,paper=255}={}) {
+  const w=56,h=42,focus=antialiasBridgeBox;
+  const turn=fn=>transpose?(x,y)=>fn(y,x):fn;
+  const rim=turn((x,y)=>x<=3);
+  const firstMark=turn((x,y)=>x>=4+first&&x<8+first&&y>=16&&y<20);
+  const secondMark=turn((x,y)=>x>=8+first+second&&x<15+first+second&&y>=13&&y<24);
+  const bridge1=turn((x,y)=>y===18&&x>=4&&x<4+first);
+  const bridge2=turn((x,y)=>y===18&&x>=8+first&&x<8+first+second);
+  const original=raster(w,h,(x,y)=>rim(x,y)||firstMark(x,y)||secondMark(x,y)?15:
+    bridge1(x,y)||bridge2(x,y)?((x+y)%2?224:227):paper);
+  return {w,h,focus,paper,rim,firstMark,secondMark,bridge1,bridge2,original};
+}
+
 export function completionFixture({largeWidth=12,contour=false,paper=247}={}) {
   const w=56,h=42,focus={x:6,y:6,w:44,h:30},start=contour?15:10;
   const large=(x,y)=>x>=start&&x<start+largeWidth&&y>=9&&y<33;

@@ -78,7 +78,10 @@ needed for the regression page.
   diagonal isolated glyph fringe (27 cases). The ordinary robust rim threshold is below 231; the isolated
   glyph's diagonal fringe remains eligible below 245 and white paper is retained.
   At 231–244 this fixture's uniform three-sample seam now needs the bounded
-  corroboration described below, never the older blanket flood rule.
+  corroboration described below, never the older blanket flood rule. For
+  separable medium-gray links (210–230), one or two samples are ordinary glyph
+  antialias; only a three-sample seam carries rim topology into another dark
+  component (see the final section).
 
 ## Complete donor coverage and local paper swatches (0.14.15)
 
@@ -302,3 +305,40 @@ expected raster. For the blocked route, exact black/gray/original RGBA bytes
 must remain unchanged and the model must not run. No check uses a real
 project file, learned model, network or saved editor state, and none asserts
 that LaMa always reconstructs the true background.
+
+## Antialias contacts at the rim are not contour seams (0.14.101)
+
+**Failure witness.** On the reported chapter 3 page 1, the final `O-` of
+"MIYA-KONO-JOU-SAN." survived cleanup while every other glyph in the same
+white balloon was erased. The two dark components are separated from the
+bubble outline by short antialias chains (224/227 for the hyphen and 212 to
+the O). The prior eight-connected rim flood crossed those chains as contour
+and excluded both components from the mask; the plan then verified white
+paper and filled only its remaining runs. On the immutable original crop,
+`inpaintImage` through Chromium 159 Canvas returned `flat`, `processed: 1`,
+`skipped: 0`, and left 87 pixels darker than 128 (109 darker than 205) inside
+the glyph interior (x 324–374, y 828–894). After the fix the same call returns
+`flat`, `processed: 1`, `skipped: 0` with 0 residual pixels there and the same
+bubble outline. The project file was read only; no manga crop is included in
+the repository.
+
+**Rule.** Contour topology is component-based. Dark components (gray ≤175)
+join the rim when they touch an anchored dark component or a contiguous
+separable weak (210–230) chain of at least three samples. One- or two-sample
+weak contacts block the component as glyph antialias instead of letting the
+rim flood consume it, and a blocked component cannot later become protected
+through another long path; direct adjacency to a newly anchored component
+still absorbs it. Links below the 210 component cutoff remain part of the same
+ink component and keep the existing protection. The 231–244 faint-seam
+witness is unchanged, and seam endpoints act as anchors for a fresh grow pass.
+
+**Runnable evidence.** `node verification/reconstruct-cleanup/check.mjs` adds
+18 bounded states: two orientations × first bridge length {1,2,3} × second
+bridge length {1,2,3}. Independent geometry knows the rim, both marks and
+each bridge. Only the first mark behind a three-sample bridge is protected,
+and the second only when both bridges are witnessed. Remaining ink still gets
+its independently labelled paper swatch. One mutant that skips intermediate
+weak-run distances (`add(q, 3)`) is rejected.
+`node --test test/reconstruct-cleanup.test.mjs` repeats the same 18-state
+oracle. The previous cleanup, completion, publication and contour checks still
+pass (13 existing mutants plus the new one).
