@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
-import { activeProfileWarnings } from "../../src/translation-profile.js";
+import { activeProfileWarnings, profileWarningKey } from "../../src/translation-profile.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const gateStart = main.indexOf("function pendingProfileReviewRegions(");
@@ -161,6 +161,23 @@ function verifyGate(source = productionGate) {
   assert.deepEqual(bulkChapters[0].pages.slice(1), bulkBefore[0].pages.slice(1),
     "pending and keep-original pages are untouched by export review");
   assert.equal(bulkGate.pendingProfileReviewRegions(bulkChapters).length, 0);
+
+  const exceptedWarning = {
+    code: "locked-glossary", ruleId: "先輩", message: "Thuật ngữ khóa cứng phải dùng tiền bối.",
+    scope: { speakerId: "hung", listenerId: "lan", chapterNumber: 2,
+      resolvedRuleId: "r", conflictRuleIds: [] },
+  };
+  const exceptedGate = buildGate(source, true);
+  const exceptedChapters = [{ pages: [{ pending: false, keepOriginal: false, regions: [{
+    id: "excepted", text: "bản dịch", style: { keep: false },
+    validationWarnings: [exceptedWarning], profileStale: false, reviewAccepted: false,
+    profileExceptions: [{ key: profileWarningKey(exceptedWarning), acceptedAt: "now" }],
+  }] }] }];
+  assert.equal(exceptedGate.pendingProfileReviewRegions(exceptedChapters).length, 0,
+    "an explicitly excepted warning does not block export");
+  exceptedChapters[0].pages[0].regions[0].profileExceptions = [];
+  assert.equal(exceptedGate.pendingProfileReviewRegions(exceptedChapters).length, 1,
+    "the same warning still blocks export without its exception");
 
   return { selections, confirmations, pendingWitnesses, acceptedWitnesses, cancelledWitnesses };
 }

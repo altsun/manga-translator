@@ -82,6 +82,39 @@ console.log(`Labelled dialogue set: ${labelled.length} cases, ${falseAlarms} fal
 
 const groups = groupProfileWarnings({ chapters, profile });
 assert.ok(groups.length >= 2, "warnings are grouped by character pair and chapter arc");
+const unboundedProfile = {
+  ...profile,
+  addressRules: [{ ...lockedRule, id: "unbounded", startChapter: null, endChapter: null }],
+};
+const unboundedRegion = (chapter) => {
+  const region = { source: "先輩", text: "Người ấy ơi", speakerId: "hung", listenerId: "lan" };
+  region.validationWarnings = validateRegionTranslation({
+    profile: unboundedProfile, glossary, region, chapterNumber: chapter,
+  });
+  return region;
+};
+const unboundedGroups = groupProfileWarnings({
+  profile: unboundedProfile,
+  chapters: [
+    { id: "c1", number: 1, pages: [{ id: "p1", regions: [unboundedRegion(1)] }] },
+    { id: "c2", number: 2, pages: [{ id: "p2", regions: [unboundedRegion(2)] }] },
+  ],
+});
+assert.equal(unboundedGroups.length, 1);
+assert.equal(unboundedGroups[0].arcLabel, "Chương 1–∞");
+assert.equal(unboundedGroups[0].items.length, 2);
+const collisionRegions = [
+  { id: "x", text: "m", style: {}, speakerId: "a|b", listenerId: "c",
+    validationWarnings: [{ code: "x", ruleId: "", message: "m",
+    scope: { speakerId: "a|b", listenerId: "c", chapterNumber: 1 } }] },
+  { id: "y", text: "m", style: {}, speakerId: "a", listenerId: "b|c",
+    validationWarnings: [{ code: "x", ruleId: "", message: "m",
+    scope: { speakerId: "a", listenerId: "b|c", chapterNumber: 1 } }] },
+];
+assert.equal(groupProfileWarnings({
+  profile: { characters: [], addressRules: [] },
+  chapters: [{ id: "c1", number: 1, pages: [{ id: "p1", regions: collisionRegions }] }],
+}).length, 2, "delimiter characters in character IDs cannot collide groups");
 const before = JSON.stringify({ chapters, profile, glossary });
 let accepted = 0;
 for (const group of groups) accepted += acceptProfileWarningGroup(group, "2026-12-22T00:00:00.000Z");

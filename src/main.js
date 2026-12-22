@@ -3984,7 +3984,7 @@ function renderFields() {
     persistSoon();
     setStatus("Đã chấp nhận ngoại lệ cho cảnh báo của bong bóng này.", false, true);
   });
-  on("#btnDialogueExceptions", "click", () => reviewDialogueExceptions());
+  on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
     tmRememberSoon(r.source, r.text);
@@ -6453,9 +6453,10 @@ function chapterNumberForPage(page) {
   return activeChapterNumber();
 }
 
-function reviewDialogueExceptions() {
+async function reviewDialogueExceptions() {
+  const chapter = activeChapter(state);
   const groups = groupProfileWarnings({
-    chapters: state.chapters,
+    chapters: chapter ? [chapter] : [],
     profile: state.translationProfile,
   });
   if (!groups.length) {
@@ -6475,6 +6476,7 @@ function reviewDialogueExceptions() {
     const more = group.items.length > 4 ? `\n… và ${group.items.length - 4} cảnh báo khác.` : "";
     const accept = confirm(
       `Nhóm đối thoại: ${group.pairLabel} · ${group.arcLabel}\n` +
+      `Chỉ duyệt cảnh báo trong chương đang mở: ${chapter.title || `Chương ${chapterNumberFor(chapter, state.chapters.indexOf(chapter))}`}\n` +
       `Quy tắc đang áp dụng: ${rule}\n\n${items}${more}\n\n` +
       `OK = cấp ngoại lệ rõ ràng cho ${group.items.length} cảnh báo trong nhóm này · Cancel = để lại xem xét.`,
     );
@@ -6482,15 +6484,27 @@ function reviewDialogueExceptions() {
     else deferredGroups++;
   }
   if (accepted) {
-    schedulePersist();
+    commitHistory();
+    let saved = true;
+    try {
+      await persistProject(state);
+    } catch (error) {
+      saved = false;
+      reportAutosaveError(error);
+    }
     renderFields();
     renderRegionsList();
+    setStatus(
+      saved
+        ? `Đã lưu ${accepted} ngoại lệ đối thoại${deferredGroups ? `; còn ${deferredGroups} nhóm chưa xử lý` : ""}.`
+        : `Đã cập nhật ${accepted} ngoại lệ trong tab hiện tại nhưng CHƯA lưu được vào workspace; đừng tải lại cho tới khi lưu thành công.`,
+      false, saved,
+    );
+    return;
   }
   setStatus(
-    accepted
-      ? `Đã lưu ${accepted} ngoại lệ đối thoại${deferredGroups ? `; còn ${deferredGroups} nhóm chưa xử lý` : ""}.`
-      : `Chưa lưu ngoại lệ nào; còn ${deferredGroups} nhóm cần xem xét.`,
-    false, Boolean(accepted),
+    `Chưa lưu ngoại lệ nào; còn ${deferredGroups} nhóm cần xem xét.`,
+    false, false,
   );
 }
 

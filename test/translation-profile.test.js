@@ -17,6 +17,7 @@ import {
   profileChangeImpact,
   profileDiffSummary,
   profileValidationErrors,
+  profileWarningKey,
   resolveAddressRule,
   validateRegionTranslation,
 } from "../src/translation-profile.js";
@@ -180,6 +181,12 @@ test("dialogue warnings group by pair/arc and explicit exceptions survive round 
   assert.equal(acceptProfileWarningGroup(groups[0], "2026-12-22T00:00:00.000Z"), 2);
   assert.equal(region.profileExceptions.length, 2);
   assert.equal(activeProfileWarnings(region).length, 0);
+  assert.notEqual(
+    profileWarningKey(region.validationWarnings[0]),
+    profileWarningKey({ ...region.validationWarnings[0],
+      scope: { ...region.validationWarnings[0].scope, listenerId: "co" } }),
+    "an exception key includes the reviewed pair scope",
+  );
   const roundTrip = JSON.parse(JSON.stringify(chapters));
   assert.equal(activeProfileWarnings(roundTrip[0].pages[0].regions[0]).length, 0);
   assert.equal(groupProfileWarnings({ chapters: roundTrip, profile }).length, 0);

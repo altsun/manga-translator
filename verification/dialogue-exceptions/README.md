@@ -7,9 +7,19 @@ matches). The editor sees the matching rule and warning examples in a
 cancellable confirmation and can grant an explicit exception to one group.
 
 Exceptions are stored per region as `profileExceptions` entries keyed by the
-exact warning code, rule id and message, with an `acceptedAt` timestamp. The
-stored region/project metadata and JSON round trips preserve them. Changing a
-warning (including rule wording/terms) means its old key no longer applies;
+exact warning code, rule id, message, speaker/listener pair, chapter,
+resolved/conflicting rule ids, with an `acceptedAt` timestamp. This binds a
+conflict exception to the pair/arc that was reviewed: reassigning a bubble to a
+different pair cannot inherit the old approval. Group keys are JSON arrays, so
+delimiter characters in imported character ids cannot merge groups, and an
+unbounded matching rule is shown as `Chương 1–∞`. The UI group review covers
+the active chapter only (so normal active-chapter Undo reverses the whole
+group), shows the first four examples plus a count of the rest, commits a
+history snapshot before saving, and reports separately whether the workspace
+write succeeded; a failed save is not described as durable. The stored
+region/project metadata and JSON round trips preserve exception records.
+Changing a warning (including rule wording/terms) means its old key no longer
+applies;
 manual regions remain excluded from profile-change overwrites by the existing
 `profileChangeImpact`/`markProfileStale` path, and their warning record and
 exception metadata are retained.

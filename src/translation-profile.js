@@ -395,14 +395,27 @@ export function validateRegionTranslation({
       });
     }
   }
-  return warnings;
+  const scope = {
+    speakerId: asText(region.speakerId),
+    listenerId: asText(region.listenerId),
+    chapterNumber,
+    resolvedRuleId: resolved.rule?.id || "",
+    conflictRuleIds: resolved.conflict ? resolved.matches.map((item) => item.id).sort() : [],
+  };
+  return warnings.map((warning) => ({ ...warning, scope }));
 }
 
 export function profileWarningKey(warning) {
+  const scope = asObject(warning?.scope);
   return JSON.stringify([
     asText(warning?.code),
     asText(warning?.ruleId),
     asText(warning?.message),
+    asText(scope.speakerId),
+    asText(scope.listenerId),
+    scope.chapterNumber ?? null,
+    asText(scope.resolvedRuleId),
+    Array.isArray(scope.conflictRuleIds) ? scope.conflictRuleIds.map(asText) : [],
   ]);
 }
 
@@ -458,17 +471,18 @@ export function groupProfileWarnings({ chapters = [], profile } = {}) {
         const resolved = resolveAddressRule(normalized, { speakerId, listenerId, chapterNumber });
         const rule = resolved.rule;
         const arcKey = rule
-          ? `${rule.startChapter ?? 1}:${rule.endChapter ?? "end"}:${rule.id}`
-          : `chapter:${chapterNumber}`;
-        const groupKey = `${speakerId}|${listenerId}|${arcKey}`;
+          ? [rule.startChapter ?? 1, rule.endChapter ?? "end", rule.id]
+          : ["chapter", chapterNumber];
+        const pairKey = JSON.stringify([speakerId, listenerId]);
+        const groupKey = JSON.stringify([speakerId, listenerId, arcKey]);
         let group = groups.get(groupKey);
         if (!group) {
-          const arcLabel = rule && (rule.startChapter != null || rule.endChapter != null)
+          const arcLabel = rule
             ? `Chương ${rule.startChapter ?? 1}–${rule.endChapter ?? "∞"}`
             : `Chương ${chapterNumber}`;
           group = {
             key: groupKey,
-            pairKey: `${speakerId}|${listenerId}`,
+            pairKey,
             pairLabel: `${characterReviewLabel(normalized, speakerId)} → ${characterReviewLabel(normalized, listenerId)}`,
             arcKey,
             arcLabel,
