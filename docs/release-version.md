@@ -68,8 +68,9 @@ baseline. A verified tree alone is not proof that CI or Cloudflare passed.
 ## Verification
 
 Run `node verification/release-version/check.mjs` or `npm test`. The finite
-model enumerates 256 file sets using an independent explicit path inventory.
-It rejects always-release, never-release and omit-test mutants. The CLI
+model enumerates 4,096 file sets using an independent explicit path inventory.
+It rejects five mutants: always release, never release, omit tests, include
+all verification files, and exclude all Markdown. The CLI
 control uses a disposable real Git history to witness docs-only, two merged
 changes batched into one version, dry-run immutability, a stale head and
 baseline, dirty worktree, inconsistent metadata and unchanged dependency
