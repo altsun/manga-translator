@@ -426,6 +426,9 @@ Run from the repository root:
 
     node verification/cleanup-review/check-recovery-provenance.mjs
 
+The standard `npm test` route also executes this verifier via
+`test/recovery-provenance.test.js`; no separate hosted workflow is needed.
+
 Property: successful admission of a replacement raster may clear only the omission incurred by this import's deferral. A previously omitted historical raster remains omitted. Cancellation must not read the deferred entry. A rejected save must not announce durable success. Other chapters must not change.
 
 The bounded known-answer oracle takes the historical omission and admission outcome from the fixture, not from the implementation: omission after retry is historical omission OR non-admission. Distinct byte sentinels independently identify the first and sibling rasters. Twenty-two reachable two-chapter cases drive the actual import and retry bodies with synthetic archive entries, deadlines and storage. They witness direct admission, deferred admission in the importer, editor retry after a spent, unattempted or shortened decode budget, cancellation and save rejection. All 22 passed. The original baseline failed on the historical-omission cases, and three targeted mutations (lost provenance, always clear, always preserve) each failed nine assertions for the intended property.
