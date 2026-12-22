@@ -393,6 +393,7 @@ const AUTO_HYPHEN_MIN_GRAPHEMES = 8;
 const AUTO_HYPHEN_MIN_SIDE = 3;
 const MAX_CONTOUR_TEXT_LENGTH = 4096;
 const MAX_CONTOUR_CANDIDATES = 512;
+const MAX_CONTOUR_HYPHEN_WORK = 2048;
 const CONTOUR_WRAP_ABORT = Symbol("contour-wrap-abort");
 const LETTER_START = /^\p{L}/u;
 const ROMAJI_MORA_PATTERNS = [...new Set([
@@ -514,14 +515,22 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false, bounds
   const place = (part, hyphenate = false) => {
     if (line && !fits(line + part)) push();
     if (!line && hyphenate && !fits(part)) {
-      const parts = autoHyphenateToken(
-        ctx, part, widthAt(lines.length), widthAt(lines.length + 1),
-      );
-      if (parts) {
-        line = parts[0];
-        push();
-        line = parts[1];
-        return;
+      let hyphenWork = 1;
+      if (bounds?.hyphenBudget) {
+        hyphenWork = graphemeUnits(part).length;
+        if (bounds.hyphenBudget.remaining < hyphenWork) hyphenWork = 0;
+        else bounds.hyphenBudget.remaining -= hyphenWork;
+      }
+      if (hyphenWork > 0) {
+        const parts = autoHyphenateToken(
+          ctx, part, widthAt(lines.length), widthAt(lines.length + 1),
+        );
+        if (parts) {
+          line = parts[0];
+          push();
+          line = parts[1];
+          return;
+        }
       }
     }
     line += part;
@@ -587,7 +596,7 @@ function contourLineWidths(contour, style, boxH, lh, count, safeW) {
   });
 }
 
-function wrapContourLines(ctx, raw, widths, allowHyphenation) {
+function wrapContourLines(ctx, raw, widths, allowHyphenation, hyphenBudget) {
   const lines = [];
   for (const segment of String(raw ?? "").split(/\r\n|\r|\n/)) {
     const offset = lines.length;
@@ -599,7 +608,7 @@ function wrapContourLines(ctx, raw, widths, allowHyphenation) {
         tokenize(segment),
         (index) => widths[offset + index] ?? 0,
         allowHyphenation,
-        { maxLines: widths.length - offset },
+        { maxLines: widths.length - offset, hyphenBudget },
       );
     } catch (error) {
       if (error === CONTOUR_WRAP_ABORT) return null;
@@ -640,6 +649,7 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
   const contourAllowed = Boolean(contour);
   let contourCandidates = 0;
   let contourAborted = false;
+  const contourHyphenBudget = { remaining: MAX_CONTOUR_HYPHEN_WORK };
 
   if (!style.autoFit) {
     const size = Math.round(clamp(style.size, min, 200));
@@ -667,7 +677,7 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
         }
         const widths = contourLineWidths(contour, style, boxH, lh, count, safeW);
         if (widths.some((width) => width < 8)) continue;
-        const lines = wrapContourLines(ctx, raw, widths, allowHyphenation);
+        const lines = wrapContourLines(ctx, raw, widths, allowHyphenation, contourHyphenBudget);
         if (!lines || lines.length !== count) continue;
         const total = count * lh;
         const measured = lines.map((line) => ctx.measureText(line).width);
@@ -686,7 +696,7 @@ export function fitText(ctx, text, boxW, boxH, style, contour = null) {
       const count = maxLines;
       const widths = contourLineWidths(contour, style, boxH, lh, count, safeW)
         .map((width) => Math.max(8, width));
-      const lines = wrapContourLines(ctx, raw, widths, allowHyphenation);
+      const lines = wrapContourLines(ctx, raw, widths, allowHyphenation, contourHyphenBudget);
       if (!lines) {
         return { size, lines: [], lh, total: 0, widest: 0, fits: false, lineWidths: widths };
       }

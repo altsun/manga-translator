@@ -23,7 +23,10 @@ content falls back to the finite boxed search without rerunning it. Bounded
 contour wrapping aborts a candidate as soon as a line exceeds its band or the
 candidate needs more than its allowed lines, and `fitText` returns `null`
 immediately for inadmissible contour input so `computeLayout` reuses its
-already-computed boxed result. Wrapping checks the destination
+already-computed boxed result. Hyphenation candidate work shares one
+2048-grapheme budget across the contour search, so a long unbroken word cannot
+bypass the text-length limit through repeated split measurements. Wrapping
+checks the destination
 band before skipping splitting, and auto-hyphenation checks the left half
 against the current line width and the right half against the following
 line's width.
