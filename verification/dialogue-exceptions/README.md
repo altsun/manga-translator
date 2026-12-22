@@ -42,7 +42,7 @@ chapter set before claiming a production false-alarm rate.
 
 ## Independent synthetic evaluation
 
-Run `npm run verify:dialogue-holdout` for the [frozen 80-region evaluation](holdout/README.md).
+Run `npm run verify:dialogue-exceptions` for the [frozen 80-region evaluation](holdout/README.md).
 It separates supplied metadata from manual text edits, counts missing and
 extra warning identities and checks for regressions. The optional
 `-- --strict` flag rejects all editorial mismatches, including known findings.

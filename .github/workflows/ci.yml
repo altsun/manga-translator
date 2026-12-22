@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -49,6 +50,32 @@ jobs:
         run: npm run verify:cleanup-review
       - name: Verify workspace page identities in Chrome
         run: npm run verify:cleanup-browser -- --workspace-page-ids
+      - name: Verify offline project diagnostic in Chrome (synthetic only)
+        if: github.event_name == 'pull_request'
+        run: |
+          # The PR merge checkout has the base as first parent. If it is missing,
+          # do not silently call the diagnostic verified.
+          set +e
+          git diff --quiet HEAD^1 HEAD -- verification/offline-page-check .github/workflows/ci.yml package.json package-lock.json
+          decision=$?
+          set -e
+          case "$decision" in
+            0) echo 'Offline page diagnostic unchanged'; exit 0 ;;
+            1) ;;
+            *) exit "$decision" ;;
+          esac
+          pin=ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba
+          if ! git cat-file -e "$pin^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$pin"
+          fi
+          staging="$(mktemp -d)"
+          trap 'rm -rf -- "$staging"' EXIT
+          cp verification/offline-page-check/{build.mjs,core.js,diagnostic.js,check.mjs,check-chrome.mjs} "$staging/"
+          export MANGA_DIAGNOSTIC_REPO="$GITHUB_WORKSPACE"
+          cd "$staging"
+          node build.mjs
+          node check.mjs --write-synthetic-only
+          node check-chrome.mjs
       - name: Verify control heights
         run: npm run verify:controls
       - name: Verify ink masks

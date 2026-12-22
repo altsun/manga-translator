@@ -4,8 +4,8 @@ Run at the repository root with Node 24. No npm install, browser, model,
 credentials, user files or network are needed for the new checks.
 
 ```sh
-npm run verify:dialogue-holdout
-npm run verify:dialogue-holdout -- --strict
+npm run verify:dialogue-exceptions
+node verification/dialogue-exceptions/holdout/check.mjs --strict
 node verification/dialogue-exceptions/holdout/evaluate.mjs > dialogue-results.json
 ```
 
@@ -78,8 +78,7 @@ warnings in the binary decision.
 
 ## Verification evidence
 
-L2 test-only change with L3 methods for measurement integrity. The version
-bump follows AGENTS.md. No application decision logic, persistent schema,
+L2 test-only change with L3 methods for measurement integrity. Release version metadata is unchanged. No application decision logic, persistent schema,
 dependency, workflow or deployment changes.
 
 1. Oracle agreement and integrity are preconditions. Seven known-correct
