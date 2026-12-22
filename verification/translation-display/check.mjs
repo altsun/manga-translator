@@ -242,7 +242,14 @@ const wrappingSource = readFileSync(new URL("../../src/regions.js", import.meta.
 const wrapCode = wrappingSource.slice(wrappingSource.indexOf("const COMPOUND_BREAK"), wrappingSource.indexOf("// Tôn trọng ký tự"))
   .replaceAll("\r\n", "\n");
 const intactGuard = [
-  "    if (fits(tok)) {", "      place(tok);", "      continue;", "    }", "",
+  "    if (fits(tok)) {",
+  "      const destination = line ? lines.length + 1 : lines.length;",
+  "      if (ctx.measureText(tok).width <= widthAt(destination)) {",
+  "        place(tok);",
+  "        continue;",
+  "      }",
+  "    }",
+  "",
 ].join(String.fromCharCode(10));
 const mutant = wrapCode.replace(intactGuard, "");
 assert.notEqual(mutant, wrapCode);
