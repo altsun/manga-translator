@@ -342,13 +342,13 @@ and review state, so a Keep/rebuild/project switch during the await cannot be
 overwritten; stale results are skipped. Restored pages commit one undo history
 state before saving, completed entries are finalized before reporting another
 entry's error, and a failed save reports that recovery is only in memory rather
-than claiming success. Flags clear only after valid admission. Both direct and deferred successful
-admission clear the warning flags; rebuilding a clean raster, brush commit,
-undo or page reset also clears them because the missing layer is no longer
-part of that page. Brush/rebuild paths clear only the current-raster
-Missing/Deferred flags; the historical `cleanupReviewRecoveryOmitted` flag
-survives because a new raster from the original did not recover the omitted
-brush pixels. PNG and ZIP export check omitted/deferred pages separately from
+than claiming success. Direct and in-import deferred admission clear the
+current-raster Missing/Deferred flags. Editor retry also clears Omitted only
+when it is known to have been set by the current import's deferral. If earlier
+brush pixels were omitted, or provenance is unknown, a newly admitted raster
+does not prove that those pixels were recovered. Brush/rebuild likewise clear
+only the current-raster flags. Explicit original restore or page reset is a
+separate deliberate discard, not restoration of previously omitted pixels. PNG and ZIP export check omitted/deferred pages separately from
 region approval, so resolving the last pending region with Keep still requires
 an explicit export exception. Failed decode attempts count toward the per-chapter allowance so
 repeated timeouts stay bounded, and any page dimension already known is still
@@ -417,3 +417,17 @@ the marker inside the callback makes it part of the post-Keep snapshot. The
 verifier checks the committed wiring and rejects the old ordering. This covers
 same-session history; it does not promise persisted retries after reopening, or
 replace synthetic browser acceptance.
+
+## Deferred recovery provenance regression (L4)
+
+Baseline: fork-main merge e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f, app 0.14.83. Candidate 0.14.84 (reconcile version again if the base moves).
+
+Run from the repository root:
+
+    node verification/cleanup-review/check-recovery-provenance.mjs
+
+Property: successful admission of a replacement raster may clear only the omission incurred by this import's deferral. A previously omitted historical raster remains omitted. Cancellation must not read the deferred entry. A rejected save must not announce durable success. Other chapters must not change.
+
+The bounded known-answer oracle takes the historical omission and admission outcome from the fixture, not from the implementation: omission after retry is historical omission OR non-admission. Distinct byte sentinels independently identify the first and sibling rasters. Twenty-two reachable two-chapter cases drive the actual import and retry bodies with synthetic archive entries, deadlines and storage. They witness direct admission, deferred admission in the importer, editor retry after a spent, unattempted or shortened decode budget, cancellation and save rejection. All 22 passed. The original baseline failed on the historical-omission cases, and three targeted mutations (lost provenance, always clear, always preserve) each failed nine assertions for the intended property.
+
+Limits: synthetic bytes stand in for decoded pixels; archive entry reads, decoding and storage are injected. This verifies the bounded provenance/admission property, not real ZIP expansion bounds, renderer pixels, IndexedDB reload, historical browser/profile compatibility, full re-export, performance, or production. Re-run applicable L4 browser, real ZIP/PNG, re-export and rollback checks before merge. No real manga project is needed by this verifier.

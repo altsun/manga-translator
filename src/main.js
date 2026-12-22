@@ -1372,7 +1372,8 @@ async function retryDeferredRecovery(project) {
       current.cleanBlob = blob;
       delete current.cleanupReviewRecoveryMissing;
       delete current.cleanupReviewRecoveryDeferred;
-      delete current.cleanupReviewRecoveryOmitted;
+      // A newly admitted raster does not restore earlier missing brush pixels.
+      if (item.hadHistoricalOmission === false) delete current.cleanupReviewRecoveryOmitted;
       dropCleanImage(current.id);
       restored++;
     } catch (err) {
