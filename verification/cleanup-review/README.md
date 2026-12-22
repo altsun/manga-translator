@@ -66,9 +66,10 @@ nền**, and it does not keep the page queued for a repeat automatic pass.
 When automatic cleanup hands off a pending review, it clears
 `cleanupRetryPending` before scheduling the save of the pending markers, so a
 reload cannot keep both a pending review and an automatic retry obligation.
-Single-page Auto refuses a page with any pending cleanup review, matching the
-queue eligibility guard, so editing one pending region cannot discard its
-marker by starting a non-review automatic pass.
+Automatic page runs (single and queue) recheck pending reviews when they reach
+the cleanup stage: unfinished pages can still run detection, OCR and
+translation, but cleanup returns `review` without invoking the raster cleanup
+when any pending review exists, so its markers cannot be discarded.
 When a manual rerun processes nothing and therefore retains an existing
 `cleanBlob`, the markers that describe that retained raster are left untouched
 instead of being cleared by ignored outcomes. A successful new raster also
@@ -151,10 +152,10 @@ mask or a protected-art conflict are shown next to the card.
   next chapter run so the remaining cleanup targets are not lost. It does not
   add the page to an in-progress queue; start another chapter run. This retry
   reason is stored as snapshot-compatible `cleanupRetryPending`, so Undo/Redo
-  does not lose eligibility. Queue dispatch rechecks the pending-review guard,
-  so Undo that restores a pending review cannot let an already admitted page
-  run, while a page whose translation was finished while queued still reaches
-  its cleanup stage. A
+  does not lose eligibility. An already admitted page can still run earlier
+  workflow stages, but processAutomaticPage returns `review` at the cleanup
+  stage when Undo restores a pending review, before cleanup can replace its
+  raster. A
   successful full-raster rebuild, undo-baseline or
   restore-page calls `clearCleanupRetry`, clearing both the durable field and
   the in-memory WeakSet membership. Retry refuses a replacement mask that does
@@ -332,7 +333,10 @@ and both the import status and later restore/library open name the affected
 chapter/page and tell the user to keep the original backup for a faster-device
 retry. Recovery entries are not decompressed until an allowance is available
 for them, so a large archive cannot accumulate unvalidated recovery blobs in
-memory while the editor is disabled. Both direct and deferred successful
+memory while the editor is disabled. Deferred entry references stay on the
+imported candidate; after the open finishes and the editor is enabled, a
+cancellable confirmation offers one bounded retry (matched by page ID) that
+clears the flags only after valid admission. Both direct and deferred successful
 admission clear the warning flags; rebuilding a clean raster, brush commit,
 undo or page reset also clears them because the missing layer is no longer
 part of that page. Brush/rebuild paths clear only the current-raster

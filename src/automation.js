@@ -17,7 +17,6 @@ function setCleanupRetry(page, enabled) {
 }
 export function needsAutomation(page) {
   return pageAutomationEligible(page) &&
-    !(page?.regions || []).some((region) => region?.cleanupReview?.status === "pending") &&
     (pageStatus(page) !== "done" ||
       ((retryCleanup.has(page) || page.cleanupRetryPending === true) && !page.cleanBlob));
 }
@@ -87,6 +86,9 @@ export async function processAutomaticPage(page, { detect, ocr, translate, clean
 
     stage = "cleanup";
     setCleanupRetry(page, false);
+    const pendingReview = (page.regions || []).filter((region) =>
+      region?.cleanupReview?.status === "pending").length;
+    if (pendingReview) return { stage, status: "review", review: pendingReview, skipped: 0 };
     if (!page.regions.some((r) => !r.style.keep && r.style.eraseMode !== "none")) {
       return { status: "done" };
     }

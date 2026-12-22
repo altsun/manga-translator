@@ -535,5 +535,13 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   }
   const result = distrustImportedCleanupReview(candidate);
   Object.defineProperty(result, "importWarnings", { value: recoveryWarnings, enumerable: false });
+  Object.defineProperty(result, "deferredRecovery", {
+    value: deferredRecovery
+      .filter(({ page }) => page.cleanupReviewRecoveryDeferred)
+      .map(({ index, pageIndex, page, entry }) => ({
+        chapterIndex: index, pageIndex, pageId: page.id, entry,
+      })),
+    enumerable: false,
+  });
   return result;
 }

@@ -139,7 +139,9 @@ import {
   pageStatus,
 } from "./page-policy.js";
 import {
+  archiveDecodeBudget,
   createPageFromBlob,
+  decodeArchiveImage,
   normalizeStoredStyle,
 } from "./project.js";
 import {
@@ -1312,6 +1314,44 @@ function cleanupRecoveryWarningMessages(project) {
     }
   }
   return warnings;
+}
+
+async function retryDeferredRecovery(project) {
+  const entries = project?.deferredRecovery || [];
+  if (!entries.length) return;
+  if (!confirm(`Có ${entries.length} trang chưa khôi phục được nền đã xoá do giới hạn thời gian đọc ảnh.\n\nOK = thử lại ngay (có thể mất tối đa 20 giây) · Cancel = bỏ qua và giữ bản sao lưu gốc.`)) return;
+  const budget = archiveDecodeBudget(decodeArchiveImage, { total: 20_000, perImage: 20_000 });
+  let restored = 0;
+  for (const item of entries) {
+    if (project !== state || budget.remaining <= 0) break;
+    const page = (project.chapters || []).flatMap((chapter) => chapter.pages || [])
+      .find((candidate) => candidate.id === item.pageId);
+    if (!page || !page.cleanupReviewRecoveryDeferred) continue;
+    try {
+      const bytes = await item.entry.async("uint8array");
+      const blob = new Blob([bytes], { type: "image/png" });
+      const size = await budget(blob);
+      if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
+          size.width !== page.width || size.height !== page.height) {
+        throw new Error("Ảnh nền đã xoá có kích thước không khớp trang.");
+      }
+      page.cleanBlob = blob;
+      delete page.cleanupReviewRecoveryMissing;
+      delete page.cleanupReviewRecoveryDeferred;
+      delete page.cleanupReviewRecoveryOmitted;
+      dropCleanImage(page.id);
+      restored++;
+    } catch (err) {
+      if (err?.name === "TimeoutError") continue;
+      setStatus(`Không thử lại được nền đã xoá: ${err.message}`);
+      return;
+    }
+  }
+  if (!restored) return;
+  await persistProject(project).catch(reportAutosaveError);
+  renderPages();
+  if (state.activeId) renderResult();
+  setStatus(`Đã khôi phục nền đã xoá cho ${restored} trang từ bản sao lưu đang mở.`, false, true);
 }
 
 async function activateProject(next, message = "", { rememberSelection = true } = {}) {
@@ -4553,10 +4593,6 @@ async function runAuto() {
     setStatus("Trang này đang được giữ nguyên — bấm “Giữ nguyên trang” để tắt trước khi tự động xử lý.");
     return;
   }
-  if ((page.regions || []).some((region) => region.cleanupReview?.status === "pending")) {
-    setStatus("Trang còn vùng cần duyệt nền — hãy mở “Duyệt nền” và quyết định trước khi chạy tự động.");
-    return;
-  }
   autoRunning = true;
   syncPageKeepUI();
   els.btnAuto.disabled = true;
@@ -4644,8 +4680,7 @@ async function runQueue() {
     while (queue.length && !queueCancel) {
       const id = queue.shift();
       const page = state.pages.find((p) => p.id === id && !p.pending);
-      if (!page ||
-          (page.regions || []).some((region) => region?.cleanupReview?.status === "pending")) {
+      if (!page) {
         notes.push("Bỏ qua trang đã thay đổi.");
         continue;
       }
@@ -7369,6 +7404,9 @@ async function loadProjectFile(file) {
       setStatus(`Đã mở ${openedCount} trang. Cảnh báo: ${importWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`);
     } else {
       setStatus(`Đã mở ${openedCount} trang.`, false, true);
+    }
+    if (typeof retryDeferredRecovery === "function" && state.deferredRecovery?.length) {
+      void retryDeferredRecovery(state);
     }
   } catch (e) {
     console.error(e);

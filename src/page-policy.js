@@ -12,7 +12,8 @@ export function keepOriginalEnabled(page) {
 // if the selected reader slot is missing or the project just changed.
 export function canResetPage(page, activeId, blocked) {
   return !blocked && !!page && page.id === activeId && !page.pending && page.imageBlob?.size > 0 &&
-    !!(page.regions?.length || page.cleanBlob || page.brushMask?.strokes?.length || keepOriginalEnabled(page));
+    !!(page.regions?.length || page.cleanBlob || page.brushMask?.strokes?.length || keepOriginalEnabled(page) ||
+      page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred || page.cleanupReviewRecoveryOmitted);
 }
 
 // Replace the page, not the source image. Existing preview/export jobs and
