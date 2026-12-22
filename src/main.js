@@ -28,8 +28,12 @@ import {
   PROFILE_TEXT_TYPES,
   PROFILE_TEXT_TYPE_LABELS,
   STYLE_PRESETS,
+  acceptProfileWarningGroup,
+  activeProfileWarnings,
   buildProfilePromptGuidance,
   glossarySignature,
+  groupProfileWarnings,
+  isProfileWarningExcepted,
   markProfileStale,
   mergeProfileDraft,
   normalizeGlossaryEntries,
@@ -3595,7 +3599,7 @@ function renderRegionsList() {
   }
   page.regions.forEach((r, i) => {
     const div = document.createElement("div");
-    const warnings = (r.validationWarnings || []).length;
+    const warnings = activeProfileWarnings(r).length;
     div.className = "region-item" + (r.id === selectedId ? " active" : "") + (r.style.keep ? " keep" : "") +
       (r.profileStale ? " stale" : "") + (warnings ? " warning" : "") + (r.manual ? " manual-edit" : "");
     const dst = r.style.keep ? "— giữ nguyên —" : r.text || "— chưa dịch —";
@@ -3657,9 +3661,12 @@ function renderFields() {
       `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name)}</option>`),
   ].join("");
   const profileWarnings = Array.isArray(r.validationWarnings) ? r.validationWarnings : [];
+  const activeWarnings = activeProfileWarnings(r);
+  const dialogueGroups = groupProfileWarnings({ chapters: state.chapters, profile: profileState });
   const profileWarningHtml = profileWarnings.length
     ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${profileWarnings
-        .map((warning) => `<li>${escapeHtml(warning.message || warning)}</li>`).join("")}</ul></div>`
+        .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(r, warning)
+          ? ' <em>(đã có ngoại lệ)</em>' : ""}</li>`).join("")}</ul></div>`
     : "";
   const staleHtml = r.profileStale
     ? `<div class="profile-warning-box"><b>Bản dịch có thể đã cũ.</b> Hồ sơ dịch đã thay đổi sau lần dịch này; bản cũ được giữ nguyên và không tự ghi đè.</div>`
@@ -3701,7 +3708,8 @@ function renderFields() {
         <button id="btnOpenProfileFromField" type="button">Hồ sơ dịch…</button>
         ${(r.speakerId || r.listenerId) ? '<button id="btnQuickAddressRule" type="button">Lưu xưng hô thành quy tắc…</button>' : ""}
         <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>Lưu cụm từ vào glossary</button>
-        ${profileWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
+        ${activeWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
+        ${dialogueGroups.length ? `<button id="btnDialogueExceptions" type="button">Duyệt ngoại lệ đối thoại (${dialogueGroups.length})…</button>` : ""}
       </div>
     </div>
 
@@ -3977,6 +3985,7 @@ function renderFields() {
     persistSoon();
     setStatus("Đã chấp nhận ngoại lệ cho cảnh báo của bong bóng này.", false, true);
   });
+  on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
     tmRememberSoon(r.source, r.text);
@@ -5368,7 +5377,7 @@ function pendingProfileReviewRegions(chapters) {
       if (page.pending || keepOriginalEnabled(page)) continue;
       for (const region of page.regions || []) {
         if (region.style?.keep || !(region.text || "").trim()) continue;
-        const warnings = Array.isArray(region.validationWarnings) ? region.validationWarnings.length : 0;
+        const warnings = activeProfileWarnings(region).length;
         if (!region.reviewAccepted && (warnings || region.profileStale)) pending.push(region);
       }
     }
@@ -5379,7 +5388,7 @@ function pendingProfileReviewRegions(chapters) {
 function confirmProfileReviewForExport(chapters, label) {
   const pending = pendingProfileReviewRegions(chapters);
   if (!pending.length) return true;
-  const warnings = pending.filter((region) => (region.validationWarnings || []).length).length;
+  const warnings = pending.filter((region) => activeProfileWarnings(region).length).length;
   const stale = pending.filter((region) => region.profileStale).length;
   const message = `Trước khi ${label}, còn ${pending.length} bong bóng cần xác nhận:\n` +
     `${warnings} bong bóng có cảnh báo quy tắc hồ sơ.\n` +
@@ -6443,6 +6452,61 @@ function chapterNumberForPage(page) {
     if ((chapter.pages || []).includes(page)) return chapterNumberFor(chapter, index);
   }
   return activeChapterNumber();
+}
+
+async function reviewDialogueExceptions() {
+  const chapter = activeChapter(state);
+  const groups = groupProfileWarnings({
+    chapters: chapter ? [chapter] : [],
+    profile: state.translationProfile,
+  });
+  if (!groups.length) {
+    setStatus("Không còn cảnh báo xưng hô hoặc glossary cần duyệt.", false, true);
+    return;
+  }
+  let accepted = 0;
+  let deferredGroups = 0;
+  for (const group of groups) {
+    const rule = group.rule?.conflict
+      ? `Nhiều quy tắc chồng lấn: ${group.rule.matchIds.join(", ")}`
+      : group.rule
+        ? `${group.rule.label || group.rule.id} · ${group.rule.enforcement === "locked" ? "khóa cứng" : "ưu tiên"} · tự xưng “${group.rule.selfTerm || "…"}”, gọi “${group.rule.addressTerm || "…"}”`
+        : "Không có quy tắc xưng hô khớp riêng.";
+    const items = group.items.slice(0, 4).map((item) =>
+      `• Ch.${item.chapterNumber} · ${item.warning.message || item.warning}`).join("\n");
+    const more = group.items.length > 4 ? `\n… và ${group.items.length - 4} cảnh báo khác.` : "";
+    const accept = confirm(
+      `Nhóm đối thoại: ${group.pairLabel} · ${group.arcLabel}\n` +
+      `Chỉ duyệt cảnh báo trong chương đang mở: ${chapter.title || `Chương ${chapterNumberFor(chapter, state.chapters.indexOf(chapter))}`}\n` +
+      `Quy tắc đang áp dụng: ${rule}\n\n${items}${more}\n\n` +
+      `OK = cấp ngoại lệ rõ ràng cho ${group.items.length} cảnh báo trong nhóm này · Cancel = để lại xem xét.`,
+    );
+    if (accept) accepted += acceptProfileWarningGroup(group);
+    else deferredGroups++;
+  }
+  if (accepted) {
+    commitHistory();
+    let saved = true;
+    try {
+      await persistProject(state);
+    } catch (error) {
+      saved = false;
+      reportAutosaveError(error);
+    }
+    renderFields();
+    renderRegionsList();
+    setStatus(
+      saved
+        ? `Đã lưu ${accepted} ngoại lệ đối thoại${deferredGroups ? `; còn ${deferredGroups} nhóm chưa xử lý` : ""}.`
+        : `Đã cập nhật ${accepted} ngoại lệ trong tab hiện tại nhưng CHƯA lưu được vào workspace; đừng tải lại cho tới khi lưu thành công.`,
+      false, saved,
+    );
+    return;
+  }
+  setStatus(
+    `Chưa lưu ngoại lệ nào; còn ${deferredGroups} nhóm cần xem xét.`,
+    false, false,
+  );
 }
 
 function revalidateRegion(region, chapterNumber = activeChapterNumber()) {
