@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   acceptProfileWarningGroup,
   activeProfileWarnings,
@@ -157,3 +159,11 @@ assert.equal(manualRegion.validationWarnings.length, 1,
   "manual correction and its warning record are not overwritten");
 assert.equal(roundTrip.chapters.length, 1);
 console.log(`Manual corrections: ${plan.manualPreserved} preserved, 0 overwritten across profile changes and round trips.`);
+
+// Run the synthetic holdout in child processes, with no CLI flags inherited
+// from this combined check. The strict editorial command stays opt-in.
+for (const check of ["check.mjs", "check-edit-transition.mjs"]) {
+  execFileSync(process.execPath, [fileURLToPath(new URL(`./holdout/${check}`, import.meta.url))], {
+    stdio: "inherit", timeout: 30_000,
+  });
+}
