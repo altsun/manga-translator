@@ -123,8 +123,24 @@ for (let i = 0; i < marks.length; i++) {
     }
   }
 }
-const naiveWriter = tmProgram.replace("  if (!sameGeminiHeartMarks(src, dst)) return false;\n", "");
-assert.notEqual(naiveWriter, tmProgram);
-assert.deepEqual(makeSettle(naiveWriter, "Cute!", "Hay! ♡", current, current).writes,
-  [["Cute!", "Hay! ♡"]], "removing the guard reproduces the rejected cross-key write");
-console.log("PASS: " + separatorCases + " separator states; " + tmCases + " delayed TM states and one guard-removal counterexample.");
+const tmGuard = "  if (!sameGeminiHeartMarks(src, dst)) return false;\n";
+function removeTmGuard(program) {
+  // Windows checkouts can have CRLF; normalize only the mutation input.
+  const parts = program.replaceAll("\r\n", "\n").split(tmGuard);
+  assert.equal(parts.length, 2, "expected exactly one delayed TM guard");
+  return parts.join("");
+}
+const tmProgramLf = tmProgram.replaceAll("\r\n", "\n");
+for (const eol of ["\n", "\r\n"]) {
+  const program = tmProgramLf.replaceAll("\n", eol);
+  const guard = tmGuard.replaceAll("\n", eol);
+  assert.deepEqual(makeSettle(program, "Cute!", "Hay! ♡", current, current).writes, []);
+  assert.deepEqual(makeSettle(program, "Cute!", "Hay!", current, current).writes, [["Cute!", "Hay!"]]);
+  const naiveWriter = removeTmGuard(program);
+  assert.deepEqual(makeSettle(naiveWriter, "Cute!", "Hay! ♡", current, current).writes,
+    [["Cute!", "Hay! ♡"]], "removing the guard reproduces the rejected cross-key write");
+  assert.throws(() => removeTmGuard(program.replace(guard, "")), /expected exactly one delayed TM guard/);
+  assert.throws(() => removeTmGuard(program.replace(guard, guard + guard)), /expected exactly one delayed TM guard/);
+}
+console.log("PASS: " + separatorCases + " separator states; " + tmCases +
+  " delayed TM states, LF/CRLF guard-removal counterexamples, and missing/duplicate guard rejection.");
