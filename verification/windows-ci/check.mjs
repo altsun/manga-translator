@@ -74,8 +74,9 @@ function verify(source) {
 }
 
 const source = read('.github/workflows/windows-ci.yml');
-verify(source);
-verify(source.replace(/\r?\n/g, '\r\n'));
+const lf = source.replaceAll('\r\n', '\n');
+verify(lf);
+verify(lf.replaceAll('\n', '\r\n'));
 const scripts = JSON.parse(read('package.json')).scripts;
 assert.equal(scripts.test, 'node --test', 'native unit-test discovery');
 const formal = scripts['verify:formal'].split(' && ');
@@ -103,6 +104,10 @@ const negative = [
   ['branches: [fork-main]', 'branches: [main]', /workflow policy/],
   ['contents: read', 'contents: write', /workflow policy/],
   ['shell: cmd', 'shell: bash', /workflow policy/],
+  ['actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b2', /mandatory step sequence/],
+  ['actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
+    'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c39', /mandatory step sequence/],
   ['persist-credentials: false', 'persist-credentials: true', /mandatory step sequence/],
   ["node-version-file: '.node-version'", 'node-version: 20', /mandatory step sequence/],
   ['        run: npm test', '        if: false\n        run: npm test', /mandatory step sequence/],
@@ -116,4 +121,4 @@ for (const [from, to, reason] of negative) {
 }
 assert.throws(() => verify(sample([...steps.slice(0, -2), steps.at(-1), steps.at(-2)])),
   /mandatory step sequence/);
-console.log('Windows CI policy: 256 subsets (1 valid), CRLF and LF positive controls, 14 targeted refusals.');
+console.log('Windows CI policy: 256 subsets (1 valid), CRLF and LF positive controls, 16 targeted refusals.');

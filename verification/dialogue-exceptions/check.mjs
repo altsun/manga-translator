@@ -186,3 +186,8 @@ execFileSync(process.execPath, [
   "--summary",
   fileURLToPath(new URL("../../", import.meta.url)),
 ], { stdio: "inherit", timeout: 30_000 });
+
+// Bounded grammar and targeted source mutations for implicit-listener requests.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-imperative/check.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });

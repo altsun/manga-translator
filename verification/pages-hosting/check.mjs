@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDirectEntry, stage } from '../../scripts/prepare-pages.mjs';
+import { checkObserver, traceFixtureGit } from './git-diagnostic.mjs';
 
 const names = ['extra.js', 'theme.css', '.env', 'KEY.JS', 'archive.zip', 'draft.md'];
 const publicNames = new Set(['extra.js', 'theme.css']);
@@ -276,8 +277,15 @@ try {
   runGit('add', '.');
   runGit('commit', '-qm', 'first fixture');
   const first = runGit('show', '-s', '--format=%H');
-  stage(revisions);
-  assertId(first);
+  checkObserver();
+  const firstTrace = [];
+  try {
+    traceFixtureGit(revisions, firstTrace, () => stage(revisions));
+    assertId(first);
+  } catch (error) {
+    console.error('Synthetic Pages Git diagnostic:', JSON.stringify(firstTrace));
+    throw error;
+  }
   const versionPath = join(revisions, '.hosting-dist', 'src', 'version.js');
   const version = readFileSync(versionPath, 'utf8');
   writeFileSync(join(revisions, 'index.html'), '<p>fixture 2</p>');

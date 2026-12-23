@@ -76,9 +76,9 @@ inside `OCR_TESS_CACHE` (if set) or the system temp directory. It never clears
 the parent. Temporary per-run storage is removed after success or a handled
 failure. Existing benchmark receipts are historical and remain unchanged.
 
-Run `python verification/ocr-benchmark/check-cache-isolation.py` for the
-offline lifecycle check. It uses real subprocesses and disposable directories
-with local OCR stubs, not model downloads or OCR performance measurements.
+Run `npm run verify:ocr-cache-isolation` for the offline lifecycle check,
+also included in `npm run verify:formal`. See [the verification receipt](CACHE-ISOLATION.md).
 
-The generators were executed once to produce committed fixtures/results; the
-benchmark scripts are not wired into browser runtime or `verify:formal`.
+The generators were executed once to produce committed fixtures/results. Formal
+CI runs the lifecycle harness with local OCR stubs, **not** the live benchmark
+or generators. The benchmark scripts are not wired into the browser runtime.
