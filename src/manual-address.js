@@ -77,6 +77,11 @@ const NEGATIVE_REQUEST = new Set(["đừng", "chớ"]);
 const REQUEST_PREFIX = new Set([",", "dạ", "vâng"]);
 const TAIL_ASPECT = new Set(["đã", "vừa", "đang", "chưa", "sẽ", "từng"]);
 const TAIL_PARTICLE = new Set([",", "nhé", "nha", "ạ", "thôi", "chứ", "mà", "\uFFFC"]);
+const TERMINAL_POLITENESS = new Set(["nhé", "nha", "ạ"]);
+const BENEFICIARY_RELATIVE = /\bfor\s+(?:the|a)\s+person\s+who\s+is\s+(waiting|reading|sleeping)\s*$/i;
+const BENEFICIARY_ACTIONS = new Map([
+  ["waiting", ["chờ", "đợi"]], ["reading", ["đọc"]], ["sleeping", ["ngủ"]],
+]);
 
 function sourceRequest(clause) {
   const match = requestSource.exec(clause);
@@ -85,16 +90,33 @@ function sourceRequest(clause) {
   const root = verb.toLowerCase();
   const action = root === "step" ? "step " + (next ?? "").toLowerCase() : root;
   const actions = REQUEST_ACTIONS.get(action);
-  return actions ? { negative: Boolean(negative), actions } : null;
+  const beneficiary = BENEFICIARY_RELATIVE.exec(clause)?.[1].toLowerCase();
+  return actions ? { negative: Boolean(negative), actions,
+    beneficiaryActions: BENEFICIARY_ACTIONS.get(beneficiary) } : null;
 }
 
-function hasDescriptiveTail(tail) {
+function isTerminalTail(tail, start) {
+  return tail.slice(start).every(word => TERMINAL_POLITENESS.has(word));
+}
+
+function hasDescriptiveTail(tail, beneficiaryActions) {
   return tail.some((word, index) => {
     const next = tail[index + 1];
     if (word === "không" && next === "còn") return true;
     if (!TAIL_ASPECT.has(word) || !next || TAIL_PARTICLE.has(next)) return false;
-    // These fixed adverbs do not start another predicate.
-    return !(word === "vừa" && (next === "phải" || next === "đủ"));
+
+    // Exempt only a terminal, corroborated "for the person who is …" and
+    // "cho người đang …" relative; do not exempt another actor's main clause.
+    const attachedBeneficiary = word === "đang" && tail[index - 2] === "cho" &&
+      tail[index - 1] === "người" && ![",", "rồi", "thì", "\uFFFC"].includes(tail[index - 3]) &&
+      beneficiaryActions?.includes(next) && isTerminalTail(tail, index + 2);
+    if (attachedBeneficiary) return false;
+
+    // "vừa phải/đủ" is a degree phrase only at this bounded terminal
+    // boundary. A following verb may turn "phải" into a modal.
+    const fixedAdverb = word === "vừa" && (next === "phải" || next === "đủ") &&
+      isTerminalTail(tail, index + 2);
+    return !fixedAdverb;
   });
 }
 
@@ -112,7 +134,7 @@ function requestListener(request, tokens, index, aligned) {
   // A matching first action cannot prove a request when the remaining
   // words plausibly report a later event or a separate state.
   if (aligned && headAnchored && !identifyingTail &&
-      !hasDescriptiveTail(afterAction) &&
+      !hasDescriptiveTail(afterAction, request.beneficiaryActions) &&
       request.negative === negative && request.actions.includes(action)) return "explicit";
   // A plausible clause-head term is not omitted because the edited action
   // disagreed, was negated as a statement, or was outside the bounded grammar.

@@ -81,3 +81,64 @@ IndexedDB, reload, synthetic .mtproj application export/import and correction.
 The prelabelled fixture remained byte-identical. No private manga, APIs,
 real-cache access or account browser data were used; this does not establish
 language-wide accuracy or hosted CI status.
+
+## Attachment and degree/modal controls after Astra review
+
+Independent GPT-6.2 Astra blocked exact PR #61 head
+`5a88ed9493b58108c9a73854668416c8027fc5b7` on two distinctions.
+“Please open the door for the person who is waiting.” → “Cậu mở cửa cho
+người đang chờ nhé.” must still validate the overt listener: the waiting
+predicate modifies a beneficiary, not the addressee. We exempt only a
+terminal, structurally attached Vietnamese `cho người đang …` relative
+whose action matches an aligned English `for the/a person who is …`
+relative in the supported waiting/reading/sleeping vocabulary. Missing
+corroboration, a different action or extra descriptive material remains
+unverified. The limited exemption is not a dependency parser.
+
+“Cô đứng bên cửa vừa phải nhập viện.” describes a possible second event
+and must be unverified. The `vừa phải/đủ` exception requires a terminal
+boundary, with at most simple politeness particles; a subsequent lexical
+predicate (including `đi`) prevents the exemption. The genuine terminal
+adverb and subjectless request controls are preserved.
+
+Before changing the implementation, the independent known-answer scope
+table was fixed in `scope-labels.json`, with normalized-LF SHA-256
+`499ebe13cccb4ba0eaab16014709b6f1d865837d9381959eda5adfc978b156c2`.
+Use `node verification/manual-address-descriptive-tail/check-scope.mjs`,
+also run by `npm run verify:dialogue-exceptions`. The `--before`
+control uses the scope-verifier files with the recognizer from the
+exact blocked head. Exact-source Linux Node 24.24.0 VM replay passed
+on both LF and CRLF: 17 separately labeled constructions × 5 terms ×
+2 Unicode forms = 170 role cases, then both stale metadata states and an
+active locked chapter/rule gap = 680 real callback traces. Baseline
+96 confirmed/200 unverified/384 clear; candidate 112/180/388: 64
+missing supported confirmations restored and 48 unsupported confirmed
+warnings removed between the slice groups. Five semantic source mutants
+were rejected on each newline style. The original 19 labels and digest
+remain unchanged; its 760 traces and seven mutants, previous imperative
+model, and frozen 80/120 metrics are preserved. Unverified results are
+never counted as detected violations.
+
+Native browser candidate: `CHROMIUM=/path/to/chromium python
+verification/manual-pronoun-browser/check.py --attachment`. Baseline:
+run that candidate harness with `--attachment-before --source-root
+/path/to/clean/5a88ed9-checkout`. It exercises both reviewer sentences,
+beneficiary without corroboration, the genuine terminal degree adverb,
+and omission, including live warnings, IndexedDB, reload and synthetic
+application export/import. Harness syntax passes; those browser
+commands need fresh execution against the exact tested candidate.
+
+### Native browser follow-up (23 Dec 2026)
+
+On MSI Node 24.22.1 / Python 3.12.0 / local Chrome, `--attachment-before`
+against the clean pre-review tree `cb71500652967c5fa615e155d9edd7f70acd69b0`
+exited 0 and reproduced both reviewer defects (suppressed beneficiary and
+false modal confirmation). `--attachment` against corrected code tree
+`1ea6fa31b1893c6dafad91f298c938e2ce5fc998` exited 0, including actual edit,
+IndexedDB, reload and synthetic .mtproj export/import. `check.mjs` exited 0
+with 190 roles / 760 callbacks, 144 confirmed / 140 unverified / 476 clear,
+7/7 semantic mutants per newline encoding. New `check-scope.mjs` exited 0
+with 170 roles / 680 callbacks, 112 confirmed / 180 unverified / 388 clear,
+5/5 semantic mutants per encoding. Existing labelled data stays unchanged.
+These are synthetic bounded receipts, not general-language proof. No private
+project, account browser data, API or production access.

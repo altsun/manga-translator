@@ -23,8 +23,10 @@ def codes(snapshot):
 
 
 def run(browser, source_root, use_baseline=False, followup_before=False, imperative_before=False, scope_before=False,
-        descriptive=False, descriptive_before=False):
-    include_descriptive = descriptive or descriptive_before
+        descriptive=False, descriptive_before=False, attachment=False, attachment_before=False):
+    include_attachment = attachment or attachment_before
+    include_descriptive = descriptive or descriptive_before or include_attachment
+    last_region = 24 if include_attachment else (19 if include_descriptive else 14)
     context = browser.new_context(service_workers="block", accept_downloads=True)
     external = []
 
@@ -58,11 +60,11 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
     page = context.new_page()
     page.set_default_timeout(12000)
     page.goto(ORIGIN)
-    page.evaluate("""async (includeDescriptive) => {
+    page.evaluate("""async ({includeDescriptive, includeAttachment}) => {
       const {makeRegion} = await import('/src/regions.js');
       const {makeProject,makeChapter}=await import('/src/workspace-model.js');
       const {persistProject,setLastProjectId}=await import('/src/workspace.js');
-      const c=document.createElement('canvas'); c.width=includeDescriptive?1200:900;c.height=64;
+      const c=document.createElement('canvas'); c.width=includeAttachment?1500:(includeDescriptive?1200:900);c.height=64;
       const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
       const sources=['I sent a letter to you.','I sent it.','I said it to you.',
         'I met your friend Lan.', 'I met Lan.', 'I met you.', 'I think you should leave.',
@@ -70,6 +72,9 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         'Please stand by the door.', ...Array(3).fill('Please close the door.'),
         'Please stand by the door.'];
       if(includeDescriptive) sources.push(...Array(5).fill('Please stand by the door.'));
+      if(includeAttachment) sources.push('Please open the door for the person who is waiting.',
+        'Please open the door.', 'Please stand by the door.', 'Please stand by the door.',
+        'Please open the door for the person who is waiting.');
       const regions=sources.map((source,i)=>Object.assign(makeRegion({
         cls:'text_free',box:{x:4+i*60,y:5,w:51,h:30},source,text:'Em gửi anh.'
       }),{id:'test-address-'+i,speakerId:i<3?'Lan':'Mai',listenerId:'Nam',
@@ -90,10 +95,10 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
       };
       await persistProject(project);
       await setLastProjectId(project.id);
-    }""", include_descriptive)
+    }""", {"includeDescriptive": include_descriptive, "includeAttachment": include_attachment})
     page.reload()
     region = page.locator("#regionList .region-item")
-    region.nth(19 if include_descriptive else 14).wait_for()
+    region.nth(last_region).wait_for()
     forms = ["Tao gửi mày.", "Gửi rồi.", "Bạn của em đã gửi rồi.",
              "Tôi gặp bạn Lan.", "Tôi gặp bạn Lan.", "Tôi gặp bạn.", "Tôi nghĩ cậu nên đi.",
              "Cậu đóng cửa sổ giúp.", "Đóng cửa sổ giúp.", "Cậu mở cửa sổ nhé.",
@@ -113,6 +118,12 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         forms.extend(["Cô đứng bên cửa đã về nhà.", "Cô đứng bên cửa vừa gọi cho Minh.",
                       "Cô đứng bên cửa không còn ở đây.", "Cô đứng bên cửa nhé.", "Đứng bên cửa nhé."])
         expected.extend([["unverified-address-listener"]] * 3 + [["locked-address-listener"], []])
+    if include_attachment:
+        forms.extend(["Cậu mở cửa cho người đang chờ nhé.", "Cậu mở cửa cho người đang chờ nhé.",
+                      "Cô đứng bên cửa vừa phải nhập viện.", "Cô đứng bên cửa vừa phải.",
+                      "Mở cửa cho người đang chờ nhé."])
+        expected.extend([["locked-address-listener"], ["unverified-address-listener"],
+                         ["unverified-address-listener"], ["locked-address-listener"], []])
 
     def stored():
         return page.evaluate("""async () => {
@@ -137,10 +148,11 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
                     "unverified-only information can be accepted as a violation")
         if (not use_baseline and not followup_before and i >= 3
                 and (not imperative_before or i < 7) and (not scope_before or i < 10)
-                and (not descriptive_before or i < 15)):
+                and (not descriptive_before or i < 15) and (not attachment_before or i < 20)):
             require(page.locator("#fldProfileWarnings li").count() == len(expected[i]),
                     f"follow-up did not update the active warning list for case {i}")
-            if 10 <= i <= 13 or include_descriptive and 15 <= i <= 17:
+            if (10 <= i <= 13 or include_descriptive and 15 <= i <= 17
+                    or include_attachment and i in (21, 22)):
                 require(not page.locator("#btnAcceptWarnings").is_visible(),
                         f"unverified directive can be accepted as a violation at case {i}")
 
@@ -196,11 +208,21 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         require(not external, "unexpected application request outside loopback (blocked)")
         print("Descriptive baseline: reproduced false listener warnings after three matched action prefixes.")
         return
+    if attachment_before:
+        require([codes(v) for v in values[3:20]] == expected[3:20],
+                f"earlier directive witnesses regressed on the attachment baseline: {values[3:20]}")
+        require([codes(v) for v in values[20:]] == [
+                ["unverified-address-listener"], ["unverified-address-listener"],
+                ["locked-address-listener"], ["locked-address-listener"], []],
+                f"both Astra attachment findings were not reproduced: {values[20:]}")
+        require(not external, "unexpected application request outside loopback (blocked)")
+        print("Attachment baseline: reproduced suppressed beneficiary warning and false modal confirmation.")
+        return
     for i in range(3, len(forms)):
         require(codes(values[i]) == expected[i],
                 f"follow-up exact warning set differed at case {i}: {values[i]}")
     page.reload()
-    region.nth(19 if include_descriptive else 14).wait_for()
+    region.nth(last_region).wait_for()
     require(stored() == values, "persisted warning identities changed after reload")
     region.nth(0).click()
     require(page.locator("textarea#fldText").input_value() == forms[0], "reload UI did not restore edit")
@@ -220,7 +242,7 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         page.locator("#projectInput").set_input_files(archive)
         page.wait_for_function("""() => document.querySelector('#status').textContent.includes('Đã mở 1 trang')""",
                                timeout=15000)
-        region.nth(19 if include_descriptive else 14).wait_for()
+        region.nth(last_region).wait_for()
         require(stored() == values, "warning identities or source annotations lost in UI export/import")
         region.nth(0).click()
         page.locator("#fldText").fill("Em gửi anh.")
@@ -262,6 +284,10 @@ if __name__ == "__main__":
                       help="Round-trip the additional descriptive-tail cases on the patched checkout")
     mode.add_argument("--descriptive-before", action="store_true",
                       help="Expect the descriptive-tail false positives on the merged #60 checkout")
+    mode.add_argument("--attachment", action="store_true",
+                      help="Round-trip the beneficiary and terminal degree/modal controls after PR #61 review")
+    mode.add_argument("--attachment-before", action="store_true",
+                      help="Expect both attachment findings on original PR #61 head")
     args.add_argument("--source-root", type=Path, default=ROOT,
                       help="Clean baseline checkout for --baseline, or reviewed patched checkout")
     options = args.parse_args()
@@ -272,6 +298,7 @@ if __name__ == "__main__":
         try:
             run(browser, options.source_root.resolve(), options.baseline, options.followup_before,
                 options.imperative_before, options.scope_before,
-                options.descriptive, options.descriptive_before)
+                options.descriptive, options.descriptive_before,
+                options.attachment, options.attachment_before)
         finally:
             browser.close()

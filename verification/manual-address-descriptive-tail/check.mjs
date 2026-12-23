@@ -44,11 +44,11 @@ assert.deepEqual([roles,traces,locked,unknown,clear],
 
 const rawSource = read('../../src/manual-address.js').replaceAll('\r\n','\n');
 const mutants = [
-  ['trust-matching-prefix','went-home','!hasDescriptiveTail(afterAction) &&',''],
+  ['trust-matching-prefix','went-home','!hasDescriptiveTail(afterAction, request.beneficiaryActions) &&',''],
   ['ignore-negative-state','not-here','word === "không" && next === "còn"','false'],
   ['ignore-just-completed','just-called','"đã", "vừa", "đang", "chưa", "sẽ", "từng"','"đã", "đang", "chưa", "sẽ", "từng"'],
   ['treat-terminal-particles-as-predicates','final-temporal-particle',' || TAIL_PARTICLE.has(next)',''],
-  ['reject-fixed-adverbs','fixed-adverb','return !(word === "vừa" && (next === "phải" || next === "đủ"));','return true;'],
+  ['reject-fixed-adverbs','fixed-adverb','return !fixedAdverb;','return true;'],
   ['read-quoted-words','quoted-completion','} else if (!stack.length) {\n      result += c;','} else {\n      result += c;'],
   ['call-overt-conflict-omission','went-home','return "unverified";\n}', 'return null;\n}'],
 ];

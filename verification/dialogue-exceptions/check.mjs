@@ -196,3 +196,8 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   fileURLToPath(new URL("../manual-address-descriptive-tail/check.mjs", import.meta.url)),
 ], { stdio: "inherit", timeout: 30_000 });
+
+// Independent attachment and terminal degree/modal contrasts after PR #61 review.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check-scope.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
