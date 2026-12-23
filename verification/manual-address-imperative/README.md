@@ -117,3 +117,37 @@ role verifier exited 0, with 324 cases, 1,944 real callback traces, two
 perspective controls and nine rejected source mutants. No private project,
 external API or account browser state used. These are exact code-blob
 receipts, not language-wide proof; hosted CI is an independent gate.
+
+### Mutation-anchor checkout portability
+
+At `e6e1c3e124971ba95d8d6a903f3ad6d0c592beb6` the verifier exited 1 with
+`erase-negative-evidence must mutate one site` when run with CRLF source
+bytes: the unnormalized multiline mutation anchor had zero matches.
+The correction normalizes only the material used to build source mutants.
+The original application module and callback still execute unchanged.
+
+Offline on Linux Node 24.24.0, exact-source replay passed independently
+with LF and CRLF app/verifier JavaScript bytes. Each run exercised 324 role
+cases, 1,944 actual callback traces and two perspective controls. Each run
+rejected all nine semantic mutants for both mutation-input encodings and
+rejected missing and duplicate multiline anchors in both encodings. The
+frozen 120 retained 60/60 address notices, zero confirmed-warning FP/FN
+and 119/120 exact warning sets including uncertainty (10/120 items with
+unverified information versus 9 labeled). The frozen 80 retained 32/32
+address notices with zero address FP; its historical editorial discrepancies
+remain. The portable check runs with
+`node verification/manual-address-imperative/check.mjs` and under
+`npm run verify:dialogue-exceptions`; the CRLF replay does not substitute
+for a fresh native Windows receipt on the corrected HEAD.
+
+Native MSI Node 24.22.1 replay: a separate disposable CRLF checkout of
+`2e68af92a080297cf1f11c0dfb130964c554e239` measured 201 CRLF app lines,
+98 CRLF old verifier lines and reproduced the original mutation error (exit 1).
+With the corrected verifier blob `9b27bcdf93c5ab747508ac53b15d69c2127cda2e`,
+the actual CRLF checkout had 201 CRLF app lines and 117 CRLF verifier lines;
+the native command exited 0. A separate LF checkout (201 LF app, 117 LF
+verifier lines, zero CRLF) also exited 0. Both reported 324 role cases,
+1,944 real callback traces, two perspective controls, nine out of nine
+mutants rejected for each mutation encoding and missing/duplicate rejection.
+The change is verifier-only; the prior native browser receipt applies to
+unchanged application and browser source blobs.

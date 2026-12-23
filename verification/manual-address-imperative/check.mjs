@@ -86,13 +86,32 @@ const mutations = [
   ['erase-bare-unknown','unseen-bare-action','return "unverified";\n}',
     'return [...REQUEST_ACTIONS.values()].some(group => group.includes(action)) ? "unverified" : null;\n}'],
 ];
-for (const [name,id,from,to] of mutations) {
-  assert.equal(original.split(from).length,2,name+' must mutate one site');
-  const [,source,edit,label]=examples.find(row=>row[0]===id);
-  const args={source,text:fill(edit,'cậu')};
-  const expect=expectedRole(label,'cậu');
-  assert.deepEqual(inferManualAddressRoles(args).listener,expect,name+' control');
-  const module=await import('data:text/javascript;base64,'+Buffer.from(original.replace(from,to)).toString('base64'));
-  assert.notDeepEqual(module.inferManualAddressRoles(args).listener,expect,name+' survived');
+function mutateOnce(raw, from, to, name) {
+  // Normalize only the copy used to construct a mutant. The application
+  // module used by the positive controls above is imported unchanged.
+  const parts = raw.replaceAll("\r\n", "\n").split(from);
+  assert.equal(parts.length, 2, name+' must mutate one site');
+  return parts.join(to);
 }
-console.log('Imperative scope: 324 finite role cases, 1944 real callback traces, 2 perspective controls, 9/9 source mutants rejected.');
+
+const originalLf = original.replaceAll("\r\n", "\n");
+const multilineAnchor = 'return "unverified";\n}';
+for (const [format, eol] of [['LF', '\n'], ['CRLF', '\r\n']]) {
+  const raw = originalLf.replaceAll("\n", eol);
+  const rawAnchor = multilineAnchor.replaceAll("\n", eol);
+  assert.throws(() => mutateOnce(raw.replace(rawAnchor, ''), multilineAnchor, '', format+' missing anchor'),
+    /must mutate one site/);
+  assert.throws(() => mutateOnce(raw.replace(rawAnchor, rawAnchor + eol + rawAnchor),
+    multilineAnchor, '', format+' duplicate anchor'), /must mutate one site/);
+  for (const [name,id,from,to] of mutations) {
+    const witness = format+'/'+name;
+    const [,source,edit,label]=examples.find(row=>row[0]===id);
+    const args={source,text:fill(edit,'cậu')};
+    const expect=expectedRole(label,'cậu');
+    assert.deepEqual(inferManualAddressRoles(args).listener,expect,witness+' control');
+    const mutant = mutateOnce(raw, from, to, witness);
+    const module=await import('data:text/javascript;base64,'+Buffer.from(mutant).toString('base64'));
+    assert.notDeepEqual(module.inferManualAddressRoles(args).listener,expect,witness+' survived');
+  }
+}
+console.log('Imperative scope: 324 finite role cases, 1944 real callback traces, 2 perspective controls, 9/9 source mutants rejected on each of LF and CRLF; both reject missing/duplicate mutation anchors.');
