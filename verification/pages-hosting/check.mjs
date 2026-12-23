@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { devNull, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDirectEntry, stage } from '../../scripts/prepare-pages.mjs';
 
@@ -171,6 +171,8 @@ try {
   const output = join(real, '.hosting-dist');
   const source = readFileSync(new URL('../../scripts/prepare-pages.mjs', import.meta.url), 'utf8');
   writeFileSync(script, source);
+  writeFileSync(join(real, 'scripts', 'git-isolation.mjs'),
+    readFileSync(new URL('../../scripts/git-isolation.mjs', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'scripts', 'vendor-assets.mjs'),
     readFileSync(new URL('../../scripts/vendor-assets.mjs', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'src', 'browser-deps.js'),
@@ -224,10 +226,14 @@ console.log(`${identityStates} entry-identity states, five CLI cases and one gua
 
 // Known-answer build provenance. The independent expected IDs come from Git's
 // stored commit objects, not from the metadata file or staging implementation.
-const revisions = mkdtempSync(join(tmpdir(), 'pages-revision-'));
+const revisionFixture = mkdtempSync(join(tmpdir(), 'pages-revision-'));
+const revisions = join(revisionFixture, 'repo');
 try {
+  mkdirSync(revisions);
+  const knownEmptyConfig = join(revisionFixture, 'independent empty gitconfig');
+  writeFileSync(knownEmptyConfig, '', { flag: 'wx' });
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
-  Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull });
+  Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: knownEmptyConfig });
   const runGit = (...args) => {
     const result = spawnSync('git', ['-C', revisions, '-c', 'user.name=Build Fixture',
       '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
@@ -404,6 +410,82 @@ try {
     rmSync(outside, { recursive: true, force: true });
   }
 
+  // Native consumer witness: emulate a Git port which rejects all non-regular
+  // global config paths (including the former null-device alias). The real
+  // binary still performs revision, status and byte checks.
+  if (process.platform !== 'win32') {
+    const gitBinary = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(gitBinary.status, 0);
+    const shimRoot = join(revisionFixture, 'git shim');
+    const ownedRoot = join(revisionFixture, 'temp folders with spaces');
+    mkdirSync(shimRoot);
+    mkdirSync(ownedRoot);
+    const shim = join(shimRoot, 'git');
+    const real = "'" + gitBinary.stdout.trim().replaceAll("'", "'\\''") + "'";
+    writeFileSync(shim, [
+      '#!/bin/sh', 'set -eu',
+      // A strict wrapper rejects device aliases, inherited overrides, and an oversized or nonempty file.
+      'test -f "$GIT_CONFIG_GLOBAL" && test -r "$GIT_CONFIG_GLOBAL" && test ! -s "$GIT_CONFIG_GLOBAL" || exit 87',
+      'test "$GIT_CONFIG_NOSYSTEM" = 1 && test "$GIT_NO_REPLACE_OBJECTS" = 1 || exit 87',
+      'test -z "${GIT_DIR:-}" && test -z "${GIT_WORK_TREE:-}" && test -z "${GIT_CONFIG_COUNT:-}" || exit 87',
+      'case "$*:${PAGES_FIXTURE_GIT_FAULT:-}" in *hash-object*:disappear) rm -- "$GIT_CONFIG_GLOBAL";; esac',
+      'if [ "${PAGES_FIXTURE_GIT_FAULT:-}" = corrupt ]; then printf "nonempty\n" >"$GIT_CONFIG_GLOBAL"; fi',
+      'if [ "${PAGES_FIXTURE_GIT_FAULT:-}" = unreadable ]; then chmod 000 "$GIT_CONFIG_GLOBAL"; fi',
+      `exec ${real} "$@"`, '',
+    ].join('\n'), { mode: 0o700 });
+    const module = new URL('../../scripts/prepare-pages.mjs', import.meta.url).href;
+    const exercise = (fault, want, temp = ownedRoot, script = module) => {
+      const p = spawnSync(process.execPath, ['--input-type=module', '-e',
+        `import { stage } from ${JSON.stringify(script)}; stage(${JSON.stringify(revisions)});`], {
+        env: { ...process.env, PATH: shimRoot + delimiter + process.env.PATH, TMPDIR: temp,
+          GIT_CONFIG_GLOBAL: '/not/the/fixture/config', GIT_DIR: '/not/the/fixture',
+          GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.bare', GIT_CONFIG_VALUE_0: 'true',
+          PAGES_FIXTURE_GIT_FAULT: fault },
+        encoding: 'utf8', timeout: 15_000,
+      });
+      assert.equal(p.status, 0, p.stderr);
+      assertId(want);
+      assert.deepEqual(readdirSync(ownedRoot), [], 'owned Git config must be cleaned');
+    };
+    exercise('', third);
+    exercise('disappear', null);
+    exercise('corrupt', null);
+    if (process.getuid?.() !== 0) exercise('unreadable', null);
+    else console.log('Unreadable-file native witness skipped for privileged test process.');
+    const notADir = join(revisionFixture, 'temp root is not a directory');
+    writeFileSync(notADir, '');
+    exercise('', null, notADir);
+    exercise('', third); // fresh config succeeds after setup/fault cases
+
+    const mutantRoot = join(revisionFixture, 'mutant source');
+    mkdirSync(join(mutantRoot, 'scripts'), { recursive: true });
+    mkdirSync(join(mutantRoot, 'src'));
+    writeFileSync(join(mutantRoot, 'package.json'), '{"type":"module"}');
+    for (const relative of ['scripts/vendor-assets.mjs', 'src/browser-deps.js']) {
+      writeFileSync(join(mutantRoot, relative), readFileSync(new URL(`../../${relative}`, import.meta.url)));
+    }
+    const mutatedFile = join(mutantRoot, 'scripts', 'prepare-pages.mjs');
+    const mutated = pathToFileURL(mutatedFile).href;
+    const original = readFileSync(new URL(module), 'utf8');
+    const helper = join(mutantRoot, 'scripts', 'git-isolation.mjs');
+    const originalHelper = readFileSync(new URL('../../scripts/git-isolation.mjs', import.meta.url), 'utf8');
+    writeFileSync(mutatedFile, original);
+    writeFileSync(helper, originalHelper);
+    for (const [file, source, from, to, fault, should] of [
+      [helper, originalHelper, "GIT_CONFIG_GLOBAL: file", "GIT_CONFIG_GLOBAL: '/dev/null'", '', third],
+      [mutatedFile, original, "  config.assertConfig();\n  return result;", "  return result;", 'disappear', null],
+    ]) {
+      assert.equal(source.split(from).length, 2, 'Mutation must hit exactly one location');
+      writeFileSync(file, source.replace(from, to));
+      assert.throws(() => exercise(fault, should, ownedRoot, mutated), { code: 'ERR_ASSERTION' }, from);
+      assert.deepEqual(readdirSync(ownedRoot), []);
+      writeFileSync(file, source);
+    }
+    console.log('Portable strict Git consumer: missing/corrupt config, setup failure, cleanup, and two killed mutants.');
+  } else {
+    console.log('Strict POSIX Git shim not run on Windows; native Git clean/dirty fixtures still apply.');
+  }
+
   // Targeted output mutations prove the oracle rejects stale, nonhex and truncated IDs.
   const stagedInfo = join(revisions, '.hosting-dist', 'src', 'build-info.js');
   for (const falseId of [first, third.slice(0, 12), 'x'.repeat(40)]) {
@@ -418,6 +500,6 @@ try {
   stage(revisions);
   assert.equal(existsSync(stagedInfo), false, 'missing input must remove previous public metadata');
 } finally {
-  rmSync(revisions, { recursive: true, force: true });
+  rmSync(revisionFixture, { recursive: true, force: true });
 }
 console.log('Build provenance: 19 staging observations, 15 menu identity controls, 3 distinct commits, 4 rejected metadata mutations, hidden omission and external Git canary.');

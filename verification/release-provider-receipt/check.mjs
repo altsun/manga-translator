@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { devNull, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { openGitIsolation } from '../../scripts/git-isolation.mjs';
 import { bindProviderObservations, verifyProviderBoundRelease } from '../../scripts/release-provider-receipt.mjs';
 
 const older = 'a'.repeat(40);
@@ -105,9 +106,10 @@ rejected((a, b, c) => {
 }, /baseline and release ref diverged/);
 
 const tmp = mkdtempSync(join(tmpdir(), 'manga-provider-binder-'));
+let fixtureGit;
 try {
   const source = new URL('../../scripts/release-provider-receipt.mjs', import.meta.url);
-  for (const path of ['prepare-release.mjs', 'release-preflight.mjs']) {
+  for (const path of ['git-isolation.mjs', 'prepare-release.mjs', 'release-preflight.mjs']) {
     copyFileSync(new URL(path, source), join(tmp, path));
   }
   const text = readFileSync(source, 'utf8');
@@ -140,9 +142,10 @@ try {
 
   const root = join(tmp, 'fixture');
   mkdirSync(join(root, 'src'), { recursive: true });
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
-  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull });
-  const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', timeout: 5000 }).trim();
+  fixtureGit = openGitIsolation();
+  const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
+    cwd: root, env: fixtureGit.environment(), encoding: 'utf8', timeout: 5000,
+  }).trim();
   git('init', '-q');
   git('config', 'user.name', 'Offline fixture');
   git('config', 'user.email', 'fixture@example.invalid');
@@ -163,6 +166,20 @@ try {
   setVersion('1.2.1');
   const C = commit('chore(release): bump version to 1.2.1');
   assert.equal(verifyProviderBoundRelease(...inputs(C)).result, 'verified-provider-release-snapshot-only');
+  const rejectedConfig = join(tmp, 'ambient malformed Git config');
+  writeFileSync(rejectedConfig, 'intentionally invalid Git syntax\n');
+  const overrides = { GIT_CONFIG_GLOBAL: rejectedConfig, GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.bare', GIT_CONFIG_VALUE_0: 'true' };
+  const restore = Object.entries(overrides).map(([key]) => [key, process.env[key]]);
+  try {
+    Object.assign(process.env, overrides);
+    assert.equal(verifyProviderBoundRelease(...inputs(C)).result, 'verified-provider-release-snapshot-only');
+  } finally {
+    for (const [key, value] of restore) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
   const claimed = inputs(C);
   claimed[1].candidateVersion = '1.2.2';
   assert.throws(() => verifyProviderBoundRelease(...claimed), /Version-only candidate disagrees/);
@@ -175,5 +192,8 @@ try {
   assert.deepEqual(readFileSync(join(root, 'src/editor.js')), before);
   assert.equal(readFileSync(join(root, 'dirty.txt'), 'utf8'), 'sentinel\n');
   assert.equal(git('rev-parse', 'HEAD'), C);
-} finally { rmSync(tmp, { recursive: true, force: true }); }
-console.log(`Provider binder: ${worlds} bounded states (${accepted} accepts), 14 targeted refusals, 7/7 mutants killed, 5 real Git witnesses.`);
+} finally {
+  try { fixtureGit?.close(); }
+  finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+console.log(`Provider binder: ${worlds} bounded states (${accepted} accepts), 14 targeted refusals, 7/7 mutants killed, 5 real Git witnesses and hostile Git environment control.`);

@@ -165,6 +165,11 @@ An ignored file copied into the build or a checkout filter that changes those
 bytes suppresses the ID without changing the staged asset set. Vendor assets
 are handled by the existing pinned-dependency checks, not this Git comparison.
 No runtime request or project data is used.
+Git reads use an owned temporary empty regular global config file, rather than
+an OS null-device alias, and ignore inherited Git configuration overrides.
+If config setup, Git reads, or staged-tree checks fail, the module does not
+claim a commit. This preserves the same behavior in a clean Git for Windows
+checkout without reading the user's global Git config.
 
 Run `npm run verify:pages` to reproduce the bounded provenance check. The
 independent Git oracle verifies three reachable commits with the same version,

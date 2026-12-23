@@ -1,7 +1,7 @@
 // Offline binder for independently collected, normalized reads. No provider client.
 import { execFileSync } from 'node:child_process';
-import { devNull } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { openGitIsolation } from './git-isolation.mjs';
 import { verifyCiReceipt } from './release-preflight.mjs';
 
 const expectedRepo = 1469579118;
@@ -65,23 +65,29 @@ export function bindProviderObservations(approval, before, after) {
 
 export function verifyProviderBoundRelease(root, approval, before, after) {
   const receipt = bindProviderObservations(approval, before, after);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
-  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull,
-    GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
-  const options = { cwd: root, env, encoding: 'utf8', timeout: 20_000,
-    maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] };
-  const git = (...args) => execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], options);
-  require(!git('status', '--porcelain=v1', '--untracked-files=all'), 'Expected a clean verification checkout');
-  // Match the historical source independently of the public/provider metadata.
-  const oldVersion = /^export const APP_VERSION = "([^"]+)";\r?\n?$/u.exec(
-    git('show', `${receipt.baseline.sha}:src/version.js`))?.[1];
-  require(oldVersion === receipt.baseline.version, 'Served version disagrees with historical source');
-  const planner = fileURLToPath(new URL('./prepare-release.mjs', import.meta.url));
-  const plan = JSON.parse(execFileSync(process.execPath, [
-    planner, receipt.baseline.sha, receipt.candidate.sha, '--verify',
-    ...(approval.cutover === undefined ? [] : ['--cutover', approval.cutover]),
-  ], options));
-  require(plan.candidate === receipt.candidate.sha && plan.released === receipt.baseline.sha &&
-    plan.next === receipt.candidate.version, 'Version-only candidate disagrees with approval');
-  return { ...receipt, result: 'verified-provider-release-snapshot-only' };
+  const isolation = openGitIsolation();
+  try {
+    const exec = (file, args) => {
+      const output = execFileSync(file, args, { cwd: root, env: isolation.environment(),
+        encoding: 'utf8', timeout: 20_000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+      isolation.assertConfig();
+      return output;
+    };
+    const git = (...args) => exec('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args]);
+    require(!git('status', '--porcelain=v1', '--untracked-files=all'), 'Expected a clean verification checkout');
+    // Match the historical source independently of the public/provider metadata.
+    const oldVersion = /^export const APP_VERSION = "([^"]+)";\r?\n?$/u.exec(
+      git('show', `${receipt.baseline.sha}:src/version.js`))?.[1];
+    require(oldVersion === receipt.baseline.version, 'Served version disagrees with historical source');
+    const planner = fileURLToPath(new URL('./prepare-release.mjs', import.meta.url));
+    const plan = JSON.parse(exec(process.execPath, [
+      planner, receipt.baseline.sha, receipt.candidate.sha, '--verify',
+      ...(approval.cutover === undefined ? [] : ['--cutover', approval.cutover]),
+    ]));
+    require(plan.candidate === receipt.candidate.sha && plan.released === receipt.baseline.sha &&
+      plan.next === receipt.candidate.version, 'Version-only candidate disagrees with approval');
+    return { ...receipt, result: 'verified-provider-release-snapshot-only' };
+  } finally {
+    isolation.close();
+  }
 }
