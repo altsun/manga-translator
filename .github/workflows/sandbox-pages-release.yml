@@ -1,0 +1,40 @@
+name: Sandbox Pages version-only candidate CI
+'on':
+  push:
+    branches: [release-rehearsal-candidate-20261223]
+
+permissions:
+  contents: read
+concurrency:
+  group: sandbox-pages-version-only-candidate
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.repository == 'altsun/manga-translator' && github.event_name == 'push' && github.ref == 'refs/heads/release-rehearsal-candidate-20261223'
+    name: Sandbox version-only candidate verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: '.node-version'
+          package-manager-cache: false
+      - name: Verify exact sandbox checkout and version-only commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/prepare-release.mjs a15c7b3c1b50c5e19a058772a2f3f0aa52d27d7d "$GITHUB_SHA" --verify
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npm run verify:formal
+      - run: npm run verify:pages
+      - name: Verify artifact receipt oracle
+        run: node verification/sandbox-pages-release/check.mjs --proof
+      - run: npm run build
+      - name: Verify the one sandbox build against the exact candidate
+        run: node verification/sandbox-pages-release/check.mjs --artifact .hosting-dist "$GITHUB_SHA" 0.14.107
