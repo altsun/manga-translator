@@ -115,3 +115,7 @@ commit SHA. These were disposable commits, not assigned release versions.
 No provider routing or live rollback was exercised. Run
 `node verification/release-version/check.mjs` for the retained standalone
 positive and fail-closed controls.
+
+For the read-only CI and candidate snapshot gate, see the
+[release preflight runbook](../verification/release-preflight/README.md).
+This gate is not wired as a writer and does not authorize rollout.

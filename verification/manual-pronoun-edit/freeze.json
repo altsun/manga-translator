@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "provenance": "Independent offline label-only Git commit before candidate execution",
+  "labelCommit": "0044b11ea544dca94a4a920644637ced85986a0e",
+  "sha256": {
+    "corpus.psv": "7d7fe59e32aa6887fea7286f9ffaf81197f6b0bac2998011b2c2d69c9e95f7e1",
+    "editorial-policy.json": "22904e6a9faf01bb21b68e4c404aec7262718310dedd8562af2b6d5bd1c3f6a0"
+  }
+}
