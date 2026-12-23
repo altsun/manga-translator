@@ -22,7 +22,7 @@ def codes(snapshot):
     return sorted(snapshot["warnings"])
 
 
-def run(browser, source_root, use_baseline=False, followup_before=False, imperative_before=False):
+def run(browser, source_root, use_baseline=False, followup_before=False, imperative_before=False, scope_before=False):
     context = browser.new_context(service_workers="block", accept_downloads=True)
     external = []
 
@@ -60,18 +60,20 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
       const {makeRegion} = await import('/src/regions.js');
       const {makeProject,makeChapter}=await import('/src/workspace-model.js');
       const {persistProject,setLastProjectId}=await import('/src/workspace.js');
-      const c=document.createElement('canvas'); c.width=600;c.height=64;
-      const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,600,64);
+      const c=document.createElement('canvas'); c.width=900;c.height=64;
+      const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,900,64);
       const sources=['I sent a letter to you.','I sent it.','I said it to you.',
         'I met your friend Lan.', 'I met Lan.', 'I met you.', 'I think you should leave.',
-        ...Array(3).fill('Please close the window.')];
+        ...Array(3).fill('Please close the window.'),
+        'Please stand by the door.', ...Array(3).fill('Please close the door.'),
+        'Please stand by the door.'];
       const regions=sources.map((source,i)=>Object.assign(makeRegion({
         cls:'text_free',box:{x:4+i*60,y:5,w:51,h:30},source,text:'Em gửi anh.'
       }),{id:'test-address-'+i,speakerId:i<3?'Lan':'Mai',listenerId:'Nam',
          appliedSelfTerm:'em',appliedAddressTerm:'anh',manual:false,assignmentConfirmed:true}));
       const picture=await new Promise((r)=>c.toBlob(r,'image/png'));
       const ch=makeChapter({id:'chapter-role',kind:'manual',number:2});
-      ch.pages=[{id:'page-role',name:'synthetic.png',width:600,height:64,mime:'image/png',
+      ch.pages=[{id:'page-role',name:'synthetic.png',width:900,height:64,mime:'image/png',
         imageBlob:picture,sourceUrl:null,thumb:c.toDataURL('image/png'),regions}];
       ch.activePageId='page-role';
       const project=makeProject({id:'pronoun-browser-fixture',name:'Synthetic pronoun audit',chapters:[ch]});
@@ -88,16 +90,21 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
     }""")
     page.reload()
     region = page.locator("#regionList .region-item")
-    region.nth(9).wait_for()
+    region.nth(14).wait_for()
     forms = ["Tao gửi mày.", "Gửi rồi.", "Bạn của em đã gửi rồi.",
              "Tôi gặp bạn Lan.", "Tôi gặp bạn Lan.", "Tôi gặp bạn.", "Tôi nghĩ cậu nên đi.",
-             "Cậu đóng cửa sổ giúp.", "Đóng cửa sổ giúp.", "Cậu mở cửa sổ nhé."]
+             "Cậu đóng cửa sổ giúp.", "Đóng cửa sổ giúp.", "Cậu mở cửa sổ nhé.",
+             "Cô đứng bên cửa là mẹ tôi.", "Cậu không đóng cửa.", "Cậu chưa đóng cửa.",
+             "Cậu hát.", "Cô đứng cạnh biển “Đây là cửa” nhé."]
     expected = [
         ["locked-address-listener", "locked-address-self"],
         [],
         ["unverified-address-listener", "unverified-address-self"],
         [], [], ["locked-address-listener"], ["locked-address-listener"],
         ["locked-address-listener"], [], ["unverified-address-listener"],
+        ["unverified-address-listener", "unverified-address-self"],
+        ["unverified-address-listener"], ["unverified-address-listener"], ["unverified-address-listener"],
+        ["locked-address-listener"],
     ]
 
     def stored():
@@ -121,9 +128,13 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         if not use_baseline and i == 2:
             require(not page.locator("#btnAcceptWarnings").is_visible(),
                     "unverified-only information can be accepted as a violation")
-        if not use_baseline and not followup_before and i >= 3 and (not imperative_before or i < 7):
+        if (not use_baseline and not followup_before and i >= 3
+                and (not imperative_before or i < 7) and (not scope_before or i < 10)):
             require(page.locator("#fldProfileWarnings li").count() == len(expected[i]),
                     f"follow-up did not update the active warning list for case {i}")
+            if 10 <= i <= 13:
+                require(not page.locator("#btnAcceptWarnings").is_visible(),
+                        f"unverified directive can be accepted as a violation at case {i}")
 
     for _ in range(60):
         values = stored()
@@ -155,16 +166,25 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
     if imperative_before:
         require([codes(v) for v in values[3:7]] == expected[3:7],
                 f"existing follow-up cases regressed on the baseline: {values[3:7]}")
-        require([codes(v) for v in values[7:]] == [[], [], []],
-                f"the imperative miss was not reproduced on the baseline: {values[7:]}")
+        require([codes(v) for v in values[7:10]] == [[], [], []],
+                f"the imperative miss was not reproduced on the baseline: {values[7:10]}")
         require(not external, "unexpected application request outside loopback (blocked)")
         print("Imperative baseline: explicit listener and ambiguous command were both missed; omission stayed clear.")
+        return
+    if scope_before:
+        require([codes(v) for v in values[3:10]] == expected[3:10],
+                f"earlier directive/role cases regressed on the scope baseline: {values[3:10]}")
+        require([codes(v) for v in values[10:]] == [
+                ["locked-address-listener", "unverified-address-self"], [], [], [], ["locked-address-listener"]],
+                f"the Astra scope findings were not reproduced: {values[10:]}")
+        require(not external, "unexpected application request outside loopback (blocked)")
+        print("Scope baseline: reproduced the nominalized-head false certainty and overt listener omissions.")
         return
     for i in range(3, len(forms)):
         require(codes(values[i]) == expected[i],
                 f"follow-up exact warning set differed at case {i}: {values[i]}")
     page.reload()
-    region.nth(9).wait_for()
+    region.nth(14).wait_for()
     require(stored() == values, "persisted warning identities changed after reload")
     region.nth(0).click()
     require(page.locator("textarea#fldText").input_value() == forms[0], "reload UI did not restore edit")
@@ -184,7 +204,7 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         page.locator("#projectInput").set_input_files(archive)
         page.wait_for_function("""() => document.querySelector('#status').textContent.includes('Đã mở 1 trang')""",
                                timeout=15000)
-        region.nth(9).wait_for()
+        region.nth(14).wait_for()
         require(stored() == values, "warning identities or source annotations lost in UI export/import")
         region.nth(0).click()
         page.locator("#fldText").fill("Em gửi anh.")
@@ -220,6 +240,8 @@ if __name__ == "__main__":
                       help="Expect the two follow-up defects on the original PR #53 head")
     mode.add_argument("--imperative-before", action="store_true",
                       help="Expect the imperative misses on the pre-fix fork-main checkout")
+    mode.add_argument("--scope-before", action="store_true",
+                      help="Expect the Astra scope findings on the original PR #60 head")
     args.add_argument("--source-root", type=Path, default=ROOT,
                       help="Clean baseline checkout for --baseline, or reviewed patched checkout")
     options = args.parse_args()
@@ -229,6 +251,6 @@ if __name__ == "__main__":
                                                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
         try:
             run(browser, options.source_root.resolve(), options.baseline, options.followup_before,
-                options.imperative_before)
+                options.imperative_before, options.scope_before)
         finally:
             browser.close()

@@ -72,11 +72,9 @@ const REQUEST_ACTIONS = new Map([
   ["come", ["đến", "vào", "ra", "sang", "qua", "tới"]],
   ["wait", ["đợi", "chờ"]], ["stop", ["dừng", "ngừng", "thôi"]],
 ]);
-const EDIT_REQUEST_ACTIONS = new Set([...REQUEST_ACTIONS.values()].flat());
 const requestSource = /^please\s*,?\s+(?:(do\s+not|don['’]t)\s+)?([a-z]+)(?:\s+([a-z]+))?\b/i;
 const NEGATIVE_REQUEST = new Set(["đừng", "chớ"]);
 const REQUEST_PREFIX = new Set([",", "dạ", "vâng"]);
-const REQUEST_TAIL = new Set(["nhé", "nha", "giúp"]);
 
 function sourceRequest(clause) {
   const match = requestSource.exec(clause);
@@ -91,10 +89,18 @@ function sourceRequest(clause) {
 function requestListener(request, tokens, index, aligned) {
   if (!request) return null;
   const negative = NEGATIVE_REQUEST.has(tokens[index + 1]);
-  const action = tokens[index + (negative ? 2 : 1)];
-  if (!EDIT_REQUEST_ACTIONS.has(action) && !negative && !REQUEST_TAIL.has(tokens.at(-1))) return null;
+  const actionIndex = index + (negative ? 2 : 1);
+  const action = tokens[actionIndex];
   const headAnchored = tokens.slice(0, index).every(token => REQUEST_PREFIX.has(token));
-  if (aligned && headAnchored && request.negative === negative && request.actions.includes(action)) return "explicit";
+  // A following identification may predicate something about a third party,
+  // e.g. "Cô đứng bên cửa là mẹ tôi." Quoted words are already masked.
+  const afterAction = tokens.slice(actionIndex + 1);
+  const identifyingTail = afterAction.some((word, i) => word === "là" ||
+    (word === "phải" && ["không", "chẳng"].includes(afterAction[i - 1])));
+  if (aligned && headAnchored && !identifyingTail &&
+      request.negative === negative && request.actions.includes(action)) return "explicit";
+  // A plausible clause-head term is not omitted because the edited action
+  // disagreed, was negated as a statement, or was outside the bounded grammar.
   return "unverified";
 }
 

@@ -72,3 +72,48 @@ verifier also exited 0 (200 role cases, 1,200 callback traces, 6/6 mutants;
 unchanged). The browser context blocked external requests and used only a
 synthetic project; no real manga, account browser state, model, API or cache.
 These receipts characterize the exact code blobs, not all real-world language.
+
+## Independent review corrections at PR #60
+
+Astra review at `f2320d9ec762e43063095e2bd2e3d0539f079cb5` found two
+unsafe classifications. The target “Cô đứng bên cửa là mẹ tôi.” is not
+a confirmed listener just because the English request starts with “Please
+stand” and the edit starts “Cô đứng”. An identifying tail may predicate
+something about another person. Conflicting or unsupported forms such as
+“Cậu không đóng cửa.”, “Cậu chưa đóng cửa.” and “Cậu hát.” also retain
+an overt plausible role, so emit unverified rather than silently omitting
+it. The uncertainty does not count as a violation or confirm intentional
+omission. “Đóng cửa giúp.” has no overt listener and still emits no warning.
+The correct, corroborated request still warns when its explicit listener
+violates the current locked term.
+
+The expanded known-answer model covers 27 constructions × 6 terms × 2
+Unicode forms (324 role cases). Each crosses 3 chapter scopes × 2 stale
+metadata seeds (1,944 actual callback traces). There are 360 confirmed
+mismatches, 528 traces with unverified evidence, and 1,056 clear traces.
+The two perspective controls remain, and nine distinct source mutants
+are rejected. Both frozen corpora/labels/digests remain unchanged.
+Offline replay with Node 24.24.0 on Linux preserved all 60/60 frozen
+address notices, zero violation FP/FN and 119/120 exact warning sets.
+The frozen-120 unverified result remains 10/120 detected versus 9/120
+labeled, with the existing R02 extra advisory; the frozen-80 address result
+remains 32/32 with zero false positives. These are bounded results, not
+Vietnamese-language accuracy estimates. The identifying-tail guard is
+conservative and is not general third-person parsing. Browser/native
+acceptance for this correction needs a new receipt; the earlier
+receipt above is not evidence for the corrected candidate.
+
+### Native follow-up receipt (23 Dec 2026)
+
+On the isolated MSI Windows checkout (Node 24.22.1, Python 3.12.0,
+local Chrome), `python verification/manual-pronoun-browser/check.py
+--scope-before --source-root <clean pre-fix tree>` exited 0 against the
+pre-correction tree `b7ba96d2fa6e058ce938b6349342e470561267c7` and reproduced
+nominalized-head false certainty and overt listener omissions. The patched
+browser check without the flag exited 0 against the four-file correction
+tree `d65910799d08c29f6179684e4b599e1f31b4e10f`; actual input, IndexedDB,
+reload UI, synthetic archive export/import and correction passed. The direct
+role verifier exited 0, with 324 cases, 1,944 real callback traces, two
+perspective controls and nine rejected source mutants. No private project,
+external API or account browser state used. These are exact code-blob
+receipts, not language-wide proof; hosted CI is an independent gate.
