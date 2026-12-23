@@ -1,0 +1,37 @@
+name: Release sandbox rehearsal (read-only)
+'on':
+  push:
+    branches: [release-rehearsal-20261223]
+
+permissions:
+  contents: read
+concurrency:
+  group: release-sandbox-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'altsun/manga-translator' && github.event_name == 'push' && github.ref == 'refs/heads/release-rehearsal-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: '.node-version'
+          package-manager-cache: false
+      - run: node verification/release-preflight/check.mjs
+      - run: node verification/release-promotion/check.mjs
+      - run: node verification/release-promotion/check-mutations.mjs
+  protected-approval:
+    if: github.repository == 'altsun/manga-translator' && github.event_name == 'push' && github.ref == 'refs/heads/release-rehearsal-20261223'
+    needs: verify
+    environment: manga-release-rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Record approval gate only
+        run: printf '%s\n' 'Sandbox approval completed; no credential or deployment was attempted.'
