@@ -37,7 +37,7 @@ for (const [label, before, after, self, address, nextSelf, nextAddress, beforeWa
   noop, noop, noop, noop, noop, noop);
   assert.deepEqual([region.speakerId, region.listenerId, region.appliedSelfTerm, region.appliedAddressTerm],
     ['Lan', 'Nam', '', ''], label);
-  assert.deepEqual(region.validationWarnings, [], label);
+  assert.deepEqual(region.validationWarnings.map(w => w.code), knownWarnings, label);
   assert.deepEqual(validate({ ...region, appliedSelfTerm: nextSelf, appliedAddressTerm: nextAddress }),
     knownWarnings, label);
 }
