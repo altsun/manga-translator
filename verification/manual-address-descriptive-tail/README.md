@@ -142,3 +142,80 @@ with 170 roles / 680 callbacks, 112 confirmed / 180 unverified / 388 clear,
 5/5 semantic mutants per encoding. Existing labelled data stays unchanged.
 These are synthetic bounded receipts, not general-language proof. No private
 project, account browser data, API or production access.
+
+## Complete target-complement boundary after the second #61 review
+
+Independent Astra blocked `4e4c3e7c4438c8b5d60a74246dcb29092ee0923a` on
+“Cô đứng bên cửa đã thôi việc.”. Further independent callback probes
+found “mới về nhà”, “sắp về nhà”, and “không đi làm hôm nay” after the
+same matched opening action. Adding more markers would still let any
+unlisted descriptive continuation appear actionable. Unverified is safer
+than a confirmed listener when the complete edit is not corroborated.
+
+For the new implicit-listener inference, the recognizer requires an aligned
+supported English request, an overt Vietnamese clause head, matching polarity
+and first action, and a *fully consumed* Vietnamese tail. The finite positive
+grammar supports no complement, or action-specific known objects (door,
+window, gate, box), places/directions, an evasive direction, and simple
+wait-time phrases. A supported complement may take one terminal “đi/giúp/đã/
+rồi” or terminal degree “vừa phải/đủ”, with pure politeness particles stripped
+first. The longer alternatives are only the previously corroborated terminal
+beneficiary (`cho người đang …`) and a standing-at-place instruction followed by
+`chờ/đợi`, one title-case name and overt politeness. Opaque quote text is allowed
+only as the label of a recognized sign place, not as a terminal particle.
+A lexical remainder outside these forms stays unverified; no broader inference
+is made from a recognized prefix. For example, “cho người đang chờ ngoài kia
+nhé” remains outside the bounded terminal relative. This deliberately trades
+coverage for conservative confirmation, not a general syntax claim.
+
+Two supplementary known-answer tables were fixed before their corresponding
+implementation. `particle-labels.json` (12 cases) has normalized-LF SHA-256
+`cc3ee4d4cb23c9a5a026859799f40aa43bc3603f1701cf05bbe1f771e28df136`.
+`tail-boundary-labels.json` (13 cases) has normalized-LF SHA-256
+`d7f5857ecb579492b4c0409eba099dbd415c87af158755f4726a22c1eee28dd5`.
+The 19-case, 17-case, 80-case and 120-case label files and hashes remain
+untouched; earlier mutation sites were retargeted to the positive grammar
+while preserving their known-answer controls.
+
+On Linux Node 24.24.0, exact-source VM replay passed with LF and CRLF for
+the application recognizer and actual manual-edit callback, both metadata
+seeds and an active locked chapter plus an adjacent unlocked chapter. The
+particle table ran 120 role checks and 480 callback traces (baseline
+160 confirmed / 0 unverified / 320 clear; candidate 80 / 100 / 300).
+The complete-boundary table ran 130 role checks and 520 callback traces
+(baseline 160 / 40 / 320; candidate 80 / 140 / 300). Each preserves all
+80 intended confirmed warnings and removes 80 unsupported confirmations.
+Four semantic source mutants in each new table failed under each mutation
+newline format. Earlier 760/680/1,944 callback models also pass, and the
+frozen address scores are unchanged at 32/32 and 60/60, with 119/120 exact
+sets including uncertainty in the latter. The historical glossary
+differences and R02 advisory are not represented as resolved.
+
+Run independently `node verification/manual-address-descriptive-tail/check-particles.mjs`
+and `node verification/manual-address-descriptive-tail/check-tail-boundary.mjs`,
+or through `npm run verify:dialogue-exceptions`. For the known-bad comparison,
+use the new test files and `--before` with the exact blocked recognizer.
+Candidate browser mode:
+`CHROMIUM=/path/to/chromium python verification/manual-pronoun-browser/check.py --tail-boundary`.
+Baseline mode: `--tail-boundary-before --source-root /path/to/clean/4e4c3e7`
+instead. The browser witness adds the exact three extra reports, a different
+unexplained action, a valid request, and a subjectless edit; it includes
+live UI, IndexedDB, reload and application archive round-trip. Harness
+syntax passed; native execution must be performed on the new candidate.
+No app version, provider, deployment, private input or frozen data change.
+
+### Native Windows final boundary receipt (23 Dec 2026)
+
+Node v24.22.1, Python 3.12.0, local Chrome, synthetic only. The clean
+blocked tree `315ab6bfb2c319ccd47f4ef255aee807d6ba7e2e` reproduced four
+unsupported confirmations, one true confirmation and one omission with
+`--tail-boundary-before` (exit 0, 6.58 s). The candidate `--tail-boundary`
+passed actual input, IndexedDB, reload UI and synthetic .mtproj export/import
+(exit 0, 10.50 s). All eleven candidate files matched their Git blob IDs.
+The integrated tested tree `3e0635f9e6f5c0da439e57027ed1d296b60609a9`
+(local synthetic commit `0e3fbd8b5c2cfd7b26b94c9ad2c19a5e6362c705`)
+passed Windows CI policy (256 subsets, 16 targeted refusals), `npm run
+verify:formal` (59.235 s), `npm test` (273/273, 34.528 s), `npm run
+verify:pages` (9.826 s), and `node scripts/prepare-pages.mjs` (exit 0).
+Working tree clean at completion. This receipt is the only subsequent
+README change; no private project, external API or production access.

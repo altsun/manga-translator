@@ -40,13 +40,12 @@ assert.deepEqual([roles,traces,locked,unknown,clear],before?[170,680,96,200,384]
 
 const source = read('../../src/manual-address.js');
 const mutations = [
-  ['treat-relative-as-main-predicate','waiting-beneficiary','if (attachedBeneficiary) return false;',
-    'if (false) return false;'],
-  ['trust-uncorroborated-relative','source-lacks-beneficiary','beneficiaryActions?.includes(next) && ',''],
-  ['drop-attached-beneficiary-marker','target-lacks-benefactive-marker','tail[index - 2] === "cho" &&\n      ',''],
-  ['ignore-adverb-boundary','modal-hospital','&&\n      isTerminalTail(tail, index + 2);',
-    ';'],
-  ['treat-terminal-adverb-as-modal','terminal-degree','return !fixedAdverb;','return true;'],
+  ['treat-relative-as-main-predicate','waiting-beneficiary','if (relative[0] === "cho"','if (false && relative[0] === "cho"'],
+  ['trust-uncorroborated-relative','source-lacks-beneficiary','beneficiaryActions?.includes(relative[3]) && ',''],
+  ['drop-attached-beneficiary-marker','target-lacks-benefactive-marker','relative[0] === "cho" && ',''],
+  ['ignore-adverb-boundary','modal-hospital','const final = tail.at(-1), before = tail.at(-2);',
+    'if (tail.some((word,i) => word === "vừa" && tail[i+1] === "phải" && supportedCore(action, tail.slice(0,i)))) return true; const final = tail.at(-1), before = tail.at(-2);'],
+  ['treat-terminal-adverb-as-modal','terminal-degree','before === "vừa" &&','false &&'],
 ];
 if(!before) {
   for (const eol of ['\n','\r\n']) for (const [name,id,from,to] of mutations) {

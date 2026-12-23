@@ -44,11 +44,11 @@ assert.deepEqual([roles,traces,locked,unknown,clear],
 
 const rawSource = read('../../src/manual-address.js').replaceAll('\r\n','\n');
 const mutants = [
-  ['trust-matching-prefix','went-home','!hasDescriptiveTail(afterAction, request.beneficiaryActions) &&',''],
-  ['ignore-negative-state','not-here','word === "không" && next === "còn"','false'],
-  ['ignore-just-completed','just-called','"đã", "vừa", "đang", "chưa", "sẽ", "từng"','"đã", "đang", "chưa", "sẽ", "từng"'],
-  ['treat-terminal-particles-as-predicates','final-temporal-particle',' || TAIL_PARTICLE.has(next)',''],
-  ['reject-fixed-adverbs','fixed-adverb','return !fixedAdverb;','return true;'],
+  ['trust-matching-prefix','went-home','supportedTail(action, rawTokens.slice(actionIndex + 1), request.beneficiaryActions)','true'],
+  ['ignore-negative-state','not-here','"bên cửa", "trước cổng"','"bên cửa", "bên cửa không còn ở đây", "trước cổng"'],
+  ['ignore-just-completed','just-called','"bên cửa", "trước cổng"','"bên cửa", "bên cửa vừa gọi cho minh", "trước cổng"'],
+  ['treat-terminal-particles-as-predicates','final-temporal-particle','["đi", "giúp", "đã", "rồi"]','["đi", "giúp", "rồi"]'],
+  ['reject-fixed-adverbs','fixed-adverb','before === "vừa" &&','false &&'],
   ['read-quoted-words','quoted-completion','} else if (!stack.length) {\n      result += c;','} else {\n      result += c;'],
   ['call-overt-conflict-omission','went-home','return "unverified";\n}', 'return null;\n}'],
 ];
