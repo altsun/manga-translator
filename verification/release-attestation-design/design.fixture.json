@@ -1,0 +1,41 @@
+{
+  "kind": "offline-workflow-contract-not-a-github-workflow",
+  "designReviewSource": "3c2244411011bfcb69e3478fcaa5564770d34343",
+  "futureWorkflowPath": ".github/workflows/release-static-provenance.yml",
+  "sourceScope": {
+    "repository": "altsun/manga-translator",
+    "repositoryId": 1469579118,
+    "visibility": "public",
+    "ref": "refs/heads/fork-main",
+    "event": "push",
+    "candidateSelection": "event-commit-only",
+    "callerInputs": false
+  },
+  "buildStage": {
+    "runnerEnvironment": "github-hosted",
+    "runnerImage": "ubuntu-24.04",
+    "permissions": { "contents": "read" },
+    "checkoutActionPin": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "setupNodeActionPin": "249970729cb0ef3589644e2896645e5dc5ba9c38",
+    "persistCheckoutCredentials": false,
+    "dependencyPolicy": "locked-ignore-scripts",
+    "nodeVersionInput": ".node-version",
+    "nodeVersion": "24.22.3",
+    "packagePolicy": "explicit-static-output-only"
+  },
+  "attestationStage": {
+    "runnerEnvironment": "github-hosted",
+    "runnerImage": "ubuntu-24.04",
+    "permissions": { "contents": "read", "id-token": "write", "attestations": "write" },
+    "requiresOwnerReview": true,
+    "checkoutInAttester": false,
+    "sourceExecutionInAttester": false,
+    "dependsOn": "build",
+    "handoffContract": "same-run-same-attempt-vetted-native-transfer-unimplemented",
+    "supportedAction": "actions/attest",
+    "reviewedActionPin": "1e69f48acb82d1966a394da916b4c1698aa569d6",
+    "subjectPolicy": "one-verified-inner-archive-explicit-subject",
+    "registryPublication": false,
+    "deployment": false
+  }
+}
