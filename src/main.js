@@ -7703,7 +7703,8 @@ function toggleDrawer(which) {
 function wire() {
   if (els.appVersion) els.appVersion.textContent = `v${APP_VERSION}`;
   if (els.menuVersion) {
-    const buildLabel = BUILD_COMMIT ? ` · ${BUILD_COMMIT}` : "";
+    const buildLabel = typeof BUILD_COMMIT === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(BUILD_COMMIT)
+      ? ` · ${BUILD_COMMIT.slice(0, 12)}` : "";
     els.menuVersion.textContent = `Manga Translator v${APP_VERSION}${buildLabel}`;
   }
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");

@@ -10,9 +10,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { devNull } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vendorAssets, vendorFile, vendorNotices } from './vendor-assets.mjs';
+
+const publicAsset = /^[a-z][a-z0-9.-]*\.(js|css)$/u;
 
 function ownedStagePath(root, candidate) {
   const rootReal = realpathSync(root);
@@ -32,10 +35,12 @@ function ownedStagePath(root, candidate) {
   }
 }
 
-function readGit(root, args, input) {
-  return execFileSync('git', ['-C', root, ...args], {
-    encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
-    timeout: 5_000, input,
+function readGit(root, args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull,
+    GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
+  return execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000, env,
   }).trim();
 }
 
@@ -58,16 +63,25 @@ function stagedInputsMatchRevision(root, revision, web, assets) {
   const paths = ['index.html', 'hosting/_headers', ...assets.map(name => `src/${name}`)];
   const stagedPaths = paths.map(path => join(web, path === 'hosting/_headers' ? '_headers' : path));
   try {
-    const tree = readGit(root, ['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', revision, '--', ...paths]);
-    const expected = new Map(tree.split('\0').filter(Boolean).map(entry => {
-      const [, oid, path] = /^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/u.exec(entry) ?? [];
-      return [path, oid];
-    }));
-    if (expected.size !== paths.length) return false;
+    // Read the committed direct inventory independently of the files that happen
+    // to be present. A sparse/skip-worktree checkout can look clean with omissions.
+    const tree = readGit(root, ['--literal-pathspecs', 'ls-tree', '--full-tree',
+      '-z', revision, '--', 'index.html', 'hosting/_headers', 'src/']);
+    const expected = new Map();
+    for (const entry of tree.split('\0').filter(Boolean)) {
+      const [, mode, type, oid, path] = /^(\d{6}) (\S+) ([a-f0-9]+)\t([\s\S]+)$/u.exec(entry) ?? [];
+      if (!path) return false;
+      if (path !== 'index.html' && path !== 'hosting/_headers' &&
+        !(path.startsWith('src/') && publicAsset.test(path.slice(4)))) continue;
+      if ((mode !== '100644' && mode !== '100755') || type !== 'blob' ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(oid) || expected.has(path)) return false;
+      expected.set(path, oid);
+    }
+    if (expected.size !== paths.length || !paths.every(path => expected.has(path))) return false;
     // Compare the staged bytes, without checkout filters, before replacing the fallback module.
     const staged = readGit(root, ['hash-object', '--no-filters', '--', ...stagedPaths]).split(/\r?\n/);
     return staged.length === paths.length &&
-      paths.every((path, i) => expected.has(path) && expected.get(path) === staged[i]);
+      paths.every((path, i) => expected.get(path) === staged[i]);
   } catch {
     return false;
   }
@@ -94,7 +108,7 @@ export function stage(root) {
   if (!lstatSync(src).isDirectory() || !lstatSync(index).isFile()) {
     throw new Error('Expected a real source directory and index file');
   }
-  const assets = readdirSync(src).filter(name => /^[a-z][a-z0-9.-]*\.(js|css)$/.test(name));
+  const assets = readdirSync(src).filter(name => publicAsset.test(name));
   if (assets.length === 0 || !assets.includes('main.js')) throw new Error('No application entry module');
   for (const name of assets) {
     if (!lstatSync(join(src, name)).isFile()) throw new Error('Non-regular public asset');
@@ -112,7 +126,7 @@ export function stage(root) {
     if (canStamp) {
       const after = before ? readCleanRevision(rootReal, temporary) : null;
       const commit = before && before === after && stagedInputsMatchRevision(rootReal, before, temporary, assets)
-        ? before.slice(0, 12) : null;
+        ? before : null;
       writeFileSync(join(temporary, 'src', 'build-info.js'),
         `export const BUILD_COMMIT = ${JSON.stringify(commit)};\n`);
     }

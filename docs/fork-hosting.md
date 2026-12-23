@@ -152,19 +152,25 @@ layers are preserved unchanged rather than silently discarded.
 A static build from a clean Git checkout displays the first 12 characters of
 its commit next to the app version in the menu. Include that build ID in bug
 reports, especially when comparing branches with the same version. The stage
-writes only the generated public metadata module; the source fallback remains
-unchanged. Direct source serving, source archives without Git, and dirty
-checkouts display the version alone. The staged first-party HTML, headers,
-JavaScript and CSS must match the committed bytes before metadata is generated.
+writes the **complete** commit to the generated public
+`/src/build-info.js` module as `BUILD_COMMIT`; the menu alone abbreviates it.
+The source fallback remains `null`. A deployed legacy build with only 12
+characters cannot satisfy a release gate that requires a full commit. Direct
+source serving, source archives without Git, and dirty checkouts display the
+version alone. The complete eligible direct source inventory, HTML and headers
+are taken from the immutable Git tree; their staged paths and bytes must match.
+If a sparse or skip-worktree checkout omits an eligible committed file, the
+metadata is withheld even when Git status is clean.
 An ignored file copied into the build or a checkout filter that changes those
 bytes suppresses the ID without changing the staged asset set. Vendor assets
 are handled by the existing pinned-dependency checks, not this Git comparison.
 No runtime request or project data is used.
 
 Run `npm run verify:pages` to reproduce the bounded provenance check. The
-independent Git oracle verifies two reachable commits with the same version,
+independent Git oracle verifies three reachable commits with the same version,
 rebuild/dirty/untracked/no-Git states, ignored and index-hidden input changes,
-and rejection of stale or false metadata. The 12 staging observations pass; the
-previous status-only implementation fails at the ignored-source control.
+missing committed assets, replacement objects, unrelated Git environment overrides,
+and rejection of stale, malformed or truncated metadata. The previous
+status-only implementation fails at the ignored-source control.
 It checks actual staging output and source preservation, not deployment,
 browser caches, tamper resistance, or uniqueness of a truncated ID.

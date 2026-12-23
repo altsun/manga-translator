@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDirectEntry, stage } from '../../scripts/prepare-pages.mjs';
@@ -226,10 +226,12 @@ console.log(`${identityStates} entry-identity states, five CLI cases and one gua
 // stored commit objects, not from the metadata file or staging implementation.
 const revisions = mkdtempSync(join(tmpdir(), 'pages-revision-'));
 try {
+  const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
+  Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull });
   const runGit = (...args) => {
     const result = spawnSync('git', ['-C', revisions, '-c', 'user.name=Build Fixture',
       '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
-      '-c', 'core.hooksPath=.git/fixture-no-hooks', ...args], { encoding: 'utf8', timeout: 10_000 });
+      '-c', 'core.hooksPath=.git/fixture-no-hooks', ...args], { env: gitEnv, encoding: 'utf8', timeout: 10_000 });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
@@ -241,13 +243,16 @@ try {
   assert.ok(wireStart >= 0 && nextSection > wireStart, 'Missing menu setup in editor');
   const renderLabels = new Function('els', 'APP_VERSION', 'BUILD_COMMIT',
     editorSource.slice(wireStart + 'function wire() {'.length, nextSection));
+  const renderedLabel = (build) => {
+    const els = { appVersion: {}, menuVersion: {} };
+    renderLabels(els, '1.2.3', build);
+    assert.equal(els.appVersion.textContent, 'v1.2.3');
+    return els.menuVersion.textContent;
+  };
   const assertId = (id) => {
     assert.equal(readId(), 'export const BUILD_COMMIT = ' + JSON.stringify(id) + ';\n');
     const revision = JSON.parse(readId().slice('export const BUILD_COMMIT = '.length).trimEnd().slice(0, -1));
-    const els = { appVersion: {}, menuVersion: {} };
-    renderLabels(els, '1.2.3', revision);
-    assert.equal(els.appVersion.textContent, 'v1.2.3');
-    assert.equal(els.menuVersion.textContent, id ? 'Manga Translator v1.2.3 · ' + id : 'Manga Translator v1.2.3');
+    assert.equal(renderedLabel(revision), id ? 'Manga Translator v1.2.3 · ' + id.slice(0, 12) : 'Manga Translator v1.2.3');
   };
   mkdirSync(join(revisions, 'src'));
   mkdirSync(join(revisions, 'hosting'));
@@ -266,7 +271,7 @@ try {
   runGit('commit', '-qm', 'first fixture');
   const first = runGit('show', '-s', '--format=%H');
   stage(revisions);
-  assertId(first.slice(0, 12));
+  assertId(first);
   const versionPath = join(revisions, '.hosting-dist', 'src', 'version.js');
   const version = readFileSync(versionPath, 'utf8');
   writeFileSync(join(revisions, 'index.html'), '<p>fixture 2</p>');
@@ -277,7 +282,7 @@ try {
   const second = runGit('show', '-s', '--format=%H');
   assert.notEqual(first.slice(0, 12), second.slice(0, 12));
   stage(revisions);
-  assertId(second.slice(0, 12));
+  assertId(second);
   assert.equal(readFileSync(versionPath, 'utf8'), version);
   assert.equal(readFileSync(join(revisions, 'src', 'build-info.js'), 'utf8'), fallback);
   writeFileSync(join(revisions, 'src', 'untracked.js'), '// newly staged script');
@@ -285,7 +290,7 @@ try {
   assertId(null);
   rmSync(join(revisions, 'src', 'untracked.js'));
   stage(revisions);
-  assertId(second.slice(0, 12));
+  assertId(second);
 
   // Git status alone misses ignored input and changes hidden by index flags.
   const ignored = join(revisions, 'src', 'local-layout.js');
@@ -293,7 +298,7 @@ try {
   writeFileSync(join(revisions, '.git', 'info', 'exclude'), '/src/local-layout.js\n/private-note.txt\n');
   writeFileSync(join(revisions, 'private-note.txt'), 'not staged');
   stage(revisions);
-  assertId(second.slice(0, 12)); // Ignored non-inputs do not affect provenance.
+  assertId(second); // Ignored non-inputs do not affect provenance.
   writeFileSync(ignored, '// staged despite being ignored');
   assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
   stage(revisions);
@@ -302,7 +307,7 @@ try {
   assertId(null);
   rmSync(ignored);
   stage(revisions);
-  assertId(second.slice(0, 12));
+  assertId(second);
   runGit('update-index', '--assume-unchanged', 'src/main.js');
   writeFileSync(join(revisions, 'src', 'main.js'), '// modified tracked entry');
   assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
@@ -311,17 +316,108 @@ try {
   writeFileSync(join(revisions, 'src', 'main.js'), '// entry');
   runGit('update-index', '--no-assume-unchanged', 'src/main.js');
   stage(revisions);
-  assertId(second.slice(0, 12));
+  assertId(second);
 
-  // Targeted output mutations prove the oracle rejects stale and false IDs.
+  // Independent menu truth table: only a complete object ID may be shortened.
+  for (const input of [undefined, null, '', 42, { toString: () => 'a'.repeat(40) }, 'a'.repeat(12), 'a'.repeat(39),
+    'a'.repeat(41), 'a'.repeat(63), 'a'.repeat(65), 'z'.repeat(40), 'A'.repeat(40), 'a'.repeat(40) + '\n']) {
+    assert.equal(renderedLabel(input), 'Manga Translator v1.2.3');
+  }
+  assert.equal(renderedLabel('1'.repeat(40)), 'Manga Translator v1.2.3 · 111111111111');
+  assert.equal(renderedLabel('2'.repeat(64)), 'Manga Translator v1.2.3 · 222222222222');
+
+  // Independent immutable inventory oracle. The tracked direct CSS is required,
+  // but nested JS and uppercase extensions are outside the public path policy.
+  const requiredCss = join(revisions, 'src', 'tracked.css');
+  const nestedJs = join(revisions, 'src', 'nested', 'private.js');
+  const upperCss = join(revisions, 'src', 'UPPER.CSS');
+  mkdirSync(join(revisions, 'src', 'nested'));
+  writeFileSync(requiredCss, '/* a required committed asset */');
+  writeFileSync(nestedJs, '// nested, not staged');
+  writeFileSync(upperCss, '/* uppercase, not staged */');
+  runGit('add', 'src');
+  runGit('commit', '-qm', 'third fixture with independent direct inventory');
+  const third = runGit('show', '-s', '--format=%H');
+  stage(revisions);
+  assertId(third);
+  const stagedNames = () => readdirSync(join(revisions, '.hosting-dist', 'src')).sort();
+  assert.deepEqual(stagedNames(), ['build-info.js', 'main.js', 'tracked.css', 'version.js']);
+  assert.equal(runGit('show', `${third}:src/tracked.css`), readFileSync(requiredCss, 'utf8'));
+  runGit('update-index', '--skip-worktree', 'src/tracked.css', 'src/nested/private.js', 'src/UPPER.CSS');
+  rmSync(nestedJs);
+  rmSync(upperCss);
+  assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
+  stage(revisions);
+  assertId(third); // omitted non-public files do not affect the exact staged set
+  rmSync(requiredCss);
+  assert.equal(runGit('status', '--porcelain=v1', '--untracked-files=all'), '');
+  stage(revisions);
+  assert.deepEqual(stagedNames(), ['build-info.js', 'main.js', 'version.js']);
+  assertId(null); // a hidden missing committed public file must suppress attribution
+  writeFileSync(requiredCss, '/* a required committed asset */');
+  stage(revisions);
+  assertId(third);
+
+  // Local replace objects must not reinterpret the checked-out immutable commit.
+  runGit('replace', third, second);
+  assert.equal(runGit('rev-parse', 'HEAD'), third);
+  stage(revisions);
+  assertId(third);
+  runGit('replace', '-d', third);
+
+  // Poison the real entry point's environment using another valid checkout,
+  // then compare its complete contents byte-for-byte using a filesystem oracle.
+  const outside = mkdtempSync(join(tmpdir(), 'pages-external-git-'));
+  try {
+    const externalGit = (...args) => {
+      const p = spawnSync('git', ['-C', outside, '-c', 'user.name=External Canary',
+        '-c', 'user.email=canary@example.invalid', '-c', 'commit.gpgsign=false',
+        '-c', 'core.hooksPath=.git/canary-no-hooks', ...args], {
+        env: gitEnv, encoding: 'utf8', timeout: 10_000,
+      });
+      assert.equal(p.status, 0, p.stderr);
+    };
+    externalGit('init', '-q', '--template=');
+    writeFileSync(join(outside, 'sentinel.txt'), 'Valid unrelated checkout');
+    externalGit('add', 'sentinel.txt');
+    externalGit('commit', '-qm', 'independent canary');
+    const snapshot = dir => readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(item => [item.name, item.isDirectory() ? snapshot(join(dir, item.name)) : readFileSync(join(dir, item.name))]);
+    const before = snapshot(outside);
+    const externalMetadata = join(outside, '.git');
+    const module = new URL('../../scripts/prepare-pages.mjs', import.meta.url).href;
+    const p = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `import { stage } from ${JSON.stringify(module)}; stage(${JSON.stringify(revisions)});`], {
+      env: {
+        ...gitEnv, GIT_DIR: externalMetadata, GIT_WORK_TREE: outside,
+        GIT_INDEX_FILE: join(externalMetadata, 'index'), GIT_OBJECT_DIRECTORY: join(externalMetadata, 'objects'),
+        gIt_alternate_object_directories: join(externalMetadata, 'objects'),
+        GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.bare', GIT_CONFIG_VALUE_0: 'true',
+      },
+      encoding: 'utf8', timeout: 10_000,
+    });
+    assert.equal(p.status, 0, p.stderr);
+    assertId(third);
+    assert.deepEqual(snapshot(outside), before, 'stage must not mutate an unrelated Git checkout');
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+
+  // Targeted output mutations prove the oracle rejects stale, nonhex and truncated IDs.
   const stagedInfo = join(revisions, '.hosting-dist', 'src', 'build-info.js');
-  writeFileSync(stagedInfo, 'export const BUILD_COMMIT = ' + JSON.stringify(first.slice(0, 12)) + ';\n');
-  assert.throws(() => assertId(second.slice(0, 12)), { code: 'ERR_ASSERTION' });
+  for (const falseId of [first, third.slice(0, 12), 'x'.repeat(40)]) {
+    writeFileSync(stagedInfo, 'export const BUILD_COMMIT = ' + JSON.stringify(falseId) + ';\n');
+    assert.throws(() => assertId(third), { code: 'ERR_ASSERTION' });
+  }
   writeFileSync(join(revisions, 'index.html'), '<p>dirty again</p>');
   assert.throws(() => assertId(null), { code: 'ERR_ASSERTION' });
   stage(revisions);
   assertId(null);
+  rmSync(join(revisions, 'src', 'build-info.js'));
+  stage(revisions);
+  assert.equal(existsSync(stagedInfo), false, 'missing input must remove previous public metadata');
 } finally {
   rmSync(revisions, { recursive: true, force: true });
 }
-console.log('Build provenance: 12 staging observations, 2 distinct commits and 2 rejected metadata mutations.');
+console.log('Build provenance: 19 staging observations, 15 menu identity controls, 3 distinct commits, 4 rejected metadata mutations, hidden omission and external Git canary.');
