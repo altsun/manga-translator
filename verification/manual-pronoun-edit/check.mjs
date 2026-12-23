@@ -79,7 +79,7 @@ if (baseline) {
   console.log('Pre-fix actual callback reproduced 47/47 new corpus address-loss regions (60 missed identities).');
 } else {
   const actual=id=>records.find(r=>r.id===id).actual;
-  const known=['F01','F02','F03','F04','N01','O01','U01','G02'];
+  const known=['F01','F02','F03','F04','F08','C10','R08','P08','N01','O01','U01','G02'];
   for (const id of known) assert.deepEqual(actual(id), byId(id).expected, id+' known-answer witness');
   assert.equal(m.glossary.exact,120,'preserve independent glossary behavior');
   assert.equal(m.glossary.tp,7);
@@ -90,7 +90,6 @@ if (baseline) {
   // Existing editorial counterexamples may be fixed; no new mismatch may
   // hide behind an unchanged aggregate score.
   const limitation = {
-    F08: { fn:['L'] }, C10: { fn:['L'] }, R08: { fn:['L'] }, P08: { fn:['L'] },
     R02: { fp:['UL'] },
   };
   for(const row of records) {
