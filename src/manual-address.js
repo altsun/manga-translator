@@ -9,6 +9,12 @@ const ROLE = new Set([
 const HEAD_PREFIX = new Set(["chính", "để", "hôm", "nay", "mai", "trưa", "tối", "sáng", "chiều", "lát", "vâng", "dạ"]);
 const OBJECT_VERB = new Set(["cho", "tin", "gọi", "thách", "nghe", "biết", "đón", "đưa", "chờ",
   "gặp", "bảo", "mời", "ơn", "lỗi", "gửi", "hỏi", "với", "thấy", "nhờ", "đợi", "báo", "nhắn", "trả"]);
+// An embedded subject is not an object of the matrix verb. Require a
+// predicate marker as well as corroboration from the source clause.
+const MATRIX_VERBS = new Set(["nghĩ", "tin", "mong", "biết", "bảo", "nói", "thấy"]);
+const PREDICATE_MARKERS = new Set(["nên", "phải", "sẽ", "đang", "đã", "cần", "muốn", "có", "không", "là", "biết", "hiểu"]);
+const TITLE_TERMS = new Set(["anh", "bác", "bà", "bạn", "ba", "bố", "cậu", "cha", "cháu",
+  "chị", "chú", "cô", "con", "cụ", "dì", "em", "mẹ", "ông", "sếp", "thầy"]);
 const THIRD_SUFFIX = new Set(["ấy", "ta", "này", "kia", "đó", "trai", "gái", "bạn", "thợ", "dạy"]);
 const NON_CLASSIFIER_FOLLOWER = new Set(["rồi", "nhé", "ạ", "đây", "đấy", "này", "kia", "nữa", "về",
   "mà", "thì", "ơi", "lên", "ra", "vào", "đi", "ngồi", "ăn", "uống"]);
@@ -28,7 +34,7 @@ function withoutQuotes(value) {
     if (!apostrophe && c === stack.at(-1)) {
       stack.pop();
     } else if (!apostrophe && QUOTES.has(c)) {
-      if (!stack.length) result += " ; ";
+      if (!stack.length) result += " \uFFFC ";
       stack.push(QUOTES.get(c));
     } else if (!stack.length) {
       result += c;
@@ -38,9 +44,21 @@ function withoutQuotes(value) {
 }
 
 const clauseSplit = /[.!?;:\n]+/u;
-const words = (value) => value.toLocaleLowerCase("vi").match(/[\p{L}\p{M}\p{N}]+|,/gu) || [];
+const words = (value) => value.match(/[\p{L}\p{M}\p{N}]+|[,\uFFFC]/gu) || [];
 const selfSource = /\b(i|me|my|mine|myself)\b/i;
 const listenerSource = /\b(you|your|yours|yourself)\b/i;
+const directListenerSource = /\b(you|yourself)\b/i;
+function embeddedSourceSubject(pronoun) {
+  const matrix = "(?:(?:think|believe|hope|know|say|see|hear|guess|suspect)s?|thought|believed|hoped|knew|said|saw|heard|guessed|suspected)";
+  const predicate = "(?:should|must|will|would|shall|can|could|need|might|may|want|am|are|was|were|have|had|do|did|know|understand)";
+  return new RegExp(String.raw`\b(?:(?:that|whether)\s+${pronoun}\b|${matrix}\s+${pronoun}\s+${predicate}\b)`, "i");
+}
+const embeddedSelfSubject = embeddedSourceSubject("i");
+const embeddedListenerSubject = embeddedSourceSubject("you");
+const properName = /^\p{Lu}[\p{Ll}\p{M}]+$/u;
+const FRIEND_NOUN_MODIFIERS = new Set(["thân", "bè", "học", "đời"]);
+const fold = (word) => word.toLocaleLowerCase("vi");
+const namesIn = (text) => new Set(words(text).filter((word) => properName.test(word)).map(fold));
 const selfSubject = /^(?:(?:well|yes|no|tomorrow|today|later|at noon),?\s+)*i\b/i;
 const listenerSubject = /^(?:(?:well|yes|no),?\s+)*you\b|\b(?:where|how|what|when|why|are|do|did|will|could|would|can|have)\s+(?:are\s+|did\s+|do\s+)?you\b/i;
 const possessiveSelf = /\b(my|mine)\b/i;
@@ -65,18 +83,27 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
   const original = WORD.test(unquotedSource) ? unquotedSource.trim() : "";
   const clauses = edited.text.split(clauseSplit).map(words).filter((tokens) => tokens.length);
   const sourceClauses = original.split(clauseSplit).map((clause) => clause.trim()).filter(Boolean);
-  for (const [clauseIndex, tokens] of clauses.entries()) {
-    const hint = clauses.length === sourceClauses.length ? sourceClauses[clauseIndex] : original;
+  const aligned = clauses.length === sourceClauses.length;
+  const fallbackNames = aligned ? null : namesIn(original);
+  for (const [clauseIndex, rawTokens] of clauses.entries()) {
+    const tokens = rawTokens.map(fold);
+    const hint = aligned ? sourceClauses[clauseIndex] : original;
+    const sourceNames = fallbackNames ?? namesIn(hint);
     for (const [index, token] of tokens.entries()) {
       if (!ROLE.has(token)) continue;
       const prev = tokens[index - 1];
       const next = tokens[index + 1];
+      const matrix = MATRIX_VERBS.has(prev === "rằng" ? tokens[index - 2] : prev);
+      const embedded = matrix && PREDICATE_MARKERS.has(next);
+      const titlePhrase = TITLE_TERMS.has(token) &&
+        (sourceNames.has(next) || (next === "của" && !isClauseHead(tokens, index))
+          || (token === "bạn" && FRIEND_NOUN_MODIFIERS.has(next)));
       if (
-        (token === "ta" && prev === "người")
+        titlePhrase || (token === "ta" && prev === "người")
         || THIRD_SUFFIX.has(next) || (token === "anh" && next === "em" && index > 0)
         || token === "em" && prev === "anh"
         || token === "con" && next && next !== "," && !NON_CLASSIFIER_FOLLOWER.has(next)
-          && !isClauseHead(tokens, index)
+          && !isClauseHead(tokens, index) && !embedded
         || token === "mình" && ["một", "mỗi", "riêng", "thân", "chúng", "bọn", "tụi"].includes(prev)
         || ["chúng", "bọn", "tụi"].includes(prev)
       ) continue;
@@ -102,10 +129,16 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
           unresolved.self ||= selfSource.test(hint) || !hint || nonLatinSource.test(hint);
           unresolved.listener ||= listenerSource.test(hint) || !hint || nonLatinSource.test(hint);
         }
+      } else if (matrix && (prev === "rằng" || embedded || embeddedListenerSubject.test(hint))) {
+        if (FIRST.has(token)) {
+          if (embedded && aligned && embeddedSelfSubject.test(hint)) candidates.self.add(token);
+          else unresolved.self = true;
+        } else if (embedded && aligned && embeddedListenerSubject.test(hint)) candidates.listener.add(token);
+        else unresolved.listener = true;
       } else if (OBJECT_VERB.has(prev)) {
         if (FIRST.has(token)) candidates.self.add(token);
-        else if (SECOND.has(token) || prev === "mời" || listenerSource.test(hint)) candidates.listener.add(token);
-        else if (!hint || nonLatinSource.test(hint)) unresolved.listener = true;
+        else if (SECOND.has(token) || prev === "mời" || (aligned && directListenerSource.test(hint))) candidates.listener.add(token);
+        else if (listenerSource.test(hint) || !hint || nonLatinSource.test(hint)) unresolved.listener = true;
       } else if (FIRST.has(token) && (possessiveSelf.test(hint) || selfSource.test(hint))) {
         candidates.self.add(token);
       } else if (SECOND.has(token) || FIRST.has(token)) {

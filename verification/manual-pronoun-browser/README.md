@@ -42,3 +42,21 @@ Tested Linux Node 24.24.0, Python 3.12.16, Chromium 158.0.8127.0. Only
 the represented local import/export, persistence and editor interactions are
 covered; no interrupted write, large workspaces, real OCR, or language-wide
 pronoun inference is claimed.
+
+## PR #53 follow-up witnesses
+
+Compare to the original PR head `7c0dc8b48a6e87c2793e7e70b977894434df0468`
+(tree `af4440ef1f949da1d5122d5a1d656cdcb91cdca4`):
+
+```sh
+CHROMIUM=/path/to/chromium python verification/manual-pronoun-browser/check.py \
+  --followup-before --source-root /path/to/checkout/of/7c0dc8b
+CHROMIUM=/path/to/chromium python verification/manual-pronoun-browser/check.py
+```
+
+The original PR falsely warns on “Tôi gặp bạn Lan.” when the source is
+“I met your friend Lan.” and misses the listener in “Tôi nghĩ cậu nên đi.”
+(“I think you should leave.”). The follow-up requires exact warning sets,
+keeps controls for the same named object without source “your” and a genuine
+direct “you” mismatch, and round-trips all seven regions. These are new
+synthetic witnesses, not changes to the frozen evaluation cases.
