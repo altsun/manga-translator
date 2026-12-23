@@ -76,3 +76,7 @@ real project content is required.
   schema replay of the public `d86dc1d` push CI matched run `51122342329`,
   attempt `1`, job `157870989609`; that replay confirms receipt shape only,
   and `d86dc1d` is **not** a version-only release candidate.
+
+The optional [offline provider receipt binder](../release-provider-receipt/README.md)
+compares separately collected production-origin, served-deployment and release-ref
+observations with the same exact CI receipt. It is a local comparison, not publication.
