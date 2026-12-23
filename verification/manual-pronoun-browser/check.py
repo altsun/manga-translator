@@ -22,7 +22,7 @@ def codes(snapshot):
     return sorted(snapshot["warnings"])
 
 
-def run(browser, source_root, use_baseline=False, followup_before=False):
+def run(browser, source_root, use_baseline=False, followup_before=False, imperative_before=False):
     context = browser.new_context(service_workers="block", accept_downloads=True)
     external = []
 
@@ -60,17 +60,18 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
       const {makeRegion} = await import('/src/regions.js');
       const {makeProject,makeChapter}=await import('/src/workspace-model.js');
       const {persistProject,setLastProjectId}=await import('/src/workspace.js');
-      const c=document.createElement('canvas'); c.width=420;c.height=64;
-      const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,420,64);
+      const c=document.createElement('canvas'); c.width=600;c.height=64;
+      const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,600,64);
       const sources=['I sent a letter to you.','I sent it.','I said it to you.',
-        'I met your friend Lan.', 'I met Lan.', 'I met you.', 'I think you should leave.'];
+        'I met your friend Lan.', 'I met Lan.', 'I met you.', 'I think you should leave.',
+        ...Array(3).fill('Please close the window.')];
       const regions=sources.map((source,i)=>Object.assign(makeRegion({
         cls:'text_free',box:{x:4+i*60,y:5,w:51,h:30},source,text:'Em gửi anh.'
       }),{id:'test-address-'+i,speakerId:i<3?'Lan':'Mai',listenerId:'Nam',
          appliedSelfTerm:'em',appliedAddressTerm:'anh',manual:false,assignmentConfirmed:true}));
       const picture=await new Promise((r)=>c.toBlob(r,'image/png'));
       const ch=makeChapter({id:'chapter-role',kind:'manual',number:2});
-      ch.pages=[{id:'page-role',name:'synthetic.png',width:420,height:64,mime:'image/png',
+      ch.pages=[{id:'page-role',name:'synthetic.png',width:600,height:64,mime:'image/png',
         imageBlob:picture,sourceUrl:null,thumb:c.toDataURL('image/png'),regions}];
       ch.activePageId='page-role';
       const project=makeProject({id:'pronoun-browser-fixture',name:'Synthetic pronoun audit',chapters:[ch]});
@@ -87,14 +88,16 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
     }""")
     page.reload()
     region = page.locator("#regionList .region-item")
-    region.nth(6).wait_for()
+    region.nth(9).wait_for()
     forms = ["Tao gửi mày.", "Gửi rồi.", "Bạn của em đã gửi rồi.",
-             "Tôi gặp bạn Lan.", "Tôi gặp bạn Lan.", "Tôi gặp bạn.", "Tôi nghĩ cậu nên đi."]
+             "Tôi gặp bạn Lan.", "Tôi gặp bạn Lan.", "Tôi gặp bạn.", "Tôi nghĩ cậu nên đi.",
+             "Cậu đóng cửa sổ giúp.", "Đóng cửa sổ giúp.", "Cậu mở cửa sổ nhé."]
     expected = [
         ["locked-address-listener", "locked-address-self"],
         [],
         ["unverified-address-listener", "unverified-address-self"],
         [], [], ["locked-address-listener"], ["locked-address-listener"],
+        ["locked-address-listener"], [], ["unverified-address-listener"],
     ]
 
     def stored():
@@ -118,7 +121,7 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
         if not use_baseline and i == 2:
             require(not page.locator("#btnAcceptWarnings").is_visible(),
                     "unverified-only information can be accepted as a violation")
-        if not use_baseline and not followup_before and i >= 3:
+        if not use_baseline and not followup_before and i >= 3 and (not imperative_before or i < 7):
             require(page.locator("#fldProfileWarnings li").count() == len(expected[i]),
                     f"follow-up did not update the active warning list for case {i}")
 
@@ -143,21 +146,33 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
             f"ambiguous or embedded terms must not be emitted as violations: {values[2]}")
 
     if followup_before:
-        require([codes(v) for v in values[3:]] ==
+        require([codes(v) for v in values[3:7]] ==
                 [["locked-address-listener"], [], ["locked-address-listener"], []],
-                f"did not reproduce both defects on the original PR: {values[3:]}")
+                f"did not reproduce both defects on the original PR: {values[3:7]}")
         require(not external, "unexpected application request outside loopback (blocked)")
         print("PR #53 original head: possessive/name false positive and embedded-listener miss reproduced.")
+        return
+    if imperative_before:
+        require([codes(v) for v in values[3:7]] == expected[3:7],
+                f"existing follow-up cases regressed on the baseline: {values[3:7]}")
+        require([codes(v) for v in values[7:]] == [[], [], []],
+                f"the imperative miss was not reproduced on the baseline: {values[7:]}")
+        require(not external, "unexpected application request outside loopback (blocked)")
+        print("Imperative baseline: explicit listener and ambiguous command were both missed; omission stayed clear.")
         return
     for i in range(3, len(forms)):
         require(codes(values[i]) == expected[i],
                 f"follow-up exact warning set differed at case {i}: {values[i]}")
     page.reload()
-    region.nth(6).wait_for()
+    region.nth(9).wait_for()
     require(stored() == values, "persisted warning identities changed after reload")
     region.nth(0).click()
     require(page.locator("textarea#fldText").input_value() == forms[0], "reload UI did not restore edit")
     require(page.locator(".profile-warning-box li").count() == 2, "reload UI did not show both violations")
+    for i in range(7, len(forms)):
+        region.nth(i).click()
+        require(page.locator("#fldProfileWarnings li").count() == len(expected[i]),
+                f"reload UI changed the imperative warning set for case {i}")
 
     with tempfile.TemporaryDirectory(prefix="manga-pronouns-") as tmp:
         archive = Path(tmp) / "synthetic.mtproj"
@@ -169,7 +184,7 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
         page.locator("#projectInput").set_input_files(archive)
         page.wait_for_function("""() => document.querySelector('#status').textContent.includes('Đã mở 1 trang')""",
                                timeout=15000)
-        region.nth(6).wait_for()
+        region.nth(9).wait_for()
         require(stored() == values, "warning identities or source annotations lost in UI export/import")
         region.nth(0).click()
         page.locator("#fldText").fill("Em gửi anh.")
@@ -182,6 +197,17 @@ def run(browser, source_root, use_baseline=False, followup_before=False):
             page.wait_for_timeout(100)
         require(fixed["text"] == "Em gửi anh." and not codes(fixed),
                 "corrected address did not persist after import")
+        region.nth(7).click()
+        page.locator("#fldText").fill("Anh đóng cửa sổ giúp.")
+        require(page.locator("#fldProfileWarnings li").count() == 0,
+                "corrected imperative retained a stale mismatch after import")
+        for _ in range(60):
+            fixed = stored()[7]
+            if fixed["text"] == "Anh đóng cửa sổ giúp." and not codes(fixed):
+                break
+            page.wait_for_timeout(100)
+        require(fixed["text"] == "Anh đóng cửa sổ giúp." and not codes(fixed),
+                "corrected imperative did not persist after import")
     require(not external, "unexpected application request outside loopback (blocked)")
     print("Browser acceptance: actual input callback, IndexedDB, reload UI and .mtproj UI export/import PASS.")
 
@@ -192,6 +218,8 @@ if __name__ == "__main__":
     mode.add_argument("--baseline", action="store_true")
     mode.add_argument("--followup-before", action="store_true",
                       help="Expect the two follow-up defects on the original PR #53 head")
+    mode.add_argument("--imperative-before", action="store_true",
+                      help="Expect the imperative misses on the pre-fix fork-main checkout")
     args.add_argument("--source-root", type=Path, default=ROOT,
                       help="Clean baseline checkout for --baseline, or reviewed patched checkout")
     options = args.parse_args()
@@ -200,6 +228,7 @@ if __name__ == "__main__":
                                          args=["--disable-background-networking",
                                                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
         try:
-            run(browser, options.source_root.resolve(), options.baseline, options.followup_before)
+            run(browser, options.source_root.resolve(), options.baseline, options.followup_before,
+                options.imperative_before)
         finally:
             browser.close()

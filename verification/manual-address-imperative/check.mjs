@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { inferManualAddressRoles } from '../../src/manual-address.js';
+import { observe } from '../manual-pronoun-edit/evaluate.mjs';
+
+// The labels here are attached to sentence constructions, not inferred from
+// production code. Match is an attributed Vietnamese listener, omit has no
+// direct listener to validate, and unknown is deliberately non-actionable.
+const examples = [
+  ['simple-close', 'Please close the door.', 'R đóng cửa giúp.', 'match'],
+  ['simple-open', 'Please open the gate.', 'R mở cổng nhé.', 'match'],
+  ['simple-sit', 'Please sit here.', 'R ngồi đây đi.', 'match'],
+  ['polite-prefix', 'Please stand here.', 'Dạ, R đứng đây.', 'match'],
+  ['step-aside', 'Please step aside.', 'R né sang một bên.', 'match'],
+  ['come', 'Please come over.', 'R đến đây đi.', 'match'],
+  ['go', 'Please go outside.', 'R ra ngoài đi.', 'match'],
+  ['negated', "Please don't open the gate.", 'R đừng mở cổng.', 'match'],
+  ['ellipsis', 'Please close the door.', 'Đóng cửa giúp.', 'omit'],
+  ['third-party-title', 'Please close the door, Minh.', 'R Minh đóng cửa.', 'omit'],
+  ['reported', 'Please note that Minh closes the door.', 'R đóng cửa.', 'omit'],
+  ['non-initial-please', 'The words please close appear in the note.', 'R đóng cửa.', 'omit'],
+  ['unsupported-particle', 'Please step down.', 'R né sang một bên.', 'omit'],
+  ['quoted-source', 'She wrote “Please close the door”.', 'R đóng cửa.', 'omit'],
+  ['quoted-edit', 'Please close the door.', 'Ghi lời nhắn “R đóng cửa”.', 'omit'],
+  ['action-disagreement', 'Please close the door.', 'R mở cửa nhé.', 'unknown'],
+  ['polarity-disagreement', 'Please do not close the door.', 'R đóng cửa.', 'unknown'],
+  ['clause-count-disagreement', 'Please close the door. Minh is waiting.', 'R đóng cửa.', 'unknown'],
+  ['other-actor-prefix', 'Please go outside.', 'Để R ra ngoài.', 'unknown'],
+  ['unseen-action', 'Please close the door.', 'R hát nhé.', 'unknown'],
+];
+const terms = ['thầy','cậu','bác','anh','em'];
+const scopes = [[4,'thầy'],[5,null],[7,'cậu']];
+const forms = [text=>text,text=>text.normalize('NFD')];
+const fill = (tmpl,term) => tmpl.replace('R',term);
+function expectedRole(label, term) {
+  return label==='match' ? {status:'explicit',term} : {status:label==='unknown'?'unverified':'omitted'};
+}
+let parses=0, callbacks=0;
+let violations=0, unavailable=0, clear=0;
+for (const [id,sourceTemplate,editTemplate,label] of examples) {
+  for (const term of terms) for (const form of forms) {
+    const source=form(sourceTemplate), edit=form(fill(editTemplate,term));
+    const role=inferManualAddressRoles({source,text:edit});
+    assert.deepEqual(role,{self:{status:'omitted'},listener:expectedRole(label,term)},id+'/'+term);
+    parses++;
+    for (const [chapter,allowed] of scopes) for (const seed of ['canonical','opposed']) {
+      const expected = !allowed ? [] : label==='unknown' ? ['UL'] : label==='match'&&term!==allowed ? ['L'] : [];
+      const row={id,pair:'class',chapter,source,edit,expected};
+      assert.deepEqual(observe(row,{seed}).actual,expected,id+'/'+term+'/'+chapter+'/'+seed);
+      callbacks++;
+      if(expected.includes('L')) violations++;
+      else if(expected.includes('UL')) unavailable++;
+      else clear++;
+    }
+  }
+}
+assert.equal(parses,200);
+assert.equal(callbacks,1200);
+assert.deepEqual([violations,unavailable,clear],[256,200,744]);
+assert.deepEqual(inferManualAddressRoles({
+  source:'Please go outside.',text:'Mình ra ngoài nhé.',
+}), {self:{status:'unverified'},listener:{status:'unverified'}},'ambiguous mình');
+assert.deepEqual(inferManualAddressRoles({
+  source:'Please close the door.',text:'Tớ đóng cửa nhé.',
+}), {self:{status:'explicit',term:'tớ'},listener:{status:'omitted'}},'first person stays self');
+
+const original = readFileSync(new URL('../../src/manual-address.js',import.meta.url),'utf8');
+const mutations = [
+  ['drop-request-path','simple-close','requestStatus === "explicit"','false'],
+  ['borrow-remote-source','clause-count-disagreement','aligned && headAnchored &&','headAnchored &&'],
+  ['ignore-polarity','polarity-disagreement','request.negative === negative && ',''],
+  ['ignore-predicate','action-disagreement','request.actions.includes(action)','true'],
+  ['ignore-prefix','other-actor-prefix','aligned && headAnchored &&','aligned &&'],
+  ['use-embedded-please','non-initial-please','/^please','/please'],
+];
+for (const [name,id,from,to] of mutations) {
+  assert.equal(original.split(from).length,2,name+' must mutate one site');
+  const [,source,edit,label]=examples.find(row=>row[0]===id);
+  const args={source,text:fill(edit,'cậu')};
+  const expect=expectedRole(label,'cậu');
+  assert.deepEqual(inferManualAddressRoles(args).listener,expect,name+' control');
+  const module=await import('data:text/javascript;base64,'+Buffer.from(original.replace(from,to)).toString('base64'));
+  assert.notDeepEqual(module.inferManualAddressRoles(args).listener,expect,name+' survived');
+}
+console.log('Imperative scope: 200 finite role cases, 1200 real callback traces, 2 perspective controls, 6/6 source mutants rejected.');

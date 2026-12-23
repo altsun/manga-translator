@@ -63,6 +63,41 @@ const selfSubject = /^(?:(?:well|yes|no|tomorrow|today|later|at noon),?\s+)*i\b/
 const listenerSubject = /^(?:(?:well|yes|no),?\s+)*you\b|\b(?:where|how|what|when|why|are|do|did|will|could|would|can|have)\s+(?:are\s+|did\s+|do\s+)?you\b/i;
 const possessiveSelf = /\b(my|mine)\b/i;
 const possessiveListener = /\b(your|yours)\b/i;
+// Treat only bounded standalone requests as English implicit-listener evidence.
+const REQUEST_ACTIONS = new Map([
+  ["close", ["đóng", "khép"]], ["shut", ["đóng", "khép"]],
+  ["open", ["mở"]], ["sit", ["ngồi"]], ["stand", ["đứng"]],
+  ["step aside", ["tránh", "né", "dịch"]],
+  ["go", ["đi", "vào", "ra", "sang", "qua", "đến", "tới"]],
+  ["come", ["đến", "vào", "ra", "sang", "qua", "tới"]],
+  ["wait", ["đợi", "chờ"]], ["stop", ["dừng", "ngừng", "thôi"]],
+]);
+const EDIT_REQUEST_ACTIONS = new Set([...REQUEST_ACTIONS.values()].flat());
+const requestSource = /^please\s*,?\s+(?:(do\s+not|don['’]t)\s+)?([a-z]+)(?:\s+([a-z]+))?\b/i;
+const NEGATIVE_REQUEST = new Set(["đừng", "chớ"]);
+const REQUEST_PREFIX = new Set([",", "dạ", "vâng"]);
+const REQUEST_TAIL = new Set(["nhé", "nha", "giúp"]);
+
+function sourceRequest(clause) {
+  const match = requestSource.exec(clause);
+  if (!match) return null;
+  const [,negative, verb, next] = match;
+  const root = verb.toLowerCase();
+  const action = root === "step" ? "step " + (next ?? "").toLowerCase() : root;
+  const actions = REQUEST_ACTIONS.get(action);
+  return actions ? { negative: Boolean(negative), actions } : null;
+}
+
+function requestListener(request, tokens, index, aligned) {
+  if (!request) return null;
+  const negative = NEGATIVE_REQUEST.has(tokens[index + 1]);
+  const action = tokens[index + (negative ? 2 : 1)];
+  if (!EDIT_REQUEST_ACTIONS.has(action) && !negative && !REQUEST_TAIL.has(tokens.at(-1))) return null;
+  const headAnchored = tokens.slice(0, index).every(token => REQUEST_PREFIX.has(token));
+  if (aligned && headAnchored && request.negative === negative && request.actions.includes(action)) return "explicit";
+  return "unverified";
+}
+
 const nonLatinSource = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 function isClauseHead(tokens, index) {
@@ -79,8 +114,8 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
   const edited = withoutQuotes(text.normalize("NFC"));
   if (edited.incomplete) return uncertain();
   if (!WORD.test(edited.text) && WORD.test(text)) return uncertain();
-  const unquotedSource = withoutQuotes(source.normalize("NFC")).text;
-  const original = WORD.test(unquotedSource) ? unquotedSource.trim() : "";
+  const sourceQuoteState = withoutQuotes(source.normalize("NFC"));
+  const original = WORD.test(sourceQuoteState.text) ? sourceQuoteState.text.trim() : "";
   const clauses = edited.text.split(clauseSplit).map(words).filter((tokens) => tokens.length);
   const sourceClauses = original.split(clauseSplit).map((clause) => clause.trim()).filter(Boolean);
   const aligned = clauses.length === sourceClauses.length;
@@ -89,6 +124,7 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
     const tokens = rawTokens.map(fold);
     const hint = aligned ? sourceClauses[clauseIndex] : original;
     const sourceNames = fallbackNames ?? namesIn(hint);
+    const request = sourceQuoteState.incomplete ? null : sourceRequest(hint);
     for (const [index, token] of tokens.entries()) {
       if (!ROLE.has(token)) continue;
       const prev = tokens[index - 1];
@@ -114,15 +150,18 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
         else if (possessiveListener.test(hint)) candidates.listener.add(token);
         else if (FIRST.has(token)) candidates.self.add(token);
       } else if (isClauseHead(tokens, index)) {
+        const requestStatus = requestListener(request, tokens, index, aligned);
         if (next === "của") {
           unresolved.self = true;
           unresolved.listener = true;
-        } else if (token === "mình" && listenerSubject.test(hint) && !selfSubject.test(hint)) {
+        } else if (token === "mình" && (requestStatus || listenerSubject.test(hint) && !selfSubject.test(hint))) {
           unresolved.self = true;
           unresolved.listener = true;
         } else if (FIRST.has(token)) candidates.self.add(token);
         else if (SECOND.has(token)) candidates.listener.add(token);
         else if (FIRST.has(next) && possessiveSelf.test(hint)) continue;
+        else if (requestStatus === "explicit") candidates.listener.add(token);
+        else if (requestStatus === "unverified") unresolved.listener = true;
         else if (selfSubject.test(hint)) candidates.self.add(token);
         else if (listenerSubject.test(hint)) candidates.listener.add(token);
         else {
