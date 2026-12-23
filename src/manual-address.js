@@ -75,6 +75,8 @@ const REQUEST_ACTIONS = new Map([
 const requestSource = /^please\s*,?\s+(?:(do\s+not|don['’]t)\s+)?([a-z]+)(?:\s+([a-z]+))?\b/i;
 const NEGATIVE_REQUEST = new Set(["đừng", "chớ"]);
 const REQUEST_PREFIX = new Set([",", "dạ", "vâng"]);
+const TAIL_ASPECT = new Set(["đã", "vừa", "đang", "chưa", "sẽ", "từng"]);
+const TAIL_PARTICLE = new Set([",", "nhé", "nha", "ạ", "thôi", "chứ", "mà", "\uFFFC"]);
 
 function sourceRequest(clause) {
   const match = requestSource.exec(clause);
@@ -84,6 +86,16 @@ function sourceRequest(clause) {
   const action = root === "step" ? "step " + (next ?? "").toLowerCase() : root;
   const actions = REQUEST_ACTIONS.get(action);
   return actions ? { negative: Boolean(negative), actions } : null;
+}
+
+function hasDescriptiveTail(tail) {
+  return tail.some((word, index) => {
+    const next = tail[index + 1];
+    if (word === "không" && next === "còn") return true;
+    if (!TAIL_ASPECT.has(word) || !next || TAIL_PARTICLE.has(next)) return false;
+    // These fixed adverbs do not start another predicate.
+    return !(word === "vừa" && (next === "phải" || next === "đủ"));
+  });
 }
 
 function requestListener(request, tokens, index, aligned) {
@@ -97,7 +109,10 @@ function requestListener(request, tokens, index, aligned) {
   const afterAction = tokens.slice(actionIndex + 1);
   const identifyingTail = afterAction.some((word, i) => word === "là" ||
     (word === "phải" && ["không", "chẳng"].includes(afterAction[i - 1])));
+  // A matching first action cannot prove a request when the remaining
+  // words plausibly report a later event or a separate state.
   if (aligned && headAnchored && !identifyingTail &&
+      !hasDescriptiveTail(afterAction) &&
       request.negative === negative && request.actions.includes(action)) return "explicit";
   // A plausible clause-head term is not omitted because the edited action
   // disagreed, was negated as a statement, or was outside the bounded grammar.

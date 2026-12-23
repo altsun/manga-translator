@@ -191,3 +191,8 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   fileURLToPath(new URL("../manual-address-imperative/check.mjs", import.meta.url)),
 ], { stdio: "inherit", timeout: 30_000 });
+
+// Pre-labelled holdout for possible secondary predicates in edited requests.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
