@@ -1,0 +1,93 @@
+[
+  [
+    "recent-event",
+    "Please stand by the door.",
+    "R đứng bên cửa mới về nhà.",
+    "unknown",
+    "match"
+  ],
+  [
+    "upcoming-event",
+    "Please stand by the door.",
+    "R đứng bên cửa sắp về nhà.",
+    "unknown",
+    "match"
+  ],
+  [
+    "second-negative-clause",
+    "Please stand by the door.",
+    "R đứng bên cửa không đi làm hôm nay.",
+    "unknown",
+    "match"
+  ],
+  [
+    "unseen-following-action",
+    "Please stand by the door.",
+    "R đứng bên cửa ăn cơm.",
+    "unknown",
+    "match"
+  ],
+  [
+    "unseen-opening-action",
+    "Please open the door.",
+    "R mở cửa về nhà.",
+    "unknown",
+    "match"
+  ],
+  [
+    "supported-location",
+    "Please stand by the gate.",
+    "R đứng trước cổng nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "supported-window",
+    "Please open the window.",
+    "R mở cửa sổ nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "supported-direction",
+    "Please go to the room.",
+    "R vào phòng đi.",
+    "match",
+    "match"
+  ],
+  [
+    "bounded-wait-complement",
+    "Please stand by the door.",
+    "R đứng đó chờ Minh nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "wait-plus-extra-event",
+    "Please stand by the door.",
+    "R đứng đó chờ Minh đã về nhà nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "opaque-sign-content",
+    "Please stand by the door.",
+    "R đứng cạnh biển “sắp về nhà” nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "beneficiary-outside-grammar",
+    "Please open the door for the person who is waiting outside.",
+    "R mở cửa cho người đang chờ ngoài kia nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "no-listener",
+    "Please stand by the door.",
+    "Đứng bên cửa mới về nhà.",
+    "omit",
+    "omit"
+  ]
+]

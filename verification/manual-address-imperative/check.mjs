@@ -75,12 +75,12 @@ assert.deepEqual(inferManualAddressRoles({
 const original = readFileSync(new URL('../../src/manual-address.js',import.meta.url),'utf8');
 const mutations = [
   ['drop-request-path','simple-close','requestStatus === "explicit"','false'],
-  ['borrow-remote-source','clause-count-disagreement','aligned && headAnchored && !identifyingTail &&','headAnchored && !identifyingTail &&'],
+  ['borrow-remote-source','clause-count-disagreement','aligned && headAnchored && request.negative','headAnchored && request.negative'],
   ['ignore-polarity','polarity-disagreement','request.negative === negative && ',''],
   ['ignore-predicate','action-disagreement','request.actions.includes(action)','true'],
-  ['ignore-prefix','other-actor-prefix','aligned && headAnchored && !identifyingTail &&','aligned && !identifyingTail &&'],
+  ['ignore-prefix','other-actor-prefix','aligned && headAnchored && request.negative','aligned && request.negative'],
   ['use-embedded-please','non-initial-please','/^please','/please'],
-  ['trust-leading-action','identifying-tail','!identifyingTail &&',''],
+  ['trust-leading-action','identifying-tail','supportedTail(action, rawTokens.slice(actionIndex + 1), request.beneficiaryActions)','true'],
   ['erase-negative-evidence','declarative-negative','return "unverified";\n}',
     'return ["không", "chưa"].includes(action) ? null : "unverified";\n}'],
   ['erase-bare-unknown','unseen-bare-action','return "unverified";\n}',

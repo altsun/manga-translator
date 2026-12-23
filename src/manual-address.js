@@ -75,6 +75,25 @@ const REQUEST_ACTIONS = new Map([
 const requestSource = /^please\s*,?\s+(?:(do\s+not|don['’]t)\s+)?([a-z]+)(?:\s+([a-z]+))?\b/i;
 const NEGATIVE_REQUEST = new Set(["đừng", "chớ"]);
 const REQUEST_PREFIX = new Set([",", "dạ", "vâng"]);
+const TERMINAL_POLITENESS = new Set(["nhé", "nha", "ạ"]);
+const BENEFICIARY_RELATIVE = /\bfor\s+(?:the|a)\s+person\s+who\s+is\s+(waiting|reading|sleeping)\s*$/i;
+const BENEFICIARY_ACTIONS = new Map([
+  ["waiting", ["chờ", "đợi"]], ["reading", ["đọc"]], ["sleeping", ["ngủ"]],
+]);
+const SIMPLE_PLACE = ["đây", "đó", "kia", "ở đây", "ở đó", "ở kia", "bên kia"];
+const POSITION = [...SIMPLE_PLACE, "bên cửa", "trước cổng", "ngoài cửa",
+  "cạnh biển \uFFFC", "gần biển \uFFFC"];
+const REQUEST_COMPLEMENTS = [
+  [["đóng", "khép", "mở"], ["cửa", "cửa sổ", "cổng", "hộp", "hộp ra"]],
+  [["đứng", "ngồi"], POSITION],
+  [["đi", "vào", "ra", "qua", "sang", "đến", "tới"],
+    [...SIMPLE_PLACE, "phòng", "nhà", "về nhà", "ngoài", "vào phòng"]],
+  [["tránh", "né", "dịch"], ["sang bên", "sang một bên", "qua bên", "qua một bên"]],
+  [["đợi", "chờ"], [...SIMPLE_PLACE, "chút", "một chút", "một lát"]],
+  [["dừng", "ngừng", "thôi"], SIMPLE_PLACE],
+];
+const COMPLEMENTS_BY_ACTION = new Map(REQUEST_COMPLEMENTS.flatMap(([actions, complements]) =>
+  actions.map(action => [action, new Set(complements)])));
 
 function sourceRequest(clause) {
   const match = requestSource.exec(clause);
@@ -83,22 +102,51 @@ function sourceRequest(clause) {
   const root = verb.toLowerCase();
   const action = root === "step" ? "step " + (next ?? "").toLowerCase() : root;
   const actions = REQUEST_ACTIONS.get(action);
-  return actions ? { negative: Boolean(negative), actions } : null;
+  const beneficiary = BENEFICIARY_RELATIVE.exec(clause)?.[1].toLowerCase();
+  return actions ? { negative: Boolean(negative), actions,
+    beneficiaryActions: BENEFICIARY_ACTIONS.get(beneficiary) } : null;
 }
 
-function requestListener(request, tokens, index, aligned) {
+function supportedCore(action, words) {
+  return words.length === 0 || COMPLEMENTS_BY_ACTION.get(action)?.has(words.join(" ")) === true;
+}
+
+function supportedTail(action, rawTail, beneficiaryActions) {
+  let end = rawTail.length;
+  while (end > 0 && TERMINAL_POLITENESS.has(fold(rawTail[end - 1]))) end--;
+  const tail = rawTail.slice(0, end).map(fold);
+  if (supportedCore(action, tail)) return true;
+
+  // These complete terminal forms may follow a supported complement. Peel
+  // one form, not arbitrarily many, and do not treat quoted material as
+  // politeness or consume a lexical predicate after the terminal marker.
+  const final = tail.at(-1), before = tail.at(-2);
+  if (["đi", "giúp", "đã", "rồi"].includes(final) && supportedCore(action, tail.slice(0, -1))) return true;
+  if (before === "vừa" && ["phải", "đủ"].includes(final) && supportedCore(action, tail.slice(0, -2))) return true;
+
+  // A tightly attached terminal beneficiary is independently corroborated
+  // by the source. Additional words in the relative are not inferred.
+  const relative = tail.slice(-4);
+  if (relative[0] === "cho" && relative[1] === "người" && relative[2] === "đang" &&
+      beneficiaryActions?.includes(relative[3]) && supportedCore(action, tail.slice(0, -4))) return true;
+
+  // A bounded same-turn wait instruction may attach after a stated place
+  // plus a proper name and overt politeness, not after arbitrary verbs.
+  return action === "đứng" && end < rawTail.length && tail.length > 2 &&
+    ["chờ", "đợi"].includes(before) && properName.test(rawTail[end - 1]) &&
+    supportedCore(action, tail.slice(0, -2));
+}
+
+function requestListener(request, tokens, rawTokens, index, aligned) {
   if (!request) return null;
   const negative = NEGATIVE_REQUEST.has(tokens[index + 1]);
   const actionIndex = index + (negative ? 2 : 1);
   const action = tokens[actionIndex];
   const headAnchored = tokens.slice(0, index).every(token => REQUEST_PREFIX.has(token));
-  // A following identification may predicate something about a third party,
-  // e.g. "Cô đứng bên cửa là mẹ tôi." Quoted words are already masked.
-  const afterAction = tokens.slice(actionIndex + 1);
-  const identifyingTail = afterAction.some((word, i) => word === "là" ||
-    (word === "phải" && ["không", "chẳng"].includes(afterAction[i - 1])));
-  if (aligned && headAnchored && !identifyingTail &&
-      request.negative === negative && request.actions.includes(action)) return "explicit";
+  // Matching the first action alone does not attribute the remainder of
+  // the edited sentence to a request. Require a complete supported tail.
+  if (aligned && headAnchored && request.negative === negative && request.actions.includes(action) &&
+      supportedTail(action, rawTokens.slice(actionIndex + 1), request.beneficiaryActions)) return "explicit";
   // A plausible clause-head term is not omitted because the edited action
   // disagreed, was negated as a statement, or was outside the bounded grammar.
   return "unverified";
@@ -156,7 +204,7 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
         else if (possessiveListener.test(hint)) candidates.listener.add(token);
         else if (FIRST.has(token)) candidates.self.add(token);
       } else if (isClauseHead(tokens, index)) {
-        const requestStatus = requestListener(request, tokens, index, aligned);
+        const requestStatus = requestListener(request, tokens, rawTokens, index, aligned);
         if (next === "của") {
           unresolved.self = true;
           unresolved.listener = true;

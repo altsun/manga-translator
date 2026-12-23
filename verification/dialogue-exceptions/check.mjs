@@ -191,3 +191,23 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   fileURLToPath(new URL("../manual-address-imperative/check.mjs", import.meta.url)),
 ], { stdio: "inherit", timeout: 30_000 });
+
+// Pre-labelled holdout for possible secondary predicates in edited requests.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
+
+// Independent attachment and terminal degree/modal contrasts after PR #61 review.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check-scope.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
+
+// Independent terminal and lexical particle contrasts after #61 re-review.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check-particles.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
+
+// A positive-evidence boundary for known target complements and unexplained tails.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-descriptive-tail/check-tail-boundary.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });

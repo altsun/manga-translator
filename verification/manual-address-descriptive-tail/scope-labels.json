@@ -1,0 +1,121 @@
+[
+  [
+    "waiting-beneficiary",
+    "Please open the door for the person who is waiting.",
+    "R mở cửa cho người đang chờ nhé.",
+    "match",
+    "unknown"
+  ],
+  [
+    "waiting-beneficiary-synonym",
+    "Please open the door for a person who is waiting.",
+    "R mở cửa cho người đang đợi.",
+    "match",
+    "unknown"
+  ],
+  [
+    "reading-beneficiary",
+    "Please open the door for the person who is reading.",
+    "R mở cửa cho người đang đọc ạ.",
+    "match",
+    "unknown"
+  ],
+  [
+    "sleeping-beneficiary",
+    "Please open the door for the person who is sleeping.",
+    "R mở cửa cho người đang ngủ.",
+    "match",
+    "unknown"
+  ],
+  [
+    "source-lacks-beneficiary",
+    "Please open the door.",
+    "R mở cửa cho người đang chờ nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "target-lacks-benefactive-marker",
+    "Please open the door for the person who is waiting.",
+    "R mở cửa người đang chờ nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "beneficiary-action-disagreement",
+    "Please open the door for the person who is waiting.",
+    "R mở cửa cho người đang đọc nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "extra-descriptive-event",
+    "Please open the door for the person who is waiting.",
+    "R mở cửa cho người đang chờ đã về rồi.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "unbound-clauses",
+    "Please open the door for the person who is waiting. Stand back.",
+    "R mở cửa cho người đang chờ nhé.",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "omitted-subject",
+    "Please open the door for the person who is waiting.",
+    "Mở cửa cho người đang chờ nhé.",
+    "omit",
+    "omit"
+  ],
+  [
+    "modal-hospital",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải nhập viện.",
+    "unknown",
+    "match"
+  ],
+  [
+    "modal-go",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải đi.",
+    "unknown",
+    "match"
+  ],
+  [
+    "terminal-degree",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải.",
+    "match",
+    "match"
+  ],
+  [
+    "terminal-degree-polite",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "terminal-quantity",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa đủ ạ.",
+    "match",
+    "match"
+  ],
+  [
+    "nonterminal-quantity",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa đủ chỗ.",
+    "unknown",
+    "match"
+  ],
+  [
+    "existing-descriptive-tail",
+    "Please stand by the door.",
+    "R đứng bên cửa đã về nhà.",
+    "unknown",
+    "unknown"
+  ]
+]
