@@ -27,7 +27,7 @@ const bind = new Function("on","r","state","activeChapterNumber","validateRegion
   "tmRememberSoon","renderOverlay","renderRegionsList","updatePageInfo","activePage","persistSoon",
   main.slice(start,end));
 
-export function detect(row, manual = false) {
+export function detectDetails(row, manual = false) {
   const [speaker,listener] = policy.pairs[row.pair];
   const meta = normalizeProfileMetadata({speaker,listener,
     self:row.self === "-" ? "" : row.self, address:row.listener === "-" ? "" : row.listener}, profile);
@@ -53,15 +53,25 @@ export function detect(row, manual = false) {
   const warnings = activeProfileWarnings(region);
   assert.deepEqual(warnings,region.validationWarnings);
   const rule = annotate(row).rule;
-  const actual = warnings.map(({code,ruleId,scope}) => {
+  const unverified = [];
+  const actual = warnings.flatMap(({code,ruleId,scope}) => {
     assert.deepEqual([scope.speakerId,scope.listenerId,scope.chapterNumber],[speaker,listener,chapterNumber]);
+    if (manual && (code === "unverified-address-self" || code === "unverified-address-listener")) {
+      assert.equal(ruleId, rule, row.id + ": unexpected uncertain role scope");
+      unverified.push(code === "unverified-address-self" ? "S" : "L");
+      return [];
+    }
     const key = [..."SLRB"].find(k => policy.codes[k] === code &&
       ruleId === (policy.terms[k]?.[0] ?? rule));
     assert(key, row.id + ": unexpected code or rule " + code + "/" + ruleId);
     return key;
   });
   assert.equal(new Set(actual).size,actual.length,"duplicate warning identity");
-  return [..."SLRB"].filter(k => actual.includes(k));
+  assert.equal(new Set(unverified).size,unverified.length,"duplicate uncertain role identity");
+  return { actual:[..."SLRB"].filter(k => actual.includes(k)), unverified };
+}
+export function detect(row, manual = false) {
+  return detectDetails(row, manual).actual;
 }
 
 export function cases() {
@@ -97,9 +107,15 @@ export function matrix(records, keys) {
   return result;
 }
 export function report(rows, manual=false) {
-  const records = rows.map(row => compare(row,detect(row,manual)));
+  const records = rows.map(row => {
+    const {actual, unverified} = detectDetails(row, manual);
+    return {...compare(row, actual), unverified};
+  });
   return {
-    n:records.length,exact:records.filter(x=>!x.fp.length && !x.fn.length).length,
+    n:records.length,
+    unverifiedRegions:records.filter(row=>row.unverified.length).length,
+    unverifiedRoles:records.reduce((n,row)=>n+row.unverified.length,0),
+    exact:records.filter(x=>!x.fp.length && !x.fn.length).length,
     any:matrix(records,"SLRB"),address:matrix(records,"SL"),glossary:matrix(records,"RB"),
     perLabel:Object.fromEntries([..."SLRB"].map(k=>[k,matrix(records,k)])),
     bySlice:Object.fromEntries([...new Set(records.map(r=>r.id[0]))].map(k =>

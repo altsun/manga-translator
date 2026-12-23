@@ -167,3 +167,22 @@ for (const check of ["check.mjs", "check-edit-transition.mjs"]) {
     stdio: "inherit", timeout: 30_000,
   });
 }
+
+// Independent, separately frozen synthetic evaluation for manual edits.
+for (const check of ["check.mjs", "check-source-mutations.mjs"]) {
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL(`../manual-pronoun-edit/${check}`, import.meta.url)),
+  ], { stdio: "inherit", timeout: 30_000 });
+}
+
+// Verify the separately specified address-scope grammar and source mutations.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-scope/check.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });
+
+// Separately pre-labelled independent review, focused on the #53 fix.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-pronoun-edit/followup-review/review.mjs", import.meta.url)),
+  "--summary",
+  fileURLToPath(new URL("../../", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });

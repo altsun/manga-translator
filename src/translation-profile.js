@@ -1,3 +1,5 @@
+import { inferManualAddressRoles } from "./manual-address.js";
+
 export const PROFILE_TEXT_TYPES = ["dialogue", "narration", "sign", "sfx"];
 
 export const PROFILE_TEXT_TYPE_LABELS = {
@@ -378,21 +380,46 @@ export function validateRegionTranslation({
   } else if (resolved.rule?.enforcement === "locked") {
     const allowedSelf = declaredTerms(resolved.rule.selfTerm);
     const allowedAddress = declaredTerms(resolved.rule.addressTerm);
-    const usedSelf = asText(region.appliedSelfTerm);
-    const usedAddress = asText(region.appliedAddressTerm);
-    if (usedSelf && !allowedSelf.some((term) => includesTerm(usedSelf, term))) {
-      warnings.push({
-        code: "locked-address-self",
-        ruleId: resolved.rule.id,
-        message: `Cách tự xưng “${usedSelf}” trái quy tắc khóa cứng (${allowedSelf.join(" / ")}).`,
-      });
-    }
-    if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
-      warnings.push({
-        code: "locked-address-listener",
-        ruleId: resolved.rule.id,
-        message: `Cách gọi “${usedAddress}” trái quy tắc khóa cứng (${allowedAddress.join(" / ")}).`,
-      });
+    if (region.manual === true) {
+      const inferred = inferManualAddressRoles({ source, text });
+      const exact = (value) => value.normalize("NFC").toLocaleLowerCase("vi");
+      for (const [role, allowed, label] of [
+        ["self", allowedSelf, "tự xưng"],
+        ["listener", allowedAddress, "gọi người nghe"],
+      ]) {
+        if (!allowed.length) continue;
+        const { status, term } = inferred[role];
+        if (status === "unverified") {
+          warnings.push({
+            code: `unverified-address-${role}`,
+            ruleId: resolved.rule.id,
+            message: `Chưa xác minh cách ${label} sau khi sửa bản dịch.`,
+          });
+        } else if (status === "explicit" && !allowed.some((value) => exact(value) === exact(term))) {
+          warnings.push({
+            code: `locked-address-${role}`,
+            ruleId: resolved.rule.id,
+            message: `Cách ${label} “${term}” trái quy tắc khóa cứng (${allowed.join(" / ")}).`,
+          });
+        }
+      }
+    } else {
+      const usedSelf = asText(region.appliedSelfTerm);
+      const usedAddress = asText(region.appliedAddressTerm);
+      if (usedSelf && !allowedSelf.some((term) => includesTerm(usedSelf, term))) {
+        warnings.push({
+          code: "locked-address-self",
+          ruleId: resolved.rule.id,
+          message: `Cách tự xưng “${usedSelf}” trái quy tắc khóa cứng (${allowedSelf.join(" / ")}).`,
+        });
+      }
+      if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
+        warnings.push({
+          code: "locked-address-listener",
+          ruleId: resolved.rule.id,
+          message: `Cách gọi “${usedAddress}” trái quy tắc khóa cứng (${allowedAddress.join(" / ")}).`,
+        });
+      }
     }
   }
   const scope = {
@@ -419,16 +446,25 @@ export function profileWarningKey(warning) {
   ]);
 }
 
+function isUnverifiedAddressWarning(warning) {
+  return warning?.code === "unverified-address-self" || warning?.code === "unverified-address-listener";
+}
+
 export function isProfileWarningExcepted(region, warning) {
+  if (isUnverifiedAddressWarning(warning)) return false;
   const key = profileWarningKey(warning);
   return Array.isArray(region?.profileExceptions) &&
     region.profileExceptions.some((entry) => entry?.key === key);
 }
 
 export function activeProfileWarnings(region) {
-  if (region?.reviewAccepted) return [];
   return (Array.isArray(region?.validationWarnings) ? region.validationWarnings : [])
-    .filter((warning) => !isProfileWarningExcepted(region, warning));
+    .filter((warning) => isUnverifiedAddressWarning(warning) ||
+      (!region.reviewAccepted && !isProfileWarningExcepted(region, warning)));
+}
+
+export function actionableProfileWarnings(region) {
+  return activeProfileWarnings(region).filter((warning) => !isUnverifiedAddressWarning(warning));
 }
 
 export function acceptProfileWarnings(region, warnings, at = new Date().toISOString()) {
@@ -436,6 +472,7 @@ export function acceptProfileWarnings(region, warnings, at = new Date().toISOStr
   const exceptions = Array.isArray(region.profileExceptions) ? region.profileExceptions.slice() : [];
   let added = 0;
   for (const warning of warnings) {
+    if (isUnverifiedAddressWarning(warning)) continue;
     const key = profileWarningKey(warning);
     if (exceptions.some((entry) => entry?.key === key)) continue;
     exceptions.push({
@@ -464,7 +501,7 @@ export function groupProfileWarnings({ chapters = [], profile } = {}) {
     for (const page of Array.isArray(chapter?.pages) ? chapter.pages : []) {
       if (page?.pending) continue;
       for (const region of Array.isArray(page?.regions) ? page.regions : []) {
-        const warnings = activeProfileWarnings(region);
+        const warnings = actionableProfileWarnings(region);
         if (!warnings.length) continue;
         const speakerId = asText(region.speakerId);
         const listenerId = asText(region.listenerId);
