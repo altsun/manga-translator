@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isDirectEntry, stage } from '../../scripts/prepare-pages.mjs';
+import { isDirectEntry, sameRepositoryRoot, stage } from '../../scripts/prepare-pages.mjs';
 import { checkObserver, traceFixtureGit } from './git-diagnostic.mjs';
 
 const names = ['extra.js', 'theme.css', '.env', 'KEY.JS', 'archive.zip', 'draft.md'];
@@ -225,6 +225,54 @@ try {
 }
 console.log(`${identityStates} entry-identity states, five CLI cases and one guard mutation passed.`);
 
+// Route all five required fallback witnesses independently. The single full
+// evidence set is the positive: canonical path, two directory types, matching
+// positive device numbers and matching positive inode numbers.
+const rootSpelling = 'C:\\fixture\\Case';
+const gitSpelling = 'C:/fixture/case';
+let rootIdentityStates = 0;
+for (let bits = 0; bits < 32; bits++) {
+  const [nativeSame, rootDir, gitDir, deviceSame, inodeSame] =
+    Array.from({ length: 5 }, (_, i) => Boolean(bits & (1 << i)));
+  assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, {
+    platform: 'win32', canonical: path => path,
+    native: path => path === rootSpelling || nativeSame ? rootSpelling : 'C:\\different',
+    stat(path, options) {
+      assert.deepEqual(options, { bigint: true });
+      const first = path === rootSpelling;
+      return { isDirectory: () => first ? rootDir : gitDir,
+        dev: first || deviceSame ? 3n : 5n, ino: first || inodeSame ? 7n : 11n };
+    },
+  }), bits === 31, 'native root evidence set ' + bits);
+  rootIdentityStates++;
+}
+const rootEvidence = {
+  platform: 'win32',
+  canonical: path => path,
+  native: () => rootSpelling,
+  stat: () => ({ isDirectory: () => true, dev: 13n, ino: 17n }),
+};
+for (const [index, value] of [
+  ['dev', 0n], ['ino', 0n], ['ino', undefined], ['dev', undefined],
+  ['dev', 13], ['ino', 17], ['dev', -1n], ['ino', -1n],
+]) {
+  const unsupported = { ...rootEvidence.stat(), [index]: value };
+  assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence,
+    stat: () => unsupported }), false);
+}
+const inaccessible = () => { throw new Error('synthetic access failure'); };
+assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence, stat: inaccessible }), false);
+assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence, native: inaccessible }), false);
+assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence, native: () => undefined }), false);
+assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence, canonical: inaccessible }), true);
+assert.equal(sameRepositoryRoot(rootSpelling, gitSpelling, { ...rootEvidence,
+  canonical: () => rootSpelling, native: inaccessible, stat: inaccessible }), true);
+assert.equal(sameRepositoryRoot('/fixture/Case', '/fixture/case', { ...rootEvidence, platform: 'linux' }), false);
+for (const text of ['C:fixture', '\\fixture', 'fixture', '\\\\.\\C:\\fixture', 'C:/fixture/\0']) {
+  assert.equal(sameRepositoryRoot(rootSpelling, text, rootEvidence), false, text);
+}
+console.log(rootIdentityStates + ' bounded root-identity states and 19 refusal/recovery controls passed.');
+
 // Known-answer build provenance. The independent expected IDs come from Git's
 // stored commit objects, not from the metadata file or staging implementation.
 const revisionFixture = mkdtempSync(join(tmpdir(), 'pages-revision-'));
@@ -285,6 +333,29 @@ try {
   } catch (error) {
     console.error('Synthetic Pages Git diagnostic:', JSON.stringify(firstTrace));
     throw error;
+  }
+  // Two distinct filesystem objects; no path-string heuristic can authorize the second.
+  const alias = join(revisionFixture, 'alias to repository');
+  const other = join(revisionFixture, 'other directory');
+  mkdirSync(other);
+  symlinkSync(revisions, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const actualRoot = realpathSync(revisions);
+  assert.equal(sameRepositoryRoot(actualRoot, alias), true);
+  assert.equal(sameRepositoryRoot(actualRoot, other), false);
+  assert.equal(sameRepositoryRoot(actualRoot, join(revisionFixture, 'missing directory')), false);
+  if (process.platform === 'win32') {
+    // Force the old canonical comparison to miss, but keep actual Windows
+    // handle materialization and stat. That exercises the new fallback rather
+    // than claiming to emulate the GitHub runner's unknown spelling.
+    const fallbackOnly = { canonical: path => path };
+    assert.equal(sameRepositoryRoot(actualRoot, alias, fallbackOnly), true);
+    const driveSpelling = actualRoot.replace(/^[a-z]:/iu, drive =>
+      drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase());
+    if (driveSpelling !== actualRoot) {
+      assert.equal(sameRepositoryRoot(actualRoot, driveSpelling, fallbackOnly), true);
+    }
+    assert.equal(sameRepositoryRoot(actualRoot, other, fallbackOnly), false);
+    console.log('Native Windows directory alias, drive spelling (when applicable) and distinct-directory controls passed.');
   }
   const versionPath = join(revisions, '.hosting-dist', 'src', 'version.js');
   const version = readFileSync(versionPath, 'utf8');

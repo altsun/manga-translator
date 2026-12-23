@@ -1,7 +1,7 @@
 // Verification-only, scoped to one synchronous synthetic stage call.
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 export function observe(forward, record) {
@@ -46,6 +46,24 @@ export function traceFixtureGit(root, rows, action) {
     if (operation === 'root') {
       try { sample.matches = realpathSync(value) === canonicalRoot; }
       catch { sample.matches = false; }
+      if (!sample.matches && process.platform === 'win32') {
+        try {
+          sample.native = realpathSync.native(value) === realpathSync.native(canonicalRoot)
+            ? 'match' : 'mismatch';
+        } catch {
+          sample.native = 'resolution-failed';
+        }
+        try {
+          const a = statSync(canonicalRoot, { bigint: true });
+          const b = statSync(value, { bigint: true });
+          sample.identity = !a.isDirectory() || !b.isDirectory() ? 'not-directory'
+            : [a.dev, b.dev, a.ino, b.ino].some(id => typeof id !== 'bigint' || id <= 0n)
+              ? 'unavailable'
+              : a.dev !== b.dev ? 'different-device' : a.ino !== b.ino ? 'different-inode' : 'match';
+        } catch {
+          sample.identity = 'stat-failed';
+        }
+      }
     } else if (operation === 'revision') {
       sample.fullId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(value);
     } else if (operation.startsWith('status-')) {
