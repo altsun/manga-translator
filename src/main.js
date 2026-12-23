@@ -29,6 +29,7 @@ import {
   PROFILE_TEXT_TYPE_LABELS,
   STYLE_PRESETS,
   acceptProfileWarningGroup,
+  actionableProfileWarnings,
   activeProfileWarnings,
   buildProfilePromptGuidance,
   glossarySignature,
@@ -3730,14 +3731,9 @@ function renderFields() {
     ...profileState.characters.map((character) =>
       `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name)}</option>`),
   ].join("");
-  const profileWarnings = Array.isArray(r.validationWarnings) ? r.validationWarnings : [];
-  const activeWarnings = activeProfileWarnings(r);
+  const activeWarnings = actionableProfileWarnings(r);
   const dialogueGroups = groupProfileWarnings({ chapters: state.chapters, profile: profileState });
-  const profileWarningHtml = profileWarnings.length
-    ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${profileWarnings
-        .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(r, warning)
-          ? ' <em>(đã có ngoại lệ)</em>' : ""}</li>`).join("")}</ul></div>`
-    : "";
+  const profileWarningHtml = fieldProfileWarningHtml(r);
   const staleHtml = r.profileStale
     ? `<div class="profile-warning-box"><b>Bản dịch có thể đã cũ.</b> Hồ sơ dịch đã thay đổi sau lần dịch này; bản cũ được giữ nguyên và không tự ghi đè.</div>`
     : "";
@@ -3760,8 +3756,8 @@ function renderFields() {
     </div>
     <textarea id="fldText" aria-describedby="fldOverflow" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
     <p id="fldOverflow" role="status" style="margin:0"></p>
-    ${staleHtml}
-    ${profileWarningHtml}
+    <div id="fldProfileStale">${staleHtml}</div>
+    <div id="fldProfileWarnings" aria-live="polite">${profileWarningHtml}</div>
     <div class="field-assignment">
       <div class="inline-title">
         <label style="margin:0">Người nói → người nghe</label>
@@ -3778,8 +3774,8 @@ function renderFields() {
         <button id="btnOpenProfileFromField" type="button">Hồ sơ dịch…</button>
         ${(r.speakerId || r.listenerId) ? '<button id="btnQuickAddressRule" type="button">Lưu xưng hô thành quy tắc…</button>' : ""}
         <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>Lưu cụm từ vào glossary</button>
-        ${activeWarnings.length && !r.reviewAccepted ? '<button id="btnAcceptWarnings" type="button">Chấp nhận ngoại lệ</button>' : ""}
-        ${dialogueGroups.length ? `<button id="btnDialogueExceptions" type="button">Duyệt ngoại lệ đối thoại (${dialogueGroups.length})…</button>` : ""}
+        <button id="btnAcceptWarnings" type="button" ${activeWarnings.length ? "" : "hidden"}>Chấp nhận ngoại lệ</button>
+        <button id="btnDialogueExceptions" type="button" ${dialogueGroups.length ? "" : "hidden"}>Duyệt ngoại lệ đối thoại (${dialogueGroups.length})…</button>
       </div>
     </div>
 
@@ -4004,6 +4000,7 @@ function renderFields() {
     updatePageInfo();
     if (activePage()) updatePageBadge(activePage().id);
     persistSoon();
+    if (typeof refreshEditedAddressWarnings === "function") refreshEditedAddressWarnings(r);
   });
   on("#fldSpeaker", "change", (e) => {
     r.speakerId = e.target.value;
@@ -4058,6 +4055,13 @@ function renderFields() {
   on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
     r.source = e.target.value;
+    if (r.manual === true) {
+      revalidateRegion(r);
+      refreshEditedAddressWarnings(r);
+      renderRegionsList();
+      if (activePage()) updatePageBadge(activePage().id);
+      updatePageInfo();
+    }
     tmRememberSoon(r.source, r.text);
     const uppercase = els.fields.querySelector("#fldUppercase");
     if (uppercase) uppercase.checked = effectiveTextTransform(r.style, r.source) === "uppercase";
@@ -6579,12 +6583,40 @@ async function reviewDialogueExceptions() {
   );
 }
 
-function revalidateRegion(region, chapterNumber = activeChapterNumber()) {
+function fieldProfileWarningHtml(region) {
+  const warnings = Array.isArray(region.validationWarnings) ? region.validationWarnings : [];
+  return warnings.length
+    ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${warnings
+        .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(region, warning)
+          ? ' <em>(đã có ngoại lệ)</em>' : ""}</li>`).join("")}</ul></div>`
+    : "";
+}
+
+function refreshEditedAddressWarnings(region) {
+  // Only replace the warning output, not the textarea (focus, native undo and IME).
+  const output = els.fields.querySelector("#fldProfileWarnings");
+  if (!output) return;
+  const html = fieldProfileWarningHtml(region);
+  const accept = els.fields.querySelector("#btnAcceptWarnings");
+  const hidden = !actionableProfileWarnings(region).length;
+  const changed = output.innerHTML !== html || accept.hidden !== hidden;
+  if (output.innerHTML !== html) output.innerHTML = html;
+  if (!region.profileStale) els.fields.querySelector("#fldProfileStale").replaceChildren();
+  if (changed) {
+    accept.hidden = hidden;
+    const count = groupProfileWarnings({ chapters: state.chapters, profile: state.translationProfile }).length;
+    const review = els.fields.querySelector("#btnDialogueExceptions");
+    review.hidden = !count;
+    review.textContent = `Duyệt ngoại lệ đối thoại (${count})…`;
+  }
+}
+
+function revalidateRegion(region, chapterNumber = activeChapterNumber(), project = state) {
   if (!region) return [];
   const previous = JSON.stringify(region.validationWarnings || []);
   const next = validateRegionTranslation({
-    profile: state.translationProfile,
-    glossary: state.glossary,
+    profile: project.translationProfile,
+    glossary: project.glossary,
     region,
     chapterNumber,
   });
@@ -6594,13 +6626,15 @@ function revalidateRegion(region, chapterNumber = activeChapterNumber()) {
   return region.validationWarnings;
 }
 
-function revalidateProject() {
-  for (let index = 0; index < (state.chapters || []).length; index++) {
-    const chapter = state.chapters[index];
+function revalidateProject(project = state, { manualOnly = false } = {}) {
+  for (let index = 0; index < (project.chapters || []).length; index++) {
+    const chapter = project.chapters[index];
     const number = chapterNumberFor(chapter, index);
     for (const page of chapter.pages || []) {
       if (page.pending) continue;
-      for (const region of page.regions || []) revalidateRegion(region, number);
+      for (const region of page.regions || []) {
+        if (!manualOnly || region.manual === true) revalidateRegion(region, number, project);
+      }
     }
   }
 }
@@ -7509,6 +7543,7 @@ async function loadProjectFile(file) {
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
       if (!candidate.styles) candidate.styles = [];
       if (!candidate.palette) candidate.palette = [];
+      if (typeof revalidateProject === "function") revalidateProject(candidate, { manualOnly: true });
       return candidate;
     }, persistProject, async () => {
       projectOpen.seal();

@@ -167,3 +167,10 @@ for (const check of ["check.mjs", "check-edit-transition.mjs"]) {
     stdio: "inherit", timeout: 30_000,
   });
 }
+
+// Independent, separately frozen synthetic evaluation for manual edits.
+for (const check of ["check.mjs", "check-source-mutations.mjs"]) {
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL(`../manual-pronoun-edit/${check}`, import.meta.url)),
+  ], { stdio: "inherit", timeout: 30_000 });
+}

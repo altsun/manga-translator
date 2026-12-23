@@ -1,0 +1,123 @@
+// Recognize a bounded subset of Vietnamese address constructions. A term is
+// evidence only in a recognized role, not merely because it occurs in the text.
+const FIRST = new Set(["tôi", "tớ", "ta", "tao", "tui", "mình"]);
+const SECOND = new Set(["mày", "ngươi"]);
+const ROLE = new Set([
+  ...FIRST, ...SECOND, "anh", "bác", "bà", "bạn", "ba", "bố", "cậu", "cha",
+  "cháu", "chị", "chú", "cô", "con", "cụ", "dì", "em", "mẹ", "ông", "sếp", "thầy",
+]);
+const HEAD_PREFIX = new Set(["chính", "để", "hôm", "nay", "mai", "trưa", "tối", "sáng", "chiều", "lát", "vâng", "dạ"]);
+const OBJECT_VERB = new Set(["cho", "tin", "gọi", "thách", "nghe", "biết", "đón", "đưa", "chờ",
+  "gặp", "bảo", "mời", "ơn", "lỗi", "gửi", "hỏi", "với", "thấy", "nhờ", "đợi", "báo", "nhắn", "trả"]);
+const THIRD_SUFFIX = new Set(["ấy", "ta", "này", "kia", "đó", "trai", "gái", "bạn", "thợ", "dạy"]);
+const NON_CLASSIFIER_FOLLOWER = new Set(["rồi", "nhé", "ạ", "đây", "đấy", "này", "kia", "nữa", "về",
+  "mà", "thì", "ơi", "lên", "ra", "vào", "đi", "ngồi", "ăn", "uống"]);
+const VOCATIVE_TAIL = new Set(["nhé", "ạ", "đấy", "nha", "à", "sao", "hả"]);
+const QUOTES = new Map([['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"], ["«", "»"], ["「", "」"], ["『", "』"]]);
+const WORD = /[\p{L}\p{M}\p{N}]/u;
+const LIMIT = 2048;
+
+// Replace a quotation with a barrier, so words separated by a quote are not
+// considered adjacent. Interior apostrophes in contractions are not quotes.
+function withoutQuotes(value) {
+  const stack = [];
+  let result = "";
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    const apostrophe = (c === "'" || c === "’") && WORD.test(value[i - 1] || "") && WORD.test(value[i + 1] || "");
+    if (!apostrophe && c === stack.at(-1)) {
+      stack.pop();
+    } else if (!apostrophe && QUOTES.has(c)) {
+      if (!stack.length) result += " ; ";
+      stack.push(QUOTES.get(c));
+    } else if (!stack.length) {
+      result += c;
+    }
+  }
+  return { text: result, incomplete: stack.length > 0 };
+}
+
+const clauseSplit = /[.!?;:\n]+/u;
+const words = (value) => value.toLocaleLowerCase("vi").match(/[\p{L}\p{M}\p{N}]+|,/gu) || [];
+const selfSource = /\b(i|me|my|mine|myself)\b/i;
+const listenerSource = /\b(you|your|yours|yourself)\b/i;
+const selfSubject = /^(?:(?:well|yes|no|tomorrow|today|later|at noon),?\s+)*i\b/i;
+const listenerSubject = /^(?:(?:well|yes|no),?\s+)*you\b|\b(?:where|how|what|when|why|are|do|did|will|could|would|can|have)\s+(?:are\s+|did\s+|do\s+)?you\b/i;
+const possessiveSelf = /\b(my|mine)\b/i;
+const possessiveListener = /\b(your|yours)\b/i;
+const nonLatinSource = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+function isClauseHead(tokens, index) {
+  return tokens.slice(0, index).every((token) => HEAD_PREFIX.has(token) || token === ",");
+}
+
+// Return three distinct states. "omitted" means no plausible role was found
+// in this bounded grammar; it does not assert a human editor's intention.
+export function inferManualAddressRoles({ source = "", text = "" } = {}) {
+  const candidates = { self: new Set(), listener: new Set() };
+  const unresolved = { self: false, listener: false };
+  const uncertain = () => ({ self: { status: "unverified" }, listener: { status: "unverified" } });
+  if (text.length > LIMIT || source.length > LIMIT) return uncertain();
+  const edited = withoutQuotes(text.normalize("NFC"));
+  if (edited.incomplete) return uncertain();
+  if (!WORD.test(edited.text) && WORD.test(text)) return uncertain();
+  const unquotedSource = withoutQuotes(source.normalize("NFC")).text;
+  const original = WORD.test(unquotedSource) ? unquotedSource.trim() : "";
+  const clauses = edited.text.split(clauseSplit).map(words).filter((tokens) => tokens.length);
+  const sourceClauses = original.split(clauseSplit).map((clause) => clause.trim()).filter(Boolean);
+  for (const [clauseIndex, tokens] of clauses.entries()) {
+    const hint = clauses.length === sourceClauses.length ? sourceClauses[clauseIndex] : original;
+    for (const [index, token] of tokens.entries()) {
+      if (!ROLE.has(token)) continue;
+      const prev = tokens[index - 1];
+      const next = tokens[index + 1];
+      if (
+        (token === "ta" && prev === "người")
+        || THIRD_SUFFIX.has(next) || (token === "anh" && next === "em" && index > 0)
+        || token === "em" && prev === "anh"
+        || token === "con" && next && next !== "," && !NON_CLASSIFIER_FOLLOWER.has(next)
+          && !isClauseHead(tokens, index)
+        || token === "mình" && ["một", "mỗi", "riêng", "thân", "chúng", "bọn", "tụi"].includes(prev)
+        || ["chúng", "bọn", "tụi"].includes(prev)
+      ) continue;
+      if (next === "ơi" || prev === "thưa" || (prev === "," && index > 1 && tokens.slice(index + 1).every((word) => VOCATIVE_TAIL.has(word)))) {
+        candidates.listener.add(token);
+      } else if (prev === "của") {
+        if (possessiveSelf.test(hint) && FIRST.has(token)) candidates.self.add(token);
+        else if (possessiveListener.test(hint)) candidates.listener.add(token);
+        else if (FIRST.has(token)) candidates.self.add(token);
+      } else if (isClauseHead(tokens, index)) {
+        if (next === "của") {
+          unresolved.self = true;
+          unresolved.listener = true;
+        } else if (token === "mình" && listenerSubject.test(hint) && !selfSubject.test(hint)) {
+          unresolved.self = true;
+          unresolved.listener = true;
+        } else if (FIRST.has(token)) candidates.self.add(token);
+        else if (SECOND.has(token)) candidates.listener.add(token);
+        else if (FIRST.has(next) && possessiveSelf.test(hint)) continue;
+        else if (selfSubject.test(hint)) candidates.self.add(token);
+        else if (listenerSubject.test(hint)) candidates.listener.add(token);
+        else {
+          unresolved.self ||= selfSource.test(hint) || !hint || nonLatinSource.test(hint);
+          unresolved.listener ||= listenerSource.test(hint) || !hint || nonLatinSource.test(hint);
+        }
+      } else if (OBJECT_VERB.has(prev)) {
+        if (FIRST.has(token)) candidates.self.add(token);
+        else if (SECOND.has(token) || prev === "mời" || listenerSource.test(hint)) candidates.listener.add(token);
+        else if (!hint || nonLatinSource.test(hint)) unresolved.listener = true;
+      } else if (FIRST.has(token) && (possessiveSelf.test(hint) || selfSource.test(hint))) {
+        candidates.self.add(token);
+      } else if (SECOND.has(token) || FIRST.has(token)) {
+        unresolved[SECOND.has(token) ? "listener" : "self"] = true;
+      }
+    }
+  }
+
+  const role = (name) => {
+    const terms = candidates[name];
+    if (terms.size === 1 && !unresolved[name]) return { status: "explicit", term: [...terms][0] };
+    return { status: terms.size > 1 || unresolved[name] ? "unverified" : "omitted" };
+  };
+  return { self: role("self"), listener: role("listener") };
+}

@@ -1,0 +1,186 @@
+"""Exercise the real browser editor, IndexedDB, reload and .mtproj round trip offline."""
+import argparse
+import os
+import re
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+ORIGIN = "http://127.0.0.1:9847"
+JSZIP = "vendor/jszip-3.10.2-jszip.min.js"
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def codes(snapshot):
+    return sorted(snapshot["warnings"])
+
+
+def run(browser, source_root, use_baseline=False):
+    context = browser.new_context(service_workers="block", accept_downloads=True)
+    external = []
+
+    def route(req):
+        url = urlsplit(req.request.url)
+        path = url.path.strip("/") or "index.html"
+        if url.scheme != "http" or url.netloc != "127.0.0.1:9847":
+            external.append(req.request.url)
+            return req.abort()
+        if path == JSZIP:
+            file = Path(os.environ.get("LOCAL_JSZIP", ROOT / "node_modules/jszip/dist/jszip.min.js"))
+        elif path == "index.html" or re.fullmatch(r"src/[a-z0-9-]+\.(?:js|css)", path):
+            file = source_root / path
+        else:
+            return req.fulfill(status=404)
+        if not file.is_file():
+            return req.fulfill(status=404)
+        payload = file.read_bytes()
+        if path == "index.html":
+            # Remove decorative off-device fonts/icons before the app can request
+            # them. The original app module and editor controls remain unchanged.
+            html = payload.decode()
+            html = re.sub(r'<link\b[^>]*href="https://[^"]+"[^>]*>', "", html)
+            html = re.sub(r'<script\b[^>]*src="https://[^"]+"[^>]*></script>', "", html)
+            payload = html.encode()
+        mime = "text/css" if file.suffix == ".css" else (
+            "text/html" if file.suffix == ".html" else "text/javascript")
+        return req.fulfill(body=payload, content_type=mime, headers={"Cache-Control": "no-store"})
+
+    context.route("**/*", route)
+    page = context.new_page()
+    page.set_default_timeout(12000)
+    page.goto(ORIGIN)
+    page.evaluate("""async () => {
+      const {makeRegion} = await import('/src/regions.js');
+      const {makeProject,makeChapter}=await import('/src/workspace-model.js');
+      const {persistProject,setLastProjectId}=await import('/src/workspace.js');
+      const c=document.createElement('canvas'); c.width=180;c.height=64;
+      const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,180,64);
+      const regions=[0,1,2].map(i=>Object.assign(makeRegion({
+        cls:'text_free',box:{x:4+i*60,y:5,w:51,h:30},
+        source:['I sent a letter to you.','I sent it.','I said it to you.'][i],
+        text:'Em gửi anh.'
+      }),{id:'test-address-'+i,speakerId:'Lan',listenerId:'Nam',
+         appliedSelfTerm:'em',appliedAddressTerm:'anh',manual:false,assignmentConfirmed:true}));
+      const picture=await new Promise((r)=>c.toBlob(r,'image/png'));
+      const ch=makeChapter({id:'chapter-role',kind:'manual',number:2});
+      ch.pages=[{id:'page-role',name:'synthetic.png',width:180,height:64,mime:'image/png',
+        imageBlob:picture,sourceUrl:null,thumb:c.toDataURL('image/png'),regions}];
+      ch.activePageId='page-role';
+      const project=makeProject({id:'pronoun-browser-fixture',name:'Synthetic pronoun audit',chapters:[ch]});
+      project.translationProfile={
+        characters:[{id:'Lan',name:'Lan'},{id:'Nam',name:'Nam'}],
+        addressRules:[{id:'arc-first',speakerId:'Lan',listenerId:'Nam',selfTerm:'em',
+          addressTerm:'anh',startChapter:1,endChapter:2,enforcement:'locked'},
+        {id:'arc-second',speakerId:'Lan',listenerId:'Nam',selfTerm:'tôi',
+          addressTerm:'cậu',startChapter:3,endChapter:5,enforcement:'locked'}]
+      };
+      await persistProject(project);
+      await setLastProjectId(project.id);
+    }""")
+    page.reload()
+    region = page.locator("#regionList .region-item")
+    region.nth(2).wait_for()
+    forms = ["Tao gửi mày.", "Gửi rồi.", "Bạn của em đã gửi rồi."]
+    expected = [
+        ["locked-address-listener", "locked-address-self"],
+        [],
+        ["unverified-address-listener", "unverified-address-self"],
+    ]
+
+    def stored():
+        return page.evaluate("""async () => {
+          const {restoreWorkspace}=await import('/src/workspace.js');
+          const p=await restoreWorkspace();
+          return p?.chapters?.[0]?.pages?.[0]?.regions?.map(r=>({
+            id:r.id,text:r.text,manual:r.manual,self:r.appliedSelfTerm||'',
+            listener:r.appliedAddressTerm||'',warnings:(r.validationWarnings||[]).map(w=>w.code)
+          }))||[];
+        }""")
+
+    for i, text in enumerate(forms):
+        region.nth(i).click()
+        page.locator("#fldText").fill(text)
+        if not use_baseline and i == 0:
+            require(page.locator("#fldProfileWarnings li").count() == 2,
+                    "warnings did not update in the active editor")
+            require(page.locator("#fldText").evaluate("(el) => document.activeElement === el"),
+                    "warning update replaced the active editor")
+        if not use_baseline and i == 2:
+            require(not page.locator("#btnAcceptWarnings").is_visible(),
+                    "unverified-only information can be accepted as a violation")
+
+    for _ in range(60):
+        values = stored()
+        if [v["text"] for v in values] == forms:
+            break
+        page.wait_for_timeout(100)
+    require([v["text"] for v in values] == forms, "manual edit callback did not persist text")
+    require(all(v["manual"] and not v["self"] and not v["listener"] for v in values),
+            "stale annotations were persisted or the manual marker was lost")
+    if use_baseline:
+        require(codes(values[0]) == [], "baseline unexpectedly caught explicit address mismatch")
+        print("Browser baseline witness: manual input + IndexedDB lost both role warnings.")
+        return
+    require(codes(values[0]) == expected[0], f"explicit mismatch did not persist: {values[0]}")
+    require(codes(values[1]) == expected[1], f"intentional omission emitted a warning: {values[1]}")
+    # Both an uncertain role and a conservative explicit omission are valid
+    # for the third utterance depending on source evidence; forbid violation.
+    uncertain = codes(values[2])
+    require(uncertain and all(x in expected[2] for x in uncertain),
+            f"ambiguous or embedded terms must not be emitted as violations: {values[2]}")
+
+    page.reload()
+    region.nth(2).wait_for()
+    require(stored() == values, "persisted warning identities changed after reload")
+    region.nth(0).click()
+    require(page.locator("textarea#fldText").input_value() == forms[0], "reload UI did not restore edit")
+    require(page.locator(".profile-warning-box li").count() == 2, "reload UI did not show both violations")
+
+    with tempfile.TemporaryDirectory(prefix="manga-pronouns-") as tmp:
+        archive = Path(tmp) / "synthetic.mtproj"
+        page.locator("#btnMenu").click()
+        with page.expect_download(timeout=15000) as info:
+            page.locator("#btnExportProject").click()
+        info.value.save_as(archive)
+        require(archive.read_bytes().startswith(b"PK"), "project UI did not export a ZIP")
+        page.locator("#projectInput").set_input_files(archive)
+        page.wait_for_function("""() => document.querySelector('#status').textContent.includes('Đã mở 1 trang')""",
+                               timeout=15000)
+        region.nth(2).wait_for()
+        require(stored() == values, "warning identities or source annotations lost in UI export/import")
+        region.nth(0).click()
+        page.locator("#fldText").fill("Em gửi anh.")
+        require(page.locator("#fldProfileWarnings li").count() == 0,
+                "correction reused stale invalid annotations after import")
+        for _ in range(60):
+            fixed = stored()[0]
+            if fixed["text"] == "Em gửi anh." and not codes(fixed):
+                break
+            page.wait_for_timeout(100)
+        require(fixed["text"] == "Em gửi anh." and not codes(fixed),
+                "corrected address did not persist after import")
+    require(not external, "unexpected application request outside loopback (blocked)")
+    print("Browser acceptance: actual input callback, IndexedDB, reload UI and .mtproj UI export/import PASS.")
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument("--baseline", action="store_true")
+    args.add_argument("--source-root", type=Path, default=ROOT,
+                      help="Clean baseline checkout for --baseline, or reviewed patched checkout")
+    options = args.parse_args()
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=os.environ.get("CHROMIUM", "/usr/bin/chromium"),
+                                         args=["--disable-background-networking",
+                                               "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
+        try:
+            run(browser, options.source_root.resolve(), options.baseline)
+        finally:
+            browser.close()

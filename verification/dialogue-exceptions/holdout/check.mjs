@@ -102,13 +102,18 @@ for (const [track,{records,n,exact,any,address,glossary}] of Object.entries(runs
     // Review budget is by identity, never an aggregate tolerance. A resolved
     // mismatch may disappear. No new region or warning type may regress.
     const knownFP = ["G05","G06"].includes(id) ? ["R"] : [];
+    // The historical manual address omissions are no longer an allowance.
+    // Editorial glossary and explicit-metadata probe limitations remain.
     const knownFN = id==="G11" ? ["R"] :
-      track==="manual" ? tokens(byId[id].expected).filter(k=>k==="S" || k==="L") :
-      ["P02","P04"].includes(id) ? ["S"] : [];
+      track==="probes" && ["P02","P04"].includes(id) ? ["S"] : [];
     assert(fp.every(k=>knownFP.includes(k)) && fn.every(k=>knownFN.includes(k)),
       "new mismatch "+JSON.stringify({track,id,fp,fn}));
   }
 }
+assert.equal(runs.manual.address.tp, 32, "restore the 32 previously missed manual address regions");
+assert.equal(runs.manual.address.fn, 0, "no manual address omissions in the frozen corpus");
+assert.equal(runs.manual.address.fp, 0, "no new manual address warnings in the frozen corpus");
+assert.deepEqual(runs.manual.glossary, runs.aligned.glossary, "manual glossary decisions remain unchanged");
 console.log("No new deviations outside the documented baseline. Editorial conformance:",
   deviations || product.aligned || product.manual ? "FAIL" : "PASS");
 if (process.argv.includes("--strict") && (deviations || product.aligned || product.manual)) process.exitCode=1;
