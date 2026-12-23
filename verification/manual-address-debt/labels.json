@@ -1,0 +1,138 @@
+[
+  [
+    "r02",
+    "I owe you a reply.",
+    "Tao nợ R một lời đáp.",
+    "tao",
+    "match",
+    "unknown"
+  ],
+  [
+    "canonical-debt",
+    "I owe you a reply.",
+    "Ta nợ R một lời đáp.",
+    "ta",
+    "match",
+    "unknown"
+  ],
+  [
+    "bare-debt",
+    "I owe you.",
+    "Ta nợ R.",
+    "ta",
+    "match",
+    "unknown"
+  ],
+  [
+    "reply-alternative",
+    "I owe you an answer.",
+    "Ta nợ R một câu trả lời.",
+    "ta",
+    "match",
+    "unknown"
+  ],
+  [
+    "anchored-prefix",
+    "I owe you a reply.",
+    "Hôm nay ta nợ R một lời đáp.",
+    "ta",
+    "match",
+    "unknown"
+  ],
+  [
+    "possessive-source",
+    "I owe your guardian a reply.",
+    "Ta nợ R một lời đáp.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "misaligned-source",
+    "They called a witness. I owe you a reply.",
+    "Ta nợ R một lời đáp.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "compound-noun",
+    "I owe you a reply.",
+    "Ta trả món nợ R.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "other-verb",
+    "I owe you a reply.",
+    "Ta thuộc về R.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "no-overt-subject",
+    "I owe you a reply.",
+    "Nợ R một lời đáp.",
+    "",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "no-overt-recipient",
+    "I owe you a reply.",
+    "Ta nợ một lời đáp.",
+    "ta",
+    "omit",
+    "omit"
+  ],
+  [
+    "quoted-recipient",
+    "I owe you a reply.",
+    "Ta nợ “R” một lời đáp.",
+    "ta",
+    "omit",
+    "omit"
+  ],
+  [
+    "third-party-edit",
+    "I owe you a reply.",
+    "Ta nợ cô ấy một lời đáp.",
+    "ta",
+    "omit",
+    "omit"
+  ],
+  [
+    "other-source-speaker",
+    "She owes you a reply.",
+    "Ta nợ R một lời đáp.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "unconsumed-target",
+    "I owe you a reply.",
+    "Ta nợ R nhiều tiền.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "conflicting-listeners",
+    "I owe you a reply. I called you.",
+    "Ta nợ ngươi một lời đáp. Ta gọi mày.",
+    "ta",
+    "unknown",
+    "unknown"
+  ],
+  [
+    "unconsumed-source",
+    "I owe you a reply after that conversation.",
+    "Ta nợ R một lời đáp.",
+    "ta",
+    "unknown",
+    "unknown"
+  ]
+]

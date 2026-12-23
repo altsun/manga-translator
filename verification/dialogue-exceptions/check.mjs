@@ -211,3 +211,8 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   fileURLToPath(new URL("../manual-address-descriptive-tail/check-tail-boundary.mjs", import.meta.url)),
 ], { stdio: "inherit", timeout: 30_000 });
+
+// Distinguish directly verified debt recipients from unsupported address roles.
+execFileSync(process.execPath, [
+  fileURLToPath(new URL("../manual-address-debt/check.mjs", import.meta.url)),
+], { stdio: "inherit", timeout: 30_000 });

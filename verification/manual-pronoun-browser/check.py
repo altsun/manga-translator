@@ -24,12 +24,14 @@ def codes(snapshot):
 
 def run(browser, source_root, use_baseline=False, followup_before=False, imperative_before=False, scope_before=False,
         descriptive=False, descriptive_before=False, attachment=False, attachment_before=False,
-        particles=False, particles_before=False, tail_boundary=False, tail_boundary_before=False):
+        particles=False, particles_before=False, tail_boundary=False, tail_boundary_before=False,
+        debt_role=False, debt_role_before=False):
+    include_debt = debt_role or debt_role_before
     include_tail_boundary = tail_boundary or tail_boundary_before
     include_particles = particles or particles_before or include_tail_boundary
     include_attachment = attachment or attachment_before or include_particles
     include_descriptive = descriptive or descriptive_before or include_attachment
-    last_region = (35 if include_tail_boundary else 29 if include_particles else
+    last_region = (18 if include_debt else 35 if include_tail_boundary else 29 if include_particles else
                    24 if include_attachment else 19 if include_descriptive else 14)
     context = browser.new_context(service_workers="block", accept_downloads=True)
     external = []
@@ -64,11 +66,11 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
     page = context.new_page()
     page.set_default_timeout(12000)
     page.goto(ORIGIN)
-    page.evaluate("""async ({includeDescriptive, includeAttachment, includeParticles, includeTailBoundary}) => {
+    page.evaluate("""async ({includeDescriptive, includeAttachment, includeParticles, includeTailBoundary, includeDebt}) => {
       const {makeRegion} = await import('/src/regions.js');
       const {makeProject,makeChapter}=await import('/src/workspace-model.js');
       const {persistProject,setLastProjectId}=await import('/src/workspace.js');
-      const c=document.createElement('canvas'); c.width=includeTailBoundary?2160:(includeParticles?1800:(includeAttachment?1500:(includeDescriptive?1200:900)));c.height=64;
+      const c=document.createElement('canvas'); c.width=includeDebt?1140:includeTailBoundary?2160:(includeParticles?1800:(includeAttachment?1500:(includeDescriptive?1200:900)));c.height=64;
       const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
       const sources=['I sent a letter to you.','I sent it.','I said it to you.',
         'I met your friend Lan.', 'I met Lan.', 'I met you.', 'I think you should leave.',
@@ -82,9 +84,10 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
       if(includeParticles) sources.push(...Array(5).fill('Please stand by the door.'));
       if(includeTailBoundary) sources.push(...Array(3).fill('Please stand by the door.'),
         'Please open the door.', 'Please stand by the door.', 'Please stand by the door.');
+      if(includeDebt) sources.push(...Array(3).fill('I owe you a reply.'), 'I owe your guardian a reply.');
       const regions=sources.map((source,i)=>Object.assign(makeRegion({
         cls:'text_free',box:{x:4+i*60,y:5,w:51,h:30},source,text:'Em gửi anh.'
-      }),{id:'test-address-'+i,speakerId:i<3?'Lan':'Mai',listenerId:'Nam',
+      }),{id:'test-address-'+i,speakerId:i<3?'Lan':includeDebt&&i>=15?'Debtor':'Mai',listenerId:'Nam',
          appliedSelfTerm:'em',appliedAddressTerm:'anh',manual:false,assignmentConfirmed:true}));
       const picture=await new Promise((r)=>c.toBlob(r,'image/png'));
       const ch=makeChapter({id:'chapter-role',kind:'manual',number:2});
@@ -93,17 +96,19 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
       ch.activePageId='page-role';
       const project=makeProject({id:'pronoun-browser-fixture',name:'Synthetic pronoun audit',chapters:[ch]});
       project.translationProfile={
-        characters:[{id:'Lan',name:'Lan'},{id:'Nam',name:'Nam'},{id:'Mai',name:'Mai'}],
+        characters:[{id:'Lan',name:'Lan'},{id:'Nam',name:'Nam'},{id:'Mai',name:'Mai'},{id:'Debtor',name:'Debtor'}],
         addressRules:[{id:'arc-first',speakerId:'Lan',listenerId:'Nam',selfTerm:'em',
           addressTerm:'anh',startChapter:1,endChapter:2,enforcement:'locked'},
         {id:'arc-second',speakerId:'Lan',listenerId:'Nam',selfTerm:'tôi',
           addressTerm:'cậu',startChapter:3,endChapter:5,enforcement:'locked'},
-          {id:'mai-nam',speakerId:'Mai',listenerId:'Nam',selfTerm:'tôi',addressTerm:'anh',enforcement:'locked'}]
+          {id:'mai-nam',speakerId:'Mai',listenerId:'Nam',selfTerm:'tôi',addressTerm:'anh',enforcement:'locked'},
+          {id:'debt-nam',speakerId:'Debtor',listenerId:'Nam',selfTerm:'ta',addressTerm:'ngươi',enforcement:'locked'}]
       };
       await persistProject(project);
       await setLastProjectId(project.id);
     }""", {"includeDescriptive": include_descriptive, "includeAttachment": include_attachment,
-           "includeParticles": include_particles, "includeTailBoundary": include_tail_boundary})
+           "includeParticles": include_particles, "includeTailBoundary": include_tail_boundary,
+           "includeDebt": include_debt})
     page.reload()
     region = page.locator("#regionList .region-item")
     region.nth(last_region).wait_for()
@@ -144,6 +149,12 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
                       "Cô đứng bên cửa nhé.", "Đứng bên cửa mới về nhà."])
         expected.extend([["unverified-address-listener"]] * 4 + [["locked-address-listener"], []])
 
+    if include_debt:
+        forms.extend(["Tao nợ ngươi một lời đáp.", "Ta nợ ngươi một lời đáp.",
+                      "Ta nợ mày một lời đáp.", "Ta nợ ngươi một lời đáp."])
+        expected.extend([["locked-address-self"], [], ["locked-address-listener"],
+                         ["unverified-address-listener"]])
+
     def stored():
         return page.evaluate("""async () => {
           const {restoreWorkspace}=await import('/src/workspace.js');
@@ -168,12 +179,13 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         if (not use_baseline and not followup_before and i >= 3
                 and (not imperative_before or i < 7) and (not scope_before or i < 10)
                 and (not descriptive_before or i < 15) and (not attachment_before or i < 20)
-                and (not particles_before or i < 25) and (not tail_boundary_before or i < 25)):
+                and (not particles_before or i < 25) and (not tail_boundary_before or i < 25)
+                and (not debt_role_before or i < 15)):
             require(page.locator("#fldProfileWarnings li").count() == len(expected[i]),
                     f"follow-up did not update the active warning list for case {i}")
             if (10 <= i <= 13 or include_descriptive and 15 <= i <= 17
                     or include_attachment and i in (21, 22) or include_particles and i in (25, 27)
-                    or include_tail_boundary and 30 <= i <= 33):
+                    or include_tail_boundary and 30 <= i <= 33 or include_debt and i == 18):
                 require(not page.locator("#btnAcceptWarnings").is_visible(),
                         f"unverified directive can be accepted as a violation at case {i}")
 
@@ -255,6 +267,16 @@ def run(browser, source_root, use_baseline=False, followup_before=False, imperat
         require(not external, "unexpected application request outside loopback (blocked)")
         print("Tail-boundary baseline: reproduced four unsupported warnings, one true warning and omission.")
         return
+    if debt_role_before:
+        require([codes(v) for v in values[3:15]] == expected[3:15],
+                f"earlier cases regressed on the debt-role baseline: {values[3:15]}")
+        require([codes(v) for v in values[15:]] == [
+                ["locked-address-self", "unverified-address-listener"],
+                ["unverified-address-listener"], ["unverified-address-listener"], ["unverified-address-listener"]],
+                f"the debt-role baseline failed to reproduce R02 and its contrasts: {values[15:]}")
+        require(not external, "unexpected application request outside loopback (blocked)")
+        print("Debt-role baseline: retained true self mismatch but incorrectly left supported debt recipients unverified.")
+        return
     for i in range(3, len(forms)):
         require(codes(values[i]) == expected[i],
                 f"follow-up exact warning set differed at case {i}: {values[i]}")
@@ -333,6 +355,10 @@ if __name__ == "__main__":
                       help="Round-trip the complete target-complement contrasts")
     mode.add_argument("--tail-boundary-before", action="store_true",
                       help="Expect unexplained lexical tails to be falsely confirmed on the blocked PR #61 head")
+    mode.add_argument("--debt-role", action="store_true",
+                      help="Round-trip R02, correct/wrong recipients and the possessive-source contrast")
+    mode.add_argument("--debt-role-before", action="store_true",
+                      help="Reproduce the R02 extra warning on the pre-fix checkout")
     args.add_argument("--source-root", type=Path, default=ROOT,
                       help="Clean baseline checkout for --baseline, or reviewed patched checkout")
     options = args.parse_args()
@@ -345,6 +371,6 @@ if __name__ == "__main__":
                 options.imperative_before, options.scope_before,
                 options.descriptive, options.descriptive_before,
                 options.attachment, options.attachment_before, options.particles, options.particles_before,
-                options.tail_boundary, options.tail_boundary_before)
+                options.tail_boundary, options.tail_boundary_before, options.debt_role, options.debt_role_before)
         finally:
             browser.close()
