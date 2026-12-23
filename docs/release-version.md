@@ -119,3 +119,65 @@ positive and fail-closed controls.
 For the read-only CI and candidate snapshot gate, see the
 [release preflight runbook](../verification/release-preflight/README.md).
 This gate is not wired as a writer and does not authorize rollout.
+
+### Historical allocation reconciliation: #62 (`0.14.108`)
+
+The repository's [merged #62 receipt](https://github.com/altsun/manga-translator/pull/62)
+records reviewed head `2317b06eca8c3163bdcf93f5371a73018e21ed41`,
+base `2ff20ca201151794be767755872ada90123fddbb` and GitHub squash
+`16477c630f29aa1b7ff108716c51c4828771e61c`. The squash and the reviewed
+head have tree `ab6510168e258b93418047573c5800c02c30a53e`; the squash
+has the single recorded base parent and changes only version metadata.
+GitHub appended ` (#62)` to the immutable chore subject. Preserve the
+published history: the planner counts that exact record as an allocated
+version, not a verified deployment, retry candidate, or eligible promotion.
+Its exact SHA, parent, tree, version and subject all must match, and the
+existing three-path, no-mode-change and exact-field rules still apply.
+
+Future promotions continue to require an unsuffixed chore subject and every
+existing version, CI, provider and approval gate. Any other suffixed commit
+is refused; the pinned exception is ledger-only, not a general subject
+pattern or a user-supplied receipt. Git object replacement is disabled for
+the planner's reads. The Git evidence bounds repository history by the full
+recorded commit and tree; it does not authenticate a cloned repository's
+origin (the separate receipt verifier checks the numeric provider identity).
+This repair does not change app version
+files, edit GitHub configuration, or alter the served deployment baseline.
+Because this is implementation and verifier code, the normal planner can
+include it in a later batch; any subsequent version-only release is a
+separate decision.
+
+`node verification/release-version/check.mjs` tests this with a 64-row
+independent exact-tuple oracle, six omission mutants, five subject ambiguity
+controls, and a real disposable Git history using a test-only substituted
+pin. The real history witnesses include wrong PR subject, same tree with
+different immutable commit, wrong parent/tree, bundled docs or dependency
+edits, prior canonical allocation, adoption with no retry, direct candidate
+refusal, rejection of a future copied suffix, Git replacement isolation,
+and an ordinary successor allocation and retry. The fixture does not prove
+hosted CI, provider artifact provenance, or production eligibility.
+
+To stay within the existing Windows verification budget, repeated checks of
+the same disposable Git graph reuse only successful read-only observations
+with exact argument arrays, full immutable object IDs, canonical repository
+path, and replacement objects disabled. The cache exists only in the
+verification fixture (not in the release planner). HEAD, status, mutable
+refs, errors, or other commands are not reused. The fixtures isolate system
+and user Git configuration using a dedicated empty temporary file. Ten
+representative cases compare entry-point status and output against an
+uncached native CLI, and both Git replacement controls are uncached.
+
+Native Windows acceptance (23 Dec 2026): on the exact historical squash,
+unchanged planner and candidate verification both refused the suffixed
+subject. The patched planner accepted it for the historical ledger only
+(`allocated=16477c6...`, `.108`, `next=null`, `retryCandidate=null`), while
+candidate verification still refused it. The optimized tested code tree
+`db489930fea15cb0563a50db859503013f33e4eb` (local synthetic commit
+`fe784ae6a9fe07c133b932e8439d6be2347f607d`) passed the unmodified
+`node --test test/release-version.test.js` wrapper (2/2, 36.951 s;
+Node 24.22.1 / Git 2.45.2.windows.1), within the 45 s Windows cap.
+The descendant read-only planner returned `.109`, no retry candidate;
+no allocation or deployment was performed. Linux instrumented verifier
+passed in 13.740 s with 902 native Git calls versus 1,807 before. The
+next change is documentation of this receipt only. Hosted CI and independent
+exact-head review remain required. No production access or history rewrite.
