@@ -8,9 +8,10 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openGitIsolation } from './git-isolation.mjs';
 import { vendorAssets, vendorFile, vendorNotices } from './vendor-assets.mjs';
@@ -49,10 +50,46 @@ function readGit(root, config, args) {
   return result;
 }
 
+// Prefer the established exact canonical comparison. On Windows libuv's
+// native realpath resolves a directory handle, not just its lexical spelling.
+// Require independent full-precision stat evidence as well on that fallback.
+export function sameRepositoryRoot(root, claimed, {
+  platform = process.platform,
+  canonical = realpathSync,
+  native = realpathSync.native,
+  stat = statSync,
+} = {}) {
+  const windows = platform === 'win32';
+  const absolute = windows
+    ? path => win32.isAbsolute(path) && win32.parse(path).root.length > 1 &&
+      !/^[/\\]{2}\.[/\\]/u.test(path)
+    : isAbsolute;
+  if (typeof claimed !== 'string' || claimed.includes('\0') || !absolute(claimed)) return false;
+  try {
+    if (canonical(claimed) === root) return true;
+  } catch {
+    // A different Windows spelling can still be proved through native handles.
+  }
+  if (!windows) return false;
+  try {
+    const nativeRoot = native(root);
+    if (typeof nativeRoot !== 'string' || !absolute(nativeRoot) || native(claimed) !== nativeRoot) {
+      return false;
+    }
+    const actual = stat(root, { bigint: true });
+    const reported = stat(claimed, { bigint: true });
+    return actual.isDirectory() && reported.isDirectory() &&
+      typeof actual.dev === 'bigint' && actual.dev > 0n && actual.dev === reported.dev &&
+      typeof actual.ino === 'bigint' && actual.ino > 0n && actual.ino === reported.ino;
+  } catch {
+    return false;
+  }
+}
+
 function readCleanRevision(root, config, ownTemporary) {
   const git = (...args) => readGit(root, config, args);
   try {
-    if (realpathSync(git('rev-parse', '--show-toplevel')) !== root) return null;
+    if (!sameRepositoryRoot(root, git('rev-parse', '--show-toplevel'))) return null;
     const revision = git('rev-parse', '--verify', 'HEAD^{commit}');
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) return null;
     const filter = ownTemporary ? ['--', '.', `:(exclude)${basename(ownTemporary)}`] : [];

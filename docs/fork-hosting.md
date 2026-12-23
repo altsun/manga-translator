@@ -171,6 +171,19 @@ If config setup, Git reads, or staged-tree checks fail, the module does not
 claim a commit. This preserves the same behavior in a clean Git for Windows
 checkout without reading the user's global Git config.
 
+The exact canonical repository root check remains the default. A Windows path
+alias is accepted only when native handle-based realpath returns the same
+absolute path and two directory stat calls agree on positive bigint device and
+inode. Case folding, text-prefix matching, and matching file IDs alone are not
+accepted. The latter matters when a filesystem (such as ReFS) cannot guarantee
+uniqueness of a truncated file ID. Missing, zero, invalid or mismatched identity
+keeps provenance null. The exact revision, clean checkout and staged raw-byte
+checks still apply; this is not an attestation against concurrent filesystem
+mutation. `npm run verify:pages` covers 32 bounded identity cases and 19
+refusal/recovery controls plus real aliases and distinct directories. Its Windows
+fallback witness uses actual junction and (where applicable) drive-case aliases,
+not a reproduction of the hosted runner's unidentified path spelling.
+
 Run `npm run verify:pages` to reproduce the bounded provenance check. The
 independent Git oracle verifies three reachable commits with the same version,
 rebuild/dirty/untracked/no-Git states, ignored and index-hidden input changes,
@@ -179,3 +192,27 @@ and rejection of stale, malformed or truncated metadata. The previous
 status-only implementation fails at the ignored-source control.
 It checks actual staging output and source preservation, not deployment,
 browser caches, tamper resistance, or uniqueness of a truncated ID.
+
+### Native repository-root identity receipt (23 Dec 2026)
+
+The second #59 hosted Windows diagnostic run `51299890538`, job
+`158471972256`, failed with bounded observation `root: matches=false`
+while unit and full formal stages passed (Git 2.56.1.windows.2). The
+exact mismatch spelling is not available and is not assumed. The fix
+preserves the old canonical fast path and requires both native canonical
+path equality and matching nonzero directory device/inode for Windows
+alias fallback; an unproven or different directory still yields null.
+
+Native MSI acceptance of the four-file candidate tree
+`4b5d6f34799bf0dc53ececf5083412b600a5d271` (synthetic local commit
+`cdbc75185d38a5b643105fc367d373d274b67d75`, Git 2.45.2.windows.1,
+Node 24.22.1): `npm.cmd run verify:pages` exit 0, 32 root identity
+states and 19 refusal/recovery controls, real native junction alias,
+drive spelling when applicable and distinct-directory controls, plus all
+19 staging observations and 15 menu checks. `npm.cmd run verify:formal`
+exit 0 in 61.316 s, `npm.cmd test` 273/273 exit 0 in 34.559 s,
+`node scripts/prepare-pages.mjs` exit 0. Linux Git 2.56.1 verified the
+bounded root controls and existing Pages checks. The prior hosted runner
+has a different Git for Windows version; this native result does not
+prove the hosted fix until the current exact CI completes. No production
+configuration or deployment was changed.
