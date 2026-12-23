@@ -16,6 +16,7 @@ const name = 'Unit, verification, and static build';
 const seed = { sha: 'e11cae145f6131ea6f9a9f4c2d1c98623d63436c', run: 51265012304, attempt: 1, job: 158355916307 };
 const advance = { sha: 'a15c7b3c1b50c5e19a058772a2f3f0aa52d27d7d', run: 51267761530, attempt: 1, job: 158364928039 };
 const negative = { sha: '1eb3ea7bccfa0e1c787a35d05a72185af8046cfa', tree: '6c41ca94759159bfa5e510ca6ff393f970a11d5b' };
+const negativePath = 'verification/sandbox-ruleset-rehearsal/untested-control.txt';
 const hash = /^[a-f0-9]{40}$/u;
 const pos = x => Number.isSafeInteger(x) && x > 0;
 const require = (ok, reason) => { if (!ok) throw new Error(reason); };
@@ -101,6 +102,14 @@ export function verifyHistoricalPush(expected, before, jobs, after, check) {
 export function noChecks(checks, statuses) {
   require(checks?.total_count === 0 && list(checks.check_runs, []) &&
     statuses?.total_count === 0 && list(statuses.statuses, []), 'Negative has check/status evidence or missing receipt');
+}
+
+export function verifyNegativeFixture(raw) {
+  const records = typeof raw === 'string' ? raw.split('\0') : [];
+  const addition = records.length === 3 && records[2] === '' &&
+    /^:000000 100644 0{40} ([a-f0-9]{40}) A$/u.exec(records[0]);
+  require(addition && addition[1] !== '0'.repeat(40) && records[1] === negativePath,
+    'Pinned negative fixture must be exactly one added non-executable regular file at its approved path');
 }
 
 export function verifyExpectedDenial(result, refAfter) {
@@ -211,8 +220,8 @@ function execute() {
       local(['rev-parse', `${seed.sha}^{commit}`]).trim() === seed.sha,
     'Approved positives unavailable');
     local(['merge-base', '--is-ancestor', seed.sha, advance.sha]);
-    const files = local(['diff', '--name-only', '--no-ext-diff', '--no-renames', advance.sha, negative.sha]).trim().split('\n');
-    require(files.length === 1 && /^docs\/[a-z0-9.-]+\.md$/u.test(files[0]), 'Negative must be exactly one documentation path');
+    verifyNegativeFixture(local(['diff', '--raw', '-z', '--abbrev=40', '--no-ext-diff',
+      '--no-renames', advance.sha, negative.sha, '--']));
 
     const push = (oldOid, newOid) => {
       attempted = true;

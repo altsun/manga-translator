@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hook, pushArgs, pushEnvironment } from '../../scripts/release-rehearsal-app-write.mjs';
-import { noChecks, target, verifyEffectiveRules, verifyExpectedDenial, verifyHistoricalPush, verifyRules }
+import { noChecks, target, verifyEffectiveRules, verifyExpectedDenial, verifyHistoricalPush, verifyNegativeFixture, verifyRules }
   from '../../scripts/release-ruleset-controller.mjs';
 
 const repo = 'altsun/manga-translator';
@@ -83,6 +83,27 @@ noChecks({ total_count: 0, check_runs: [] }, { total_count: 0, statuses: [] });
 assert.throws(() => noChecks({ total_count: 1, check_runs: [] }, { total_count: 0, statuses: [] }));
 assert.throws(() => noChecks({ total_count: 0, check_runs: [] }, { total_count: 0 }));
 
+const fixturePath = 'verification/sandbox-ruleset-rehearsal/untested-control.txt';
+const zeroOid = '0'.repeat(40);
+const liveOid = 'c'.repeat(40);
+const addition = `:000000 100644 ${zeroOid} ${liveOid} A\0${fixturePath}\0`;
+verifyNegativeFixture(addition);
+const invalidFixtures = [
+  addition.replace(fixturePath, 'docs/untested-control.md'),
+  addition.replace(fixturePath, '.github/workflows/untested-control.yml'),
+  addition.replace('100644', '100755'),
+  addition.replace('100644', '120000'),
+  addition.replace('100644', '160000'),
+  addition.replace(' A\0', ' M\0'),
+  addition.replace(liveOid, zeroOid),
+  addition + addition,
+  addition.slice(0, -1),
+];
+for (const diff of invalidFixtures) {
+  assert.throws(() => verifyNegativeFixture(diff),
+    { message: 'Pinned negative fixture must be exactly one added non-executable regular file at its approved path' });
+}
+
 const denial = { status: 1, signal: null,
   stderr: `remote: error: GH013: Repository rule violations found for ${target}.\nremote: - Required status check "${name}" is expected.\nerror: failed to push some refs to 'https://github.com/altsun/manga-translator.git'\n`,
   stdout: `!\t${N}:${target}\t[remote rejected] (push declined due to repository rule violations)\n` };
@@ -134,8 +155,13 @@ try {
   assert.equal(ok(remote, ['rev-parse', target]), old);
   assert.equal(launch(old, next).status, 0);
   assert.equal(ok(remote, ['rev-parse', target]), next);
-  ok(local, ['commit', '-qm', 'normal negative fixture', '--allow-empty']);
+  mkdirSync(join(local, 'verification', 'sandbox-ruleset-rehearsal'), { recursive: true });
+  writeFileSync(join(local, fixturePath), 'Synthetic untested control.\n');
+  ok(local, ['add', '--', fixturePath]);
+  ok(local, ['commit', '-qm', 'normal negative fixture']);
   const after = ok(local, ['rev-parse', 'HEAD']);
+  verifyNegativeFixture(ok(local, ['diff', '--raw', '-z', '--abbrev=40', '--no-ext-diff',
+    '--no-renames', next, after, '--']));
   mkdirSync(join(remote, 'hooks'), { recursive: true });
   writeFileSync(join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
   const rejected = launch(next, after);
@@ -146,4 +172,4 @@ try {
   assert.match(records[0], /\[remote rejected\]/u);
   assert.equal(ok(remote, ['rev-parse', target]), next);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
-console.log(`Ruleset controller: 4096 modeled snapshots (${valid} accepts), exact-time redaction controls, 16 denial negatives, 4 native Git checks. No provider evaluation.`);
+console.log(`Ruleset controller: 4096 modeled snapshots (${valid} accepts), exact-time redaction controls, 16 denial negatives, 9 fixture refusals, 4 native Git checks. No provider evaluation.`);

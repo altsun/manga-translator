@@ -37,9 +37,13 @@ attempt 1, job 158355916307) and update
 job 158364928039). They are checked as historical exact push events with
 current latest attempt and verified linked check-run, not fake current
 fork-main receipts for the seed. The observed current main must separately be
-a15. The exact harmless docs-only negative
+a15. The exact harmless plain-text sandbox negative
 `1eb3ea7bccfa0e1c787a35d05a72185af8046cfa` has approved tree
-`6c41ca94759159bfa5e510ca6ff393f970a11d5b` and sole parent a15. It must lack
+`6c41ca94759159bfa5e510ca6ff393f970a11d5b` and sole parent a15. Its one allowed change is the addition of non-executable
+regular blob `verification/sandbox-ruleset-rehearsal/untested-control.txt`
+(Git mode 100644; not a workflow, symlink, gitlink or executable). The
+previous generic docs-only classifier rejected this approved fixture; exact
+path/type is checked before any push, with a sanitized error on mismatch. It must lack
 all checks/statuses and be obtainable by normal Git fetch with the read token.
 If it cannot be fetched by exact SHA, stop before any push, without creating
 an alternate branch or changing permissions.
@@ -68,7 +72,8 @@ Run `node verification/release-ruleset-controller/check.mjs` and
 (the latter requires PyYAML). The controlled 4,096 Boolean combinations
 admit the sole independently labeled known-good receipt, and targeted
 checks cover exact timestamp redaction, missing/effective rule differences,
-isolated negative classification and stale exact-old Git control. The four
+isolated negative classification, exact single added file/type, and stale
+exact-old Git control. The four
 native Git witnesses prove absent creation, stale absent refusal, ordinary
 fast-forward, and the exact raw-OID source rendering for a rejected update
 on disposable repositories; they do not emulate GitHub's policy
