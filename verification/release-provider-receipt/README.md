@@ -64,6 +64,12 @@ module; normalizing those official observations is separate acceptance work.
 Normal CI runs this checker through `npm run verify:formal`. To reproduce
 just the release-specific checks from the repository root:
 
+The native Git fixture and provider verifier use an owned empty temporary
+global config (not a platform null device). The Git checks and child release
+planner inherit no ambient Git overrides. The fixture includes an invalid
+ambient config and confirms that exact-source verification is unchanged.
+This is process isolation, not a change to the repository or provider policy.
+
 ```sh
 node verification/release-provider-receipt/check.mjs
 node verification/release-preflight/check.mjs

@@ -10,9 +10,9 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { devNull } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openGitIsolation } from './git-isolation.mjs';
 import { vendorAssets, vendorFile, vendorNotices } from './vendor-assets.mjs';
 
 const publicAsset = /^[a-z][a-z0-9.-]*\.(js|css)$/u;
@@ -35,17 +35,22 @@ function ownedStagePath(root, candidate) {
   }
 }
 
-function readGit(root, args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/iu.test(key)));
-  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull,
-    GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
-  return execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000, env,
-  }).trim();
+function optionalGitIsolation() {
+  try { return openGitIsolation(); }
+  catch { return null; }
 }
 
-function readCleanRevision(root, ownTemporary) {
-  const git = (...args) => readGit(root, args);
+function readGit(root, config, args) {
+  const result = execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000, env: config.environment(),
+  }).trim();
+  // Git may silently ignore a now-missing global file; never treat that as successful isolation.
+  config.assertConfig();
+  return result;
+}
+
+function readCleanRevision(root, config, ownTemporary) {
+  const git = (...args) => readGit(root, config, args);
   try {
     if (realpathSync(git('rev-parse', '--show-toplevel')) !== root) return null;
     const revision = git('rev-parse', '--verify', 'HEAD^{commit}');
@@ -59,13 +64,13 @@ function readCleanRevision(root, ownTemporary) {
   }
 }
 
-function stagedInputsMatchRevision(root, revision, web, assets) {
+function stagedInputsMatchRevision(root, config, revision, web, assets) {
   const paths = ['index.html', 'hosting/_headers', ...assets.map(name => `src/${name}`)];
   const stagedPaths = paths.map(path => join(web, path === 'hosting/_headers' ? '_headers' : path));
   try {
     // Read the committed direct inventory independently of the files that happen
     // to be present. A sparse/skip-worktree checkout can look clean with omissions.
-    const tree = readGit(root, ['--literal-pathspecs', 'ls-tree', '--full-tree',
+    const tree = readGit(root, config, ['--literal-pathspecs', 'ls-tree', '--full-tree',
       '-z', revision, '--', 'index.html', 'hosting/_headers', 'src/']);
     const expected = new Map();
     for (const entry of tree.split('\0').filter(Boolean)) {
@@ -79,7 +84,7 @@ function stagedInputsMatchRevision(root, revision, web, assets) {
     }
     if (expected.size !== paths.length || !paths.every(path => expected.has(path))) return false;
     // Compare the staged bytes, without checkout filters, before replacing the fallback module.
-    const staged = readGit(root, ['hash-object', '--no-filters', '--', ...stagedPaths]).split(/\r?\n/);
+    const staged = readGit(root, config, ['hash-object', '--no-filters', '--', ...stagedPaths]).split(/\r?\n/);
     return staged.length === paths.length &&
       paths.every((path, i) => expected.get(path) === staged[i]);
   } catch {
@@ -121,12 +126,18 @@ export function stage(root) {
   let published = false;
   try {
     const canStamp = assets.includes('build-info.js');
-    const before = canStamp ? readCleanRevision(rootReal) : null;
-    copyStage(temporary, assets, src, index, headers, rootReal);
+    const config = canStamp ? optionalGitIsolation() : null;
+    let commit = null;
+    try {
+      const before = config ? readCleanRevision(rootReal, config) : null;
+      copyStage(temporary, assets, src, index, headers, rootReal);
+      if (before && before === readCleanRevision(rootReal, config, temporary) &&
+        stagedInputsMatchRevision(rootReal, config, before, temporary, assets)) commit = before;
+    } finally {
+      // Clean up before publishing metadata. An ambiguous cleanup cannot publish a stamp.
+      config?.close();
+    }
     if (canStamp) {
-      const after = before ? readCleanRevision(rootReal, temporary) : null;
-      const commit = before && before === after && stagedInputsMatchRevision(rootReal, before, temporary, assets)
-        ? before : null;
       writeFileSync(join(temporary, 'src', 'build-info.js'),
         `export const BUILD_COMMIT = ${JSON.stringify(commit)};\n`);
     }
