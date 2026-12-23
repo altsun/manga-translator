@@ -1,4 +1,4 @@
-name: Release sandbox App write rehearsal (one-time)
+name: Release sandbox split ruleset rehearsal (one-time)
 'on':
   push:
     branches: [release-rehearsal-20261223]
@@ -26,12 +26,13 @@ jobs:
       - run: node verification/release-promotion/check.mjs
       - run: node verification/release-promotion/check-mutations.mjs
       - run: node verification/release-app-write/check.mjs
+      - run: node verification/release-ruleset-controller/check.mjs
   protected-approval:
     if: github.repository == 'altsun/manga-translator' && github.event_name == 'push' && github.ref == 'refs/heads/release-rehearsal-20261223'
     needs: verify
     environment: manga-release-rehearsal
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 7
     permissions:
       contents: read
       actions: read
@@ -43,10 +44,10 @@ jobs:
         with:
           node-version-file: '.node-version'
           package-manager-cache: false
-      - name: Check current branch, seed and push CI without App credential
+      - name: Check independent rules and historical push CI without App credential
         env:
           REHEARSAL_CI_TOKEN: ${{ github.token }}
-        run: node scripts/release-rehearsal-app-write.mjs --check
+        run: node scripts/release-ruleset-controller.mjs --check
       - name: Request dedicated sandbox exercise installation token
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
@@ -57,10 +58,10 @@ jobs:
           repositories: manga-translator
           permission-contents: write
           skip-token-revoke: false
-      - name: Verify scope and advance only the one-time sandbox ref
+      - name: Seed, advance and verify CI denial on the isolated ruleset ref
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REHEARSAL_CI_TOKEN: ${{ github.token }}
           EXPECTED_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           EXPECTED_INSTALLATION_ID: ${{ steps.app.outputs.installation-id }}
-        run: node scripts/release-rehearsal-app-write.mjs
+        run: node scripts/release-ruleset-controller.mjs
