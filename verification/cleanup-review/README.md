@@ -420,7 +420,7 @@ replace synthetic browser acceptance.
 
 ## Deferred recovery provenance regression (L4)
 
-Baseline: fork-main merge e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f, app 0.14.83. Candidate 0.14.84 (reconcile version again if the base moves).
+Historical baseline/rollback: `e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f` (.83). Synchronization base: `3c2244411011bfcb69e3478fcaa5564770d34343` (.109), also affected. A normal PR keeps the existing release version.
 
 Run from the repository root:
 
@@ -438,7 +438,7 @@ Limits: synthetic bytes stand in for decoded pixels; archive entry reads, decodi
 ### PR 40 — L4 recovery checkpoint evidence
 
 Risk is L4 because a lost warning can hide omitted brush pixels. The test patch
-targets 15efdffe70d1f943bbd96de049fd34657a057fff, with rollback to
+historically targeted 15efdffe70d1f943bbd96de049fd34657a057fff, with rollback to
 e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f. Rules reviewed at agent-ops
 db1bcba1cf0794a03d5490b7b473c0b172ee2550. Use a clean detached rollback
 worktree at that SHA, local locked JSZip, Python Playwright and an installed
@@ -482,16 +482,72 @@ against both IndexedDB and ZIP. A new retry on the base is a required
 counterexample, never a supported recovery path. Keep the intact source.
 A deferred export cannot recreate absent pixels or session-only entry handles.
 
-**Local results.** Node 24.24.0, Python Playwright 1.62.0, Linux Chromium
+**Historical local results (not evidence for the synchronized revision).** Node 24.24.0, Python Playwright 1.62.0, Linux Chromium
 158.0.8127.0, local JSZip 3.10.2. Commands above exited 0. Node passed
 260/260 with zero skips. Formal suite passed. Existing 22 cases passed,
 three source mutants detected (nine mismatches each). Model rejected all
 three additional mutants. Browser passed six scenarios including the expected
 base fault, save, cancel then retry, transaction abort, interruption and a
 60-chapter run (40 deferred). Repeated invocations are the same evidence.
-No runtime logic changed. The patch increments the version per AGENTS.md.
+The historical verification-only commit did not change shell behavior; the synchronized fix keeps the current version.
 
 **Open gates.** The 60 small rasters test fan-out only. Byte ceilings,
 real quota exhaustion, mid-decode cancellation, full UI/undo, Windows,
 independent review and final remote CI remain unverified here. No production,
 private projects or remote assets. Repeat on final HEAD before merge.
+
+
+**Synchronization acceptance.** The production scope is only distinguishing the
+archive's prior omission from the current retry. The browser harness also
+executes the real reset callback with UI adapter spies: cancel retains the
+checkpoint, confirmation removes only the selected page's derived pixels and
+warning, retry does not restore that page, and neighboring pages plus original
+PNG bytes survive IndexedDB reload and re-export/import. Python independently
+inspects the ZIP. Provide a clean rollback checkout at the exact SHA above,
+installed Chromium, Python Playwright and locked JSZip. This is not a full DOM
+workflow or a proof about arbitrary scheduling, bytes or browser quota; the
+bounded graph and native storage/ZIP acceptance are complementary evidence.
+Re-run commands above and attach the exact checked revision and receipts.
+
+
+**Native acceptance receipt (Windows MSI, synchronized executable sources).**
+The tested staging tree was `6e8be02cb37f6e6a39d1a8783f69ef9a7ec19f7e`
+over `3c2244411011bfcb69e3478fcaa5564770d34343`. This evidence-only
+follow-up versions the exact separately executed DOM probe and records its
+receipt. No app source, previous verifier, release version, or CI script
+changed in the evidence follow-up. Node 24.22.1 and Chrome 159.0.8154.110
+were used on native Windows. Install the lockfile's existing dependencies and
+use a clean detached rollback worktree at
+`e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f`. Set `CHROMIUM_PATH` to
+the installed Chrome executable. From the candidate repository root:
+
+    node --test test/recovery-provenance.test.js
+    python verification/cleanup-review/recovery_l4.py <rollback-worktree>
+    python verification/cleanup-review/recovery-ui-native.py <rollback-worktree>
+
+- Targeted acceptance: 22 concrete provenance cases passed, with three
+  source mutants and three finite-model mutants rejected. Exact
+  `3c22444` baseline failed nine intended assertions (six warning and
+  three durable persistence mismatches).
+- Native ZIP/PNG suite: exit 0, 9.31 s, seven scenarios: old-reader fault
+  (3 chapters), retry/save (3), cancel then retry (3), transaction abort
+  (3), interruption (3), stress (60), and reset (3). It checks actual
+  IndexedDB, original and replacement PNGs, archive round trips, rollback,
+  and the real reset/retry functions with UI adapter spies.
+- Full DOM acceptance: exit 0, 3.83 s, candidate and expected old baseline.
+  This route exercises the real `#projectInput` callback, the retry
+  confirmation dialog, persisted project/PNG state, page reload, and
+  UI .mtproj export/import. The probe injects two late failures into each
+  of two exact synthetic PNG byte strings after normal browser decoding.
+  The independent Python known-answer fixture compares the warning and
+  original/replacement bytes against the persisted state and ZIP; it
+  recognizes the baseline's loss of one historical warning as a required
+  counterexample, not a supported result. It does not make real OCR/model
+  requests or import private projects.
+- Full `npm test` on the native test tree: 275/275 passed, zero skipped,
+  exit 0 in 41.124 s. `npm run verify:formal` was still in progress when
+  this receipt was recorded. Repeat gates on the final revision. Neither native scenario
+  proves memory or expanded-byte ceilings, physical storage quota,
+  mid-decode cancellation, full undo UI, all interleavings, or production
+  behavior. The 60-chapter stress fixture is an ordinary small fan-out case,
+  not a memory ceiling test.

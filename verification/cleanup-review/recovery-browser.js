@@ -1,6 +1,7 @@
 async () => {
   const ws = await import('/src/workspace.js');
   const { archiveDecodeBudget, decodeArchiveImage } = await import('/src/project.js');
+  const { canResetPage, originalPage } = await import('/src/page-policy.js');
   const check = (ok, label) => { if (!ok) throw Error(label); };
   const encode = async blob => blob ? btoa(String.fromCharCode(...await blob.bytes())) : null;
   window.snapshot = () => Promise.all(current.chapters.map(async chapter => {
@@ -9,7 +10,7 @@ async () => {
     check(!p.cleanupReviewRecoveryMissing && !p.cleanManualStrokes, 'unsafe metadata');
     return [chapter.id, p.id, p.cleanupReviewRecoveryOmitted ?? false,
       p.cleanupReviewRecoveryDeferred ?? false, await encode(p.imageBlob),
-      await encode(p.cleanBlob), p.regions[0].cleanupReview.status];
+      await encode(p.cleanBlob), p.regions[0]?.cleanupReview?.status ?? null];
   }));
   window.backup = async () => encode(await ws.exportWorkspaceProject(current));
   window.restore = async id => {
@@ -35,6 +36,34 @@ async () => {
     window.current = await ws.importWorkspaceProject(file, defer ? decode : undefined, { forLocalStorage: true });
     if (defer) check(current.deferredRecovery.length === current.chapters.length * 2 / 3 &&
       current.importWarnings.length === current.deferredRecovery.length, 'missing deferral');
+  };
+  // Enter the real reset callback with actual page policy, PNGs and IndexedDB.
+  window.resetRecoveryPage = async (source, accept) => {
+    const state = current;
+    const first = state.pages[0];
+    check(first === state.chapters[0].pages[0], 'reset must address the first chapter');
+    state.activeId = first.id;
+    const noop = () => {};
+    const canceled = { cancel: noop };
+    const snapshots = [];
+    let persisted, prompts = 0;
+    const names = { state, canResetPage, originalPage, activePage: () => state.pages[0],
+      pageActionsBlocked: () => false, drag: null, drawStart: null, currentStroke: null,
+      confirm: () => { prompts++; return accept; }, settlePendingTm: noop,
+      cloneModel: s => ({ pages: [...s.pages] }), refresh: canceled, persistSoon: canceled,
+      commitSoon: canceled, recordSnapshot: s => snapshots.push(s), dropCleanImage: noop,
+      clearResultRaster: noop, leavePageEditModes: noop, imageDisplay: { rebind: () => true },
+      els: { pageImg: null }, renderActive: noop, renderAll: noop, setStatus: noop,
+      persistProject: s => (persisted = ws.persistProject(s)) };
+    new Function(...Object.keys(names), 'projectDirty', 'selectedId', source + '\nresetActivePage();')(
+      ...Object.values(names), false, first.id);
+    check(prompts === 1 && snapshots.length === (accept ? 2 : 0), 'reset confirmation/history');
+    check(Boolean(persisted) === accept, 'unconfirmed reset must not write');
+    if (accept) {
+      await persisted;
+      check(snapshots[0].pages[0].cleanupReviewRecoveryOmitted === true &&
+        !snapshots[1].pages[0].cleanupReviewRecoveryOmitted, 'reset history must show deliberate discard');
+    }
   };
   window.attempt = async (source, mode) => {
     const events = [];

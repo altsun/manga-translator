@@ -1,0 +1,23 @@
+{
+  "pair": {
+    "class": ["pupil", "teacher"],
+    "home": ["daughter", "mother"],
+    "parent": ["mother", "daughter"],
+    "guest": ["guest", "host"],
+    "hint": ["friend1", "friend2"],
+    "unknown": ["host", "guest"]
+  },
+  "locked": {
+    "class": [
+      ["formal", [1, 2, 3, 4], ["em", "thầy"]],
+      ["close", [6, 7, 8, 9], ["tớ", "cậu"]],
+      ["rift", [10, 11, 12], ["ta", "ngươi"]]
+    ],
+    "home": [["home", [1, 2, 3, 4], ["con", "mẹ"]]],
+    "parent": [["parent", [1, 2, 3, 4], ["mẹ", "con"]]],
+    "guest": [["host-group", [1, 2, 3, 4], ["cháu", "cô"]]]
+  },
+  "hint": [["friends", [1, 2, 3, 4], ["tớ", "cậu"]]],
+  "group": { "host": "hosts" },
+  "glossary": { "source": "Zephyr", "target": "Lốc" }
+}

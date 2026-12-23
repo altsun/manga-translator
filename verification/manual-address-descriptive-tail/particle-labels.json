@@ -1,0 +1,86 @@
+[
+  [
+    "resigned",
+    "Please stand by the door.",
+    "R đứng bên cửa đã thôi việc.",
+    "unknown",
+    "match"
+  ],
+  [
+    "stopped-answering",
+    "Please stand by the door.",
+    "R đứng bên cửa đã thôi trả lời.",
+    "unknown",
+    "match"
+  ],
+  [
+    "just-resigned",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa thôi việc.",
+    "unknown",
+    "match"
+  ],
+  [
+    "resigned-with-quoted-object",
+    "Please stand by the door.",
+    "R đứng bên cửa đã thôi việc ở “Công ty A”.",
+    "unknown",
+    "match"
+  ],
+  [
+    "opaque-predicate-after-aspect",
+    "Please stand by the door.",
+    "R đứng bên cửa đã “thôi việc” nhé.",
+    "unknown",
+    "match"
+  ],
+  [
+    "request-particle",
+    "Please stand by the door.",
+    "R đứng bên cửa đã nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "politeness-chain",
+    "Please stand by the door.",
+    "R đứng bên cửa đã nhé ạ.",
+    "match",
+    "match"
+  ],
+  [
+    "fully-quoted-description",
+    "Please stand by the door.",
+    "R đứng cạnh biển “Đã thôi việc” nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "genuine-degree",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "beneficiary-relative",
+    "Please open the door for the person who is waiting.",
+    "R mở cửa cho người đang chờ nhé.",
+    "match",
+    "match"
+  ],
+  [
+    "subjectless",
+    "Please stand by the door.",
+    "Đứng bên cửa đã thôi việc.",
+    "omit",
+    "omit"
+  ],
+  [
+    "named-third-party",
+    "Please stand with Mai.",
+    "R Mai đứng bên cửa đã thôi việc.",
+    "omit",
+    "omit"
+  ]
+]

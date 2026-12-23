@@ -86,7 +86,7 @@ def inspect_zip(data, want):
             clean = encode(outer.read(p["reviewCleanFile"])) if p.get("reviewCleanFile") else None
             actual = [ch["id"], p["id"], p.get("cleanupReviewRecoveryOmitted", False),
                       p.get("cleanupReviewRecoveryDeferred", False), original, clean,
-                      p["regions"][0]["cleanupReview"]["status"]]
+                      p["regions"][0]["cleanupReview"]["status"] if p["regions"] else None]
             check(actual == row, f"ZIP mismatch {row[:4]} vs {actual[:4]}")
 
 
@@ -143,6 +143,29 @@ def scenario(browser, old, mode, n):
         tab.evaluate("s => openZip(s, true)", data)
         verify(early, "defer")
         tab.evaluate("checkpoint()")
+        if mode == "reset":
+            start_reset = source.index("function resetActivePage(")
+            reset = source[start_reset:source.index("function togglePageKeep(", start_reset)]
+            tab.evaluate("s => resetRecoveryPage(s, false)", reset)
+            verify(early, "reset cancelled")
+            tab.evaluate("s => resetRecoveryPage(s, true)", reset)
+            discard_pending = [row.copy() for row in early]
+            discard_pending[0][2:4] = [False, False]
+            discard_pending[0][-1] = None
+            verify(discard_pending, "reset only first page")
+            # Stale saved ZIP entry must not overwrite a deliberately reset page.
+            tab.evaluate("s => attempt(s, 'save')", retry)
+            discard_done = [row.copy() for row in late]
+            discard_done[0] = discard_pending[0]
+            verify(discard_done, "retry after reset")
+            key = tab.evaluate("current.id")
+            tab.reload()
+            boot()
+            tab.evaluate("id => restore(id)", key)
+            verify(discard_done, "reset reload")
+            cycle(discard_done)
+            check(not blocked, f"unexpected requests {blocked}")
+            return
         if mode == "cancel":
             tab.evaluate("args => attempt(...args)", [retry, "cancel"])
             verify(early, "cancel")
@@ -205,7 +228,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"), args=["--disable-gpu"])
         print(browser.version, flush=True)
-        for mode in ("counterexample", "save", "cancel", "abort", "interrupted", "stress"):
+        for mode in ("counterexample", "save", "cancel", "abort", "interrupted", "stress", "reset"):
             count = 60 if mode == "stress" else 3
             scenario(browser, old, mode, count)
             print("PASS", mode, count, flush=True)

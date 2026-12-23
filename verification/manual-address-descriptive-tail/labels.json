@@ -1,0 +1,117 @@
+[
+  [
+    "went-home",
+    "Please stand by the door.",
+    "R đứng bên cửa đã về nhà.",
+    "unknown"
+  ],
+  [
+    "just-called",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa gọi cho Minh.",
+    "unknown"
+  ],
+  [
+    "not-here",
+    "Please stand by the door.",
+    "R đứng bên cửa không còn ở đây.",
+    "unknown"
+  ],
+  [
+    "ongoing",
+    "Please stand by the door.",
+    "R đứng bên cửa đang gọi điện.",
+    "unknown"
+  ],
+  [
+    "not-yet",
+    "Please stand by the door.",
+    "R đứng bên cửa chưa rời đi.",
+    "unknown"
+  ],
+  [
+    "future-secondary",
+    "Please stand by the door.",
+    "R đứng bên cửa sẽ về sau.",
+    "unknown"
+  ],
+  [
+    "identity",
+    "Please stand by the door.",
+    "R đứng bên cửa là mẹ tôi.",
+    "unknown",
+    "unverified"
+  ],
+  [
+    "plain-politeness",
+    "Please stand by the door.",
+    "R đứng bên cửa nhé.",
+    "match"
+  ],
+  [
+    "short-agreement",
+    "Please stand by the door.",
+    "R đứng bên cửa.",
+    "match"
+  ],
+  [
+    "final-temporal-particle",
+    "Please stand by the door.",
+    "R đứng bên cửa đã nhé.",
+    "match"
+  ],
+  [
+    "fixed-adverb",
+    "Please stand by the door.",
+    "R đứng bên cửa vừa phải.",
+    "match"
+  ],
+  [
+    "quoted-completion",
+    "Please stand by the door.",
+    "R đứng cạnh biển “Đã về nhà” nhé.",
+    "match"
+  ],
+  [
+    "quoted-absence",
+    "Please stand by the door.",
+    "R đứng gần biển “Không còn ở đây” nhé.",
+    "match"
+  ],
+  [
+    "negated-request",
+    "Please do not stand by the door.",
+    "R đừng đứng bên cửa.",
+    "match"
+  ],
+  [
+    "subjectless",
+    "Please stand by the door.",
+    "Đứng bên cửa nhé.",
+    "omit"
+  ],
+  [
+    "named-third-party",
+    "Please stand with Mai.",
+    "R Mai đứng cạnh cửa.",
+    "omit"
+  ],
+  [
+    "outside-request",
+    "Minh stood by the door then went home.",
+    "R đứng bên cửa đã về nhà.",
+    "omit"
+  ],
+  [
+    "ordinary-tail",
+    "Please stand by the door.",
+    "R đứng bên cửa rồi nhé.",
+    "match"
+  ],
+  [
+    "related-wait",
+    "Please stand by the door.",
+    "R đứng đó chờ Minh nhé.",
+    "match"
+  ]
+]

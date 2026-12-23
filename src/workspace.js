@@ -471,7 +471,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       }
       const entry = zip.file(reviewCleanFile);
       if (!entry) throw new Error(`Thiếu dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1}.`);
-      // An earlier missing brush layer cannot be restored by this raster.
+      // Capture provenance before deferral can set the public omission flag.
       const hadHistoricalOmission = page.cleanupReviewRecoveryOmitted === true;
       if (chapterDecodeBudget.remaining <= 0) {
         deferredRecovery.push({ index, pageIndex, page, entry, hadHistoricalOmission });

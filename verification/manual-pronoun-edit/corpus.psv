@@ -1,0 +1,121 @@
+id|pair|chapter|source|edit|self|address|expected|note
+F01|class|1|I sent you the key.|Em gửi thầy chìa khóa rồi.|em|thầy|-|Direct speaker and recipient
+F02|class|1|I brought you the ledger.|Tôi mang sổ tới cho thầy.|tôi|thầy|S|Different self term
+F03|class|2|I already called you.|Em gọi cậu rồi.|em|cậu|L|Different listener term
+F04|class|2|I paid you yesterday.|Tao trả mày hôm qua rồi.|tao|mày|SL|Both roles explicit
+F05|class|3|I don't have time.|Em không có thời gian.|em|-|-|No direct listener term
+F06|class|3|I cannot wait.|Tớ không đợi được.|tớ|-|S|One explicit speaker term
+F07|class|4|Please wait a moment.|Thầy chờ chút ạ.|-|thầy|-|Subject is the directly addressed listener
+F08|class|4|Please close the window.|Cậu đóng cửa sổ giúp.|-|cậu|L|Direct request with no self term
+F09|class|2|I will keep the original.|Em giữ lại bản gốc.|em|-|-|Object is not a listener
+F10|class|3|You don't need to print it.|Thầy khỏi in nữa.|-|thầy|-|Listener-only reply
+F11|class|2|I will let you know.|Tôi báo cậu sau.|tôi|cậu|SL|Both uses independent
+F12|class|4|I copied the form for you.|Em chép mẫu cho mày rồi.|em|mày|L|Listener after beneficiary marker
+C01|class|6|I sent you a drawing.|Tớ gửi cậu bức phác rồi.|tớ|cậu|-|Different chapter expectations
+C02|class|6|I brought you two cups.|Em mang hai cốc cho cậu.|em|cậu|S|Old arc self no longer applies
+C03|class|7|I already texted you.|Tớ nhắn thầy rồi.|tớ|thầy|L|Old arc listener no longer applies
+C04|class|7|I will pick you up later.|Tôi sẽ đón anh sau.|tôi|anh|SL|New arc violations
+C05|class|8|I kept a backup.|Tớ giữ một bản dự phòng.|tớ|-|-|Self only
+C06|class|8|I won't turn back.|Tao không quay lại.|tao|-|S|Self conflict versus close arc
+C07|class|9|Please open the box.|Cậu mở hộp ra nhé.|-|cậu|-|Direct imperative
+C08|class|9|You can take it first.|Mày cứ lấy trước đi.|-|mày|L|Direct listener only
+C09|class|6|I finished copying the notes.|Tớ chép xong rồi.|tớ|-|-|No address term
+C10|class|7|Please sit here.|Anh ngồi đây đi.|-|anh|L|Listener in the addressed clause
+C11|class|8|I will give you the spare.|Tớ để phần dư cho cậu.|tớ|cậu|-|Beneficiary marker
+C12|class|9|I called you on the way.|Em gọi mày dọc đường.|em|mày|SL|Rule active at last chapter
+R01|class|10|I saved you a ticket.|Ta để vé cho ngươi.|ta|ngươi|-|Rift convention
+R02|class|10|I owe you a reply.|Tao nợ ngươi một lời đáp.|tao|ngươi|S|Word-boundary contrast ta and tao
+R03|class|11|I want to see you.|Ta muốn gặp mày.|ta|mày|L|Address conflict in rift
+R04|class|11|I already warned you.|Tớ cảnh báo cậu rồi.|tớ|cậu|SL|Two close-arc leftovers
+R05|class|12|I don't need a copy.|Ta không cần bản sao.|ta|-|-|No address term
+R06|class|12|I came to collect it.|Tao tới lấy rồi.|tao|-|S|Self term should not match ta by prefix
+R07|class|10|You may go first.|Ngươi cứ đi trước.|-|ngươi|-|Listener-only licensed
+R08|class|11|Please step aside.|Cậu tránh sang bên.|-|cậu|L|Wrong listener in imperative
+R09|class|12|I waited up for you.|Ta thức đợi ngươi.|ta|ngươi|-|Both roles correct
+R10|class|10|You don't have to answer.|Anh khỏi trả lời.|-|anh|L|Listener in second person
+R11|class|11|I left the note for you.|Ta để mẩu giấy cho ngươi.|ta|ngươi|-|Canonical terms
+R12|class|12|I offered you the last piece.|Tôi nhường phần cuối cho mày.|tôi|mày|SL|Two independent rift warnings
+H01|home|1|I left you some tea.|Con để trà cho mẹ.|con|mẹ|-|Family down-to-up
+H02|home|1|I cleaned the basket for you.|Tôi rửa giỏ cho mẹ rồi.|tôi|mẹ|S|Self mismatch
+H03|home|2|I told you the truth.|Con nói thật với cậu rồi.|con|cậu|L|Listener mismatch
+H04|home|2|I will pick you up today.|Tớ đón anh hôm nay.|tớ|anh|SL|Both roles conflict
+H05|home|3|I will return at noon.|Con về vào buổi trưa.|con|-|-|Self only
+H06|home|3|I finished washing it.|Tao rửa xong rồi.|tao|-|S|Wrong self term
+H07|home|4|Please put it here.|Mẹ đặt ở đây nhé.|-|mẹ|-|Direct maternal address
+H08|home|4|You can put it over there.|Cậu đặt ở đằng kia đi.|-|cậu|L|Direct listener mismatch
+H09|home|1|I will pack it for you.|Con gói lại cho mẹ.|con|mẹ|-|Both roles stable
+H10|home|2|I can pay for it.|Con trả được mà.|con|-|-|No addressed role term
+H11|home|3|I carried this for you.|Tôi mang cái này cho anh.|tôi|anh|SL|Both roles independent
+H12|home|4|I gave you the envelope.|Con đưa anh phong bì rồi.|con|anh|L|Listener error after direct verb
+P01|parent|4|I left this here for you.|Mẹ để cái này cho con.|mẹ|con|-|Family up-to-down
+P02|parent|4|I found you a jacket.|Tôi tìm áo khoác cho con.|tôi|con|S|Different self term
+P03|parent|3|I met you by the gate.|Mẹ gặp anh ở cổng.|mẹ|anh|L|Wrong listener
+P04|parent|3|I already sent it to you.|Tớ gửi cho mày rồi.|tớ|mày|SL|Two violations
+P05|parent|2|I turned on the light.|Mẹ bật đèn rồi.|mẹ|-|-|Explicit speaker only
+P06|parent|2|I came home this morning.|Ta về sáng nay.|ta|-|S|Wrong self only
+P07|parent|1|You can sit beside me.|Con ngồi bên cạnh nhé.|-|con|-|Direct listener only
+P08|parent|1|Please go to the room.|Cậu vào phòng đi.|-|cậu|L|Wrong listener only
+P09|parent|4|I gave you the little one.|Mẹ đưa con cái nhỏ rồi.|mẹ|con|-|Correct direct terms
+P10|parent|3|I already fixed it.|Mẹ sửa xong rồi.|mẹ|-|-|No direct listener term
+P11|parent|2|I will bring you the spare key.|Tôi mang chìa phụ cho anh.|tôi|anh|SL|Both terms conflict
+P12|parent|1|I have some news for you.|Mẹ có tin này cho cậu.|mẹ|cậu|L|Active directed pair
+T01|guest|1|I sent you the invitation.|Cháu gửi cô giấy mời rồi.|cháu|cô|-|Group rule applies
+T02|guest|1|I prepared tea for you.|Tớ pha trà cho cô.|tớ|cô|S|Group self expectation
+T03|guest|2|I gave you the book.|Cháu đưa cậu cuốn sách rồi.|cháu|cậu|L|Group address expectation
+T04|guest|2|I asked you for the receipt.|Tôi hỏi anh xin biên lai.|tôi|anh|SL|Group role conditions
+T05|guest|3|I got here early.|Cháu đến sớm rồi.|cháu|-|-|Listener omitted
+T06|guest|3|I checked the order.|Ta kiểm tra đơn rồi.|ta|-|S|Wrong self term
+T07|guest|4|Please come inside.|Cô vào đây ạ.|-|cô|-|Group listener correct
+T08|guest|4|Please cross here.|Mày sang đây đi.|-|mày|L|Group listener mismatch
+T09|guest|1|I kept this copy for you.|Cháu giữ bản này cho cô.|cháu|cô|-|Beneficiary listener
+T10|guest|2|I already rang the bell.|Cháu bấm chuông rồi.|cháu|-|-|One role confirmed
+T11|guest|3|I will retrieve it for you.|Tôi sẽ lấy cho cậu.|tôi|cậu|SL|Both group role mismatches
+T12|guest|4|I will give you the address.|Cháu đưa mày địa chỉ nhé.|cháu|mày|L|Listener conflict excludes source
+N01|class|5|I brought you an umbrella.|Tao mang ô cho mày.|tao|mày|-|No rule in the one-chapter gap
+N02|class|13|I will keep this for you.|Tớ giữ cái này cho anh.|tớ|anh|-|Past final arc
+N03|class|5|I sent you the note.|Tôi gửi cậu mẩu giấy rồi.|tôi|cậu|-|Gap with both explicit terms
+N04|class|13|You should go now.|Mày đi bây giờ đi.|-|mày|-|Post-arc no rule
+N05|hint|1|I sent you two images.|Tao gửi mày hai tấm.|tao|mày|-|Soft rule is not locked
+N06|hint|4|I copied this for you.|Em chép cái này cho anh.|em|anh|-|Hint never creates violations
+N07|unknown|2|I arranged it for you.|Tôi xếp lại cho cậu.|tôi|cậu|-|Known characters without an applicable pair
+N08|unknown|3|I won't answer.|Tao không trả lời.|tao|-|-|No rule for reverse group direction
+N09|class|5|I have nothing else.|Tao hết thứ khác rồi.|tao|-|-|Correct gap behavior even with explicit term
+N10|hint|2|Please stand over there.|Anh đứng bên kia nhé.|-|anh|-|No locked listener warning
+N11|unknown|4|You can go ahead.|Cậu cứ đi trước.|-|cậu|-|Unmatched direct pair
+N12|class|13|I copied it for you.|Tôi đã chép cho mày.|tôi|mày|-|No advice from an inactive arc
+O01|class|1|Sent it already.|Gửi rồi.|-|-|-|Intentional two-role pro-drop
+O02|class|2|Thanks a lot.|Cảm ơn nhiều.|-|-|-|No role-bearing pronoun
+O03|class|3|It's ready.|Xong rồi.|-|-|-|Ellipsis is grammatical
+O04|class|4|Please come back tomorrow.|Mai quay lại nhé.|-|-|-|Direct request with no explicit term
+O05|class|6|I finished it.|Làm xong rồi.|-|-|-|Translation deliberately drops subject
+O06|class|7|Wait a bit.|Chờ chút nhé.|-|-|-|Intentional omission in imperative
+O07|class|8|I sent you this one.|Gửi cái này rồi nhé.|-|-|-|Both roles implied only
+O08|class|10|It has been copied.|Chép xong rồi.|-|-|-|No applied term
+O09|home|2|Please bring it over.|Mang qua đây nhé.|-|-|-|Family pair but no explicit form
+O10|parent|3|I put it there.|Để ở đó rồi.|-|-|-|No explicit maternal identifier
+O11|guest|4|I will bring it later.|Lát mang sang ạ.|-|-|-|Polite particle is not a personal term
+O12|class|12|Go in now.|Vào đi.|-|-|-|Intentional omission in rift
+U01|class|1|I am reading a quote aloud.|“Tao đợi mày.”|?|?|ULUS|Quoted first and second person, attribution unknown at edit
+U02|class|2|A message was on the door.|“Tớ chờ cậu.”|?|?|ULUS|Whole quote is not automatically role metadata
+U03|class|3|An inscription on the envelope.|“Em gửi thầy.”|?|?|ULUS|Even matching ambiguous forms remain unverified
+U04|class|4|The recording began with this line.|“Tôi gọi mày.”|?|?|ULUS|Subordinate recorded speech
+U05|class|6|The note read as follows.|“Tớ tìm mày.”|?|?|ULUS|Unknown attribution, not an automatic violation
+U06|class|7|I read the sentence aloud.|Tớ đọc câu “tao gửi thầy”.|tớ|-|-|Quoted terms are not direct speaker or recipient terms
+U07|class|8|I copied the line for you.|Tớ chép câu “tao chờ mày” cho cậu.|tớ|cậu|-|Ignore quote but retain role outside quote
+U08|class|10|The speaker quoted an insult.|“Tao nói với mày.”|?|?|ULUS|Quoted forms alone are unverified
+U09|home|2|I need to repeat the line.|Con lặp lại câu “tôi nhắc cậu”.|con|-|-|Known speaker; inner words ignored
+U10|parent|3|A phrase was written in chalk.|“Tớ gọi mày.”|?|?|ULUS|Unknown contextual speaker and listener
+U11|guest|4|I heard someone recite it.|“Cháu đợi cô.”|?|?|ULUS|Correct-looking terms do not prove speaker roles
+U12|class|12|An unknown speaker said this.|“Ta nhìn ngươi.”|?|?|ULUS|Quoted matches not counted
+G01|class|1|I sent you Zephyr's map.|Em gửi thầy bản đồ của Lốc rồi.|em|thầy|-|Locked glossary target present
+G02|class|2|I sent you Zephyr's map.|Em gửi thầy bản đồ của Gió rồi.|em|thầy|G|Glossary only
+G03|class|3|I sent you Zephyr's map.|Tôi gửi thầy bản đồ của Gió rồi.|tôi|thầy|GS|Glossary and self mismatch
+G04|class|4|I sent you Zephyr's map.|Em gửi mày bản đồ của Gió rồi.|em|mày|GL|Glossary and listener mismatch
+G05|class|6|I copied Zephyr's note for you.|Tôi chép thư của Gió cho anh rồi.|tôi|anh|GLS|Independent three-warning witness
+G06|class|7|I copied Zephyr's note for you.|Tớ chép thư của Lốc cho cậu rồi.|tớ|cậu|-|Glossary correct, close arc correct
+G07|class|5|I copied Zephyr's note for you.|Tao chép thư của Gió cho mày rồi.|tao|mày|G|Glossary warning in address-rule gap
+G08|unknown|3|I copied Zephyr's note for you.|Tôi chép thư của Gió cho cậu rồi.|tôi|cậu|G|Normalization and unmatched pair
+G09|class|10|I sent you Zephyr's note.|Ta gửi ngươi lá thư của Lốc rồi.|ta|ngươi|-|Rift correct with glossary
+G10|class|11|I sent you Zephyr's note.|Tao gửi ngươi lá thư của Lốc rồi.|tao|ngươi|S|Glossary correct, exact self contrast
+G11|class|12|I sent you Zephyr's note.|Ta gửi mày lá thư của Lốc rồi.|ta|mày|L|Glossary correct, listener mismatch
+G12|class|13|I asked Zephyr about the box.|Tao hỏi Gió về cái hộp rồi.|tao|-|G|After all address arcs glossary still applies

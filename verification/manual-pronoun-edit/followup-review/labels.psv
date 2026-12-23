@@ -1,0 +1,25 @@
+# id|tier|source|edit|expected listener|editorial rationale
+A01|required|I met your friend Lan.|Tôi gặp bạn Lan.|-|bạn heads a proper-name noun phrase (friend Lan); it does not identify direct interlocutor
+A02|required|I met you.|Tôi gặp bạn.|bạn|standalone direct object is the interlocutor
+A03|required|I think you should leave.|Tôi nghĩ cậu nên đi.|cậu|interlocutor is subject of the embedded clause
+A04|required|I think Lan should leave.|Tôi nghĩ Lan nên đi.|-|proper name is third-person subject of the embedded clause
+A05|required|I think your friend Lan should leave.|Tôi nghĩ bạn Lan nên đi.|-|your friend is third person despite the possessive determiner
+A06|required|I think my friend Lan should leave.|Tôi nghĩ bạn Lan nên đi.|-|my friend is third person; the noun is not the listener
+A07|required|I think you should call Lan.|Tôi nghĩ bạn nên gọi Lan.|bạn|explicit listener heads a clearly delimited predicate
+A08|required|I met your friends.|Tôi gặp các bạn của cậu.|cậu|group noun is not the direct listener, but cậu independently denotes the owner in your
+A09|required|I met Lan's friend.|Tôi gặp bạn của Lan.|-|bạn is a friend; Lan is third-person possessor
+A10|required|I met your friend.|Tôi gặp bạn của cậu.|cậu|bạn is a friend, cậu is the explicit listener possessive
+A11|required|I met a friend yesterday.|Tôi gặp bạn hôm qua.|-|bạn is a friend, not the interlocutor in the given source
+A12|required|I met you yesterday.|Tôi gặp bạn hôm qua.|bạn|direct interlocutor; time adverb is not part of the noun phrase
+A13|required|You're leaving, Lan, aren't you?|Cậu đi rồi à, Lan?|cậu|proper name as vocative must not suppress clearly attributed listener
+A14|required|I told your friend Lan to leave.|Tôi bảo bạn Lan đi đi.|-|proper-name friend is third-person object, not the possessor
+A15|required|I told you to leave.|Tôi bảo cậu đi đi.|cậu|second person is direct object
+A16|required|I think Lan should call you.|Tôi nghĩ Lan nên gọi cậu.|cậu|embedded direct object relates to the listener, not the third-person subject
+A17|exploratory|I think Lan knows you should leave.|Tôi nghĩ Lan biết cậu nên đi.|cậu|listener in two levels of embedding
+A18|exploratory|I think you should call your brother.|Tôi nghĩ cậu nên gọi anh của cậu.|cậu|embedded listener subject and listener possessor agree; anh is the third-person object
+A19|exploratory|You should call your friend Lan, I think.|Bạn nên gọi bạn Lan, tôi nghĩ.|bạn|direct listener subject and second unrelated instance of nominal bạn
+A20|required|I think your brother should leave.|Tôi nghĩ anh của cậu nên đi.|cậu|listener possessive in embedded third-person noun phrase
+A21|required|He said, “I think you should go.”|Anh ấy nói: “Tôi nghĩ cậu nên đi.”|-|the reported quoted listener is not attributed to the current conversation
+A22|exploratory|I think you know my friend Lan.|Tôi nghĩ cậu biết bạn Lan.|cậu|explicit embedded listener subject, nominal friend is third person
+A23|exploratory|I think your friend Lan knows her brother.|Tôi nghĩ bạn Lan biết anh của cô ấy.|-|3rd person in both subject and object; your does not make the subject the speaker's listener
+A24|required|I spoke to you.|Tôi nói với bạn.|bạn|prepositional object is independently attributable to listener
