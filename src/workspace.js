@@ -91,7 +91,7 @@ async function writeProject(project) {
   const expected = revisions.get(project) ?? null;
   const revision = nextRevision();
   const updatedAt = new Date().toISOString();
-  const stored = { ...projectMetadata(project), updatedAt, revision };
+  const stored = structuredClone({ ...projectMetadata(project), updatedAt, revision });
   const assets = projectAssets(project);
   const pagesById = new Map(project.chapters.flatMap((chapter) => chapter.pages).map((page) => [page.id, page]));
   const changedAssets = assets.filter((asset) => {
