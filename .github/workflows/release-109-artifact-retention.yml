@@ -1,0 +1,74 @@
+name: Retain historical 0.14.109 build evidence
+
+'on':
+  pull_request:
+    branches: [fork-main]
+    types: [opened]
+    paths: ['.github/workflows/release-109-artifact-retention.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  retain-109:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'opened' &&
+      github.run_attempt == 1 &&
+      github.repository_id == '1469579118' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.user.id == 23631165 &&
+      github.event.pull_request.head.repo.id == 1469579118 &&
+      github.event.pull_request.base.repo.id == 1469579118 &&
+      github.event.pull_request.base.ref == 'fork-main' &&
+      github.event.pull_request.base.sha == 'a0ad391874b9251fb6f2cb9652bef464ab4d6cbc' &&
+      github.event.pull_request.head.ref == 'mana/public-artifact-109-once-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out reviewed PR verification code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: policy
+          persist-credentials: false
+          set-safe-directory: false
+
+      - name: Check out exact historical release source A
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 96bb8170966ce3062b6455a82a6588fea373320b
+          path: stage-a
+          persist-credentials: false
+          set-safe-directory: false
+
+      - name: Check out exact historical release source B
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 96bb8170966ce3062b6455a82a6588fea373320b
+          path: stage-b
+          persist-credentials: false
+          set-safe-directory: false
+
+      - name: Use the exact historical Node pin
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: Build and independently compare the static artifact
+        run: python3 policy/verification/release-109-artifact-retention/retain.py
+
+      - name: Retain only the verified public static evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: manga-translator-0.14.109-verification-only
+          path: |
+            evidence-109/manga-static.tar
+            evidence-109/manifest.json
+            evidence-109/verification.json
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: false
+          overwrite: false
+          archive: true
