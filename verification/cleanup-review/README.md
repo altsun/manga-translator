@@ -342,13 +342,13 @@ and review state, so a Keep/rebuild/project switch during the await cannot be
 overwritten; stale results are skipped. Restored pages commit one undo history
 state before saving, completed entries are finalized before reporting another
 entry's error, and a failed save reports that recovery is only in memory rather
-than claiming success. Flags clear only after valid admission. Both direct and deferred successful
-admission clear the warning flags; rebuilding a clean raster, brush commit,
-undo or page reset also clears them because the missing layer is no longer
-part of that page. Brush/rebuild paths clear only the current-raster
-Missing/Deferred flags; the historical `cleanupReviewRecoveryOmitted` flag
-survives because a new raster from the original did not recover the omitted
-brush pixels. PNG and ZIP export check omitted/deferred pages separately from
+than claiming success. Direct and in-import deferred admission clear the
+current-raster Missing/Deferred flags. Editor retry also clears Omitted only
+when it is known to have been set by the current import's deferral. If earlier
+brush pixels were omitted, or provenance is unknown, a newly admitted raster
+does not prove that those pixels were recovered. Brush/rebuild likewise clear
+only the current-raster flags. Explicit original restore or page reset is a
+separate deliberate discard, not restoration of previously omitted pixels. PNG and ZIP export check omitted/deferred pages separately from
 region approval, so resolving the last pending region with Keep still requires
 an explicit export exception. Failed decode attempts count toward the per-chapter allowance so
 repeated timeouts stay bounded, and any page dimension already known is still
@@ -417,3 +417,137 @@ the marker inside the callback makes it part of the post-Keep snapshot. The
 verifier checks the committed wiring and rejects the old ordering. This covers
 same-session history; it does not promise persisted retries after reopening, or
 replace synthetic browser acceptance.
+
+## Deferred recovery provenance regression (L4)
+
+Historical baseline/rollback: `e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f` (.83). Synchronization base: `3c2244411011bfcb69e3478fcaa5564770d34343` (.109), also affected. A normal PR keeps the existing release version.
+
+Run from the repository root:
+
+    node verification/cleanup-review/check-recovery-provenance.mjs
+
+The standard `npm test` route also executes this verifier via
+`test/recovery-provenance.test.js`; no separate hosted workflow is needed.
+
+Property: successful admission of a replacement raster may clear only the omission incurred by this import's deferral. A previously omitted historical raster remains omitted. Cancellation must not read the deferred entry. A rejected save must not announce durable success. Other chapters must not change.
+
+The bounded known-answer oracle takes the historical omission and admission outcome from the fixture, not from the implementation: omission after retry is historical omission OR non-admission. Distinct byte sentinels independently identify the first and sibling rasters. Twenty-two reachable two-chapter cases drive the actual import and retry bodies with synthetic archive entries, deadlines and storage. They witness direct admission, deferred admission in the importer, editor retry after a spent, unattempted or shortened decode budget, cancellation and save rejection. All 22 passed. The original baseline failed on the historical-omission cases, and three targeted mutations (lost provenance, always clear, always preserve) each failed nine assertions for the intended property.
+
+Limits: synthetic bytes stand in for decoded pixels; archive entry reads, decoding and storage are injected. This verifies the bounded provenance/admission property, not real ZIP expansion bounds, renderer pixels, IndexedDB reload, historical browser/profile compatibility, full re-export, performance, or production. Re-run applicable L4 browser, real ZIP/PNG, re-export and rollback checks before merge. No real manga project is needed by this verifier.
+
+### PR 40 — L4 recovery checkpoint evidence
+
+Risk is L4 because a lost warning can hide omitted brush pixels. The test patch
+historically targeted 15efdffe70d1f943bbd96de049fd34657a057fff, with rollback to
+e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f. Rules reviewed at agent-ops
+db1bcba1cf0794a03d5490b7b473c0b172ee2550. Use a clean detached rollback
+worktree at that SHA, local locked JSZip, Python Playwright and an installed
+Chromium (set CHROMIUM_PATH if needed). Run from the repository root.
+
+    node --test
+    npm run verify:formal
+    python verification/cleanup-review/recovery_l4.py ../old
+
+The Python entry point first reruns check-recovery-provenance.mjs and
+check-recovery-model.mjs. The browser suite is separate from Node CI because
+it requires two source trees and a browser. All routes are fulfilled locally
+or denied. Each scenario uses a disposable browser context.
+
+**Model.** For one pending page with immutable historical loss H and an intact
+source, let A mean current raster admitted. In RAM and committed storage,
+warning = H OR NOT A and deferred = NOT A. An aborted write preserves the
+previous checkpoint. Start at a saved deferral for both H values. Exhaust the
+reachable graph until no new states remain, including retry success/abort,
+cancel, checkpoint, reload, archive round trip and reopen intact source.
+The last three discard retry handles. Serialization fidelity and atomicity
+are model assumptions tested separately in Chromium. Eight states and seven
+event kinds are reachable. Cancel witnesses pending with a handle, abort
+witnesses admitted RAM and pending disk, and reload loses the handle.
+Always-clear violates H=true, always-keep violates H=false, and writing
+through abort violates atomicity. This proves the finite abstraction only.
+
+**Implementation.** Python zipfile and zlib construct nested v3/v1 ZIPs with
+distinct 16x16 RGB PNGs. Zero-based even chapters carry history. Every third
+chapter is a direct sibling. Known answers derive from chapter indices and
+checkpoint phase, independently of JSZip, app metadata generation and decode
+decisions. The input and oracle share the PNG generator and format assumptions.
+Check original and recovery bytes, IDs/order, pending review, warning flag and
+message location, plus absence of recovery pixels in nested legacy files.
+Real browser decode precedes injected shortened timeouts. Retry uses the
+editor function body with UI/history spies and real workspace persistence.
+Abort a real IndexedDB transaction after queuing the project put. Check
+failure reporting, RAM, reload, re-export and original-source recovery.
+Switch modules at the same origin on reload to test old and new readers
+against both IndexedDB and ZIP. A new retry on the base is a required
+counterexample, never a supported recovery path. Keep the intact source.
+A deferred export cannot recreate absent pixels or session-only entry handles.
+
+**Historical local results (not evidence for the synchronized revision).** Node 24.24.0, Python Playwright 1.62.0, Linux Chromium
+158.0.8127.0, local JSZip 3.10.2. Commands above exited 0. Node passed
+260/260 with zero skips. Formal suite passed. Existing 22 cases passed,
+three source mutants detected (nine mismatches each). Model rejected all
+three additional mutants. Browser passed six scenarios including the expected
+base fault, save, cancel then retry, transaction abort, interruption and a
+60-chapter run (40 deferred). Repeated invocations are the same evidence.
+The historical verification-only commit did not change shell behavior; the synchronized fix keeps the current version.
+
+**Open gates.** The 60 small rasters test fan-out only. Byte ceilings,
+real quota exhaustion, mid-decode cancellation, full UI/undo, Windows,
+independent review and final remote CI remain unverified here. No production,
+private projects or remote assets. Repeat on final HEAD before merge.
+
+
+**Synchronization acceptance.** The production scope is only distinguishing the
+archive's prior omission from the current retry. The browser harness also
+executes the real reset callback with UI adapter spies: cancel retains the
+checkpoint, confirmation removes only the selected page's derived pixels and
+warning, retry does not restore that page, and neighboring pages plus original
+PNG bytes survive IndexedDB reload and re-export/import. Python independently
+inspects the ZIP. Provide a clean rollback checkout at the exact SHA above,
+installed Chromium, Python Playwright and locked JSZip. This is not a full DOM
+workflow or a proof about arbitrary scheduling, bytes or browser quota; the
+bounded graph and native storage/ZIP acceptance are complementary evidence.
+Re-run commands above and attach the exact checked revision and receipts.
+
+
+**Native acceptance receipt (Windows MSI, synchronized executable sources).**
+The tested staging tree was `6e8be02cb37f6e6a39d1a8783f69ef9a7ec19f7e`
+over `3c2244411011bfcb69e3478fcaa5564770d34343`. This evidence-only
+follow-up versions the exact separately executed DOM probe and records its
+receipt. No app source, previous verifier, release version, or CI script
+changed in the evidence follow-up. Node 24.22.1 and Chrome 159.0.8154.110
+were used on native Windows. Install the lockfile's existing dependencies and
+use a clean detached rollback worktree at
+`e3d77bf900b1f1e69b7ada7afd78bd1dc1845b8f`. Set `CHROMIUM_PATH` to
+the installed Chrome executable. From the candidate repository root:
+
+    node --test test/recovery-provenance.test.js
+    python verification/cleanup-review/recovery_l4.py <rollback-worktree>
+    python verification/cleanup-review/recovery-ui-native.py <rollback-worktree>
+
+- Targeted acceptance: 22 concrete provenance cases passed, with three
+  source mutants and three finite-model mutants rejected. Exact
+  `3c22444` baseline failed nine intended assertions (six warning and
+  three durable persistence mismatches).
+- Native ZIP/PNG suite: exit 0, 9.31 s, seven scenarios: old-reader fault
+  (3 chapters), retry/save (3), cancel then retry (3), transaction abort
+  (3), interruption (3), stress (60), and reset (3). It checks actual
+  IndexedDB, original and replacement PNGs, archive round trips, rollback,
+  and the real reset/retry functions with UI adapter spies.
+- Full DOM acceptance: exit 0, 3.83 s, candidate and expected old baseline.
+  This route exercises the real `#projectInput` callback, the retry
+  confirmation dialog, persisted project/PNG state, page reload, and
+  UI .mtproj export/import. The probe injects two late failures into each
+  of two exact synthetic PNG byte strings after normal browser decoding.
+  The independent Python known-answer fixture compares the warning and
+  original/replacement bytes against the persisted state and ZIP; it
+  recognizes the baseline's loss of one historical warning as a required
+  counterexample, not a supported result. It does not make real OCR/model
+  requests or import private projects.
+- Full `npm test` on the native test tree: 275/275 passed, zero skipped,
+  exit 0 in 41.124 s. `npm run verify:formal` was still in progress when
+  this receipt was recorded. Repeat gates on the final revision. Neither native scenario
+  proves memory or expanded-byte ceilings, physical storage quota,
+  mid-decode cancellation, full undo UI, all interleavings, or production
+  behavior. The 60-chapter stress fixture is an ordinary small fan-out case,
+  not a memory ceiling test.

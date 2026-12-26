@@ -91,7 +91,7 @@ async function writeProject(project) {
   const expected = revisions.get(project) ?? null;
   const revision = nextRevision();
   const updatedAt = new Date().toISOString();
-  const stored = { ...projectMetadata(project), updatedAt, revision };
+  const stored = structuredClone({ ...projectMetadata(project), updatedAt, revision });
   const assets = projectAssets(project);
   const pagesById = new Map(project.chapters.flatMap((chapter) => chapter.pages).map((page) => [page.id, page]));
   const changedAssets = assets.filter((asset) => {
@@ -471,8 +471,10 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       }
       const entry = zip.file(reviewCleanFile);
       if (!entry) throw new Error(`Thiếu dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1}.`);
+      // Capture provenance before deferral can set the public omission flag.
+      const hadHistoricalOmission = page.cleanupReviewRecoveryOmitted === true;
       if (chapterDecodeBudget.remaining <= 0) {
-        deferredRecovery.push({ index, pageIndex, page, entry });
+        deferredRecovery.push({ index, pageIndex, page, entry, hadHistoricalOmission });
         continue;
       }
       const bytes = await entry.async("uint8array");
@@ -486,7 +488,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       } catch (err) {
         if (err?.name === "TimeoutError") {
           if (err.unattempted || err.shortened) {
-            deferredRecovery.push({ index, pageIndex, page, entry });
+            deferredRecovery.push({ index, pageIndex, page, entry, hadHistoricalOmission });
           } else {
             markRecoveryMissing(index, pageIndex, page);
           }
@@ -538,8 +540,8 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   Object.defineProperty(result, "deferredRecovery", {
     value: deferredRecovery
       .filter(({ page }) => page.cleanupReviewRecoveryDeferred)
-      .map(({ index, pageIndex, page, entry }) => ({
-        chapterIndex: index, pageIndex, pageId: page.id, entry,
+      .map(({ index, pageIndex, page, entry, hadHistoricalOmission }) => ({
+        chapterIndex: index, pageIndex, pageId: page.id, entry, hadHistoricalOmission,
       })),
     enumerable: false,
   });
