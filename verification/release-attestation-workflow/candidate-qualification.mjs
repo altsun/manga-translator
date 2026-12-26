@@ -23,10 +23,16 @@ function samePhysicalRoot(expected,observed){
   const sa=statSync(a,{bigint:true}),sb=statSync(b,{bigint:true});
   return sa.isDirectory()&&sb.isDirectory()&&sa.dev!==0n&&sa.ino!==0n&&sa.dev===sb.dev&&sa.ino===sb.ino;
 }
+// Git and the nested version planner must never inherit GitHub/Pages tokens,
+// executable injection variables, or arbitrary caller secrets. Keep only OS
+// process-discovery essentials and use a fresh isolated home/config.
+export function qualificationChildEnvironment(parent,dir,empty){
+  const env=Object.fromEntries(Object.entries(parent).filter(([key])=>/^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TMPDIR|TEMP|TMP)$/iu.test(key)));
+  return Object.assign(env,{HOME:dir,USERPROFILE:dir,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:empty,GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1'});
+}
 function withGit(root,task){
   const dir=mkdtempSync(join(tmpdir(),'manga-release-git-'));const empty=join(dir,'empty');writeFileSync(empty,'',{flag:'wx'});
-  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/iu.test(key)));
-  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:empty,GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1'});
+  const env=qualificationChildEnvironment(process.env,dir,empty);
   const options={cwd:root,env,encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']};
   const git=(...args)=>execFileSync('git',['--no-replace-objects','-c','core.fsmonitor=false',...args],options);
   try{return task(git,options);}finally{rmSync(dir,{recursive:true,force:true});}

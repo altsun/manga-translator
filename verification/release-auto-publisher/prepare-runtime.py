@@ -1,0 +1,136 @@
+"""Inert hosted read-only preparation bridge. No deployment or provider API.
+
+The reviewed future publisher supplies only bounded provider observations
+captured by its fixed transport. This bridge verifies real GitHub attestations
+using the exact pinned official executable, stages only exact candidate bytes,
+and emits normalized receipts. No application execution.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import stat
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import urllib.error
+import ssl
+
+spec=importlib.util.spec_from_file_location("release_prepare",Path(__file__).resolve().with_name("prepare-candidate.py"))
+prepare=importlib.util.module_from_spec(spec);spec.loader.exec_module(prepare)
+prior=prepare.baseline
+need=prior.need
+# Official release archive pinned in credential-free setup; executable identity
+# must additionally be supplied by a reviewed static manifest, not job input.
+GH_VERSION="2.108.0"
+GH_ARCHIVE_SHA="09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
+GH_EXECUTABLE_SHA="2b97bfda7384af0f6015b4dbe90e5179e85d875e0f074d83b29a38c62ac11bba"
+
+def read_bounded(path,size):
+    path=Path(path);info=path.lstat()
+    need(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size<=size and path.resolve()==path,"Invalid bounded file")
+    with path.open("rb") as f: data=f.read(size+1)
+    need(len(data)==info.st_size,"File changed while read")
+    return data
+
+def hosted(env):
+    need(env.get("GITHUB_REPOSITORY")=="altsun/manga-translator" and env.get("GITHUB_REPOSITORY_ID")=="1469579118" and
+         env.get("GITHUB_EVENT_NAME")=="push" and env.get("GITHUB_REF")=="refs/heads/fork-main" and
+         env.get("GITHUB_REF_PROTECTED")=="true" and env.get("GITHUB_RUN_ATTEMPT")=="1" and
+         env.get("RUNNER_ENVIRONMENT")=="github-hosted" and env.get("MANGA_RELEASE_AUTOMATION_ENABLED")=="true" and
+         prior.oid(env.get("GITHUB_SHA")) and re.fullmatch(r"[1-9][0-9]*",env.get("GITHUB_RUN_ID","")),
+         "Unsupported hosted release context")
+    need(isinstance(env.get("GH_TOKEN"),str) and 16<=len(env["GH_TOKEN"])<=4096,"Missing read-only GitHub token")
+    return int(env["GITHUB_RUN_ID"])
+
+def gh_invoker(env,expected_binary_sha):
+    root=Path(env["RUNNER_TEMP"]).resolve()
+    executable=root/"manga-release-toolchain"/"gh_2.108.0_linux_amd64"/"bin"/"gh"
+    need(expected_binary_sha==GH_EXECUTABLE_SHA and
+         hashlib.sha256(read_bounded(executable,100*1024*1024)).hexdigest()==expected_binary_sha,
+         "Official gh executable identity not established")
+    def limits():
+        resource.setrlimit(resource.RLIMIT_FSIZE,(4*1024*1024,4*1024*1024))
+    def invoke(args):
+        # Strict argv is generated inside prior.verify_attestation; no arbitrary
+        # GitHub CLI command, shell, or untrusted response in argv.
+        need(args[:2]==["attestation","verify"] and args[3:]==prior.gh_argv(Path(args[2]),args[args.index("--source-digest")+1])[3:],
+             "Wrong fixed attestation verification argv")
+        need(hashlib.sha256(read_bounded(executable,100*1024*1024)).hexdigest()==expected_binary_sha,"gh executable changed")
+        with tempfile.TemporaryDirectory() as d:
+            safe_env={"PATH":"/usr/bin:/bin","HOME":d,"GH_CONFIG_DIR":d,"GH_TOKEN":env["GH_TOKEN"],
+                      "GH_PROMPT_DISABLED":"1","GH_NO_UPDATE_NOTIFIER":"1","NO_COLOR":"1","LC_ALL":"C"}
+            with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
+                process=subprocess.run([str(executable),*args],cwd=d,env=safe_env,stdin=subprocess.DEVNULL,
+                    stdout=out,stderr=err,timeout=90,preexec_fn=limits,check=False)
+                out.seek(0);data=out.read(4*1024*1024+1)
+                need(len(data)<=4*1024*1024,"Official verifier output exceeds bound")
+            return subprocess.CompletedProcess(args,process.returncode,data,b"")
+    return invoke
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        raise ValueError("Public asset redirected")
+
+def public_reader(origin,name,limit):
+    # Python never receives a Pages token. Explicitly ignore proxies and do
+    # not send cookies, auth, redirects, or arbitrary URLs.
+    need(origin==prior.ORIGIN or re.fullmatch(r"https://[a-f0-9]+\.manga-translator-altsun\.pages\.dev",origin),
+         "Unknown public origin")
+    need(name=="index.html" or re.fullmatch(r"(src|vendor)/[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}",name),
+         "Unknown asset path")
+    target=origin+("/" if name=="index.html" else "/"+name)
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
+                                      urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    request=urllib.request.Request(target,method="GET",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"})
+    with opener.open(request,timeout=8) as response:
+        need(response.status==200 and response.geturl()==target,"Public asset observation failed")
+        length=response.headers.get("Content-Length")
+        need(length is None or re.fullmatch(r"[0-9]+",length) and int(length)<=limit,"Public asset response exceeds bound")
+        data=response.read(limit+1)
+        need(len(data)<=limit,"Public asset response exceeds bound")
+        return {"url":target,"status":response.status,"bytes":data,"headers":{
+            "cross-origin-opener-policy":response.headers.get("Cross-Origin-Opener-Policy"),
+            "cross-origin-embedder-policy":response.headers.get("Cross-Origin-Embedder-Policy")}}
+
+def main():
+    # No actual invocation in this repository; this entrypoint deliberately
+    # refuses outside the exact reviewed hosted job context.
+    env=os.environ;run=hosted(env)
+    from argparse import ArgumentParser
+    parser=ArgumentParser()
+    parser.add_argument("--mode",choices=("candidate","prior"),required=True)
+    parser.add_argument("--request",type=Path,required=True)
+    parser.add_argument("--binary-sha",required=True)
+    args=parser.parse_args()
+    runner=Path(env["RUNNER_TEMP"]).resolve()
+    request_path=args.request.resolve()
+    need(request_path.is_relative_to(runner),"Preparation request outside runner scratch")
+    request=json.loads(read_bounded(request_path,512*1024))
+    invoke=gh_invoker(env,args.binary_sha)
+    source=prior.Source(Path.cwd(),env["GITHUB_SHA"])
+    need(source.tree==request["sourceTree"] and request["runId"]==run,"Exact current run handoff differs")
+    if args.mode=="candidate":
+        stage=Path(request["stage"]).resolve()
+        zip_path=Path(request["transportPath"]).resolve()
+        need(stage.is_relative_to(runner) and zip_path.is_relative_to(runner),"Candidate material outside runner scratch")
+        receipt=prepare.prepare_candidate(source,run,request["sourceTree"],request["version"],
+            read_bounded(zip_path,34*1024*1024),request["transportSha"],request["subjectSha"],stage,invoke)
+    else:
+        previous=prior.Source(Path.cwd(),request["baselineSha"],env["GITHUB_SHA"])
+        receipt=prior.reconstruct(previous,request["canonical"],request["immutable"],public_reader,None,invoke)
+        need(receipt["version"]==request["baselineVersion"],"Proposed baseline version differs")
+        # Provider canonical recheck is performed in the token-bearing JS
+        # boundary; this subprocess has no Cloudflare token and cannot fake it.
+        need(receipt["providerRecheckRequired"] is True,"Unexpected provider authority")
+    print(json.dumps(receipt,sort_keys=True))
+
+if __name__=="__main__":
+    try:main()
+    except Exception:
+        print("Hosted preparation refused; no publication authority.",file=sys.stderr)
+        sys.exit(1)

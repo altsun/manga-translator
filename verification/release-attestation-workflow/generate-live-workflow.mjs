@@ -64,11 +64,11 @@ export function generateLiveWorkflow(){
   return yaml;
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
-  const target=new URL('../../.github/workflows/release-attestation.yml',import.meta.url);
+  const target=new URL('./historical-live.yml',import.meta.url);
   const expected=generateLiveWorkflow();
   if(process.argv[2]==='--check'){
     if(readFileSync(target,'utf8').replaceAll('\r\n','\n')!==expected)throw Error('Workflow generation drift');
-    console.log('Generated workflow exact');
+    console.log('Generated historical single-release workflow exact');
   }else if(process.argv.length===2){
     writeFileSync(target,expected);
   }else throw Error('Unexpected argument');

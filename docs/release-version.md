@@ -47,27 +47,61 @@ distinguish previews at the same version.
    changes the served baseline, not the versions already allocated. Never
    rewrite the production branch to express a rollback.
 
-## Cloudflare cutover (not enabled by this change)
+## Artifact-first production release (disabled until one-time approval)
 
-The release PR and production promotion are separate. Before switching over,
-verify the current Git integration and branch settings in Cloudflare. Seed a
-dedicated production branch (for example `release-pages`) at the currently
-verified deployed commit. Prevent the ordinary `fork-main` push path from
-publishing to production, while preserving authorized previews. Verify this
-setup on an isolated test Pages project before changing the live project.
-After the cutover, fast-forward the production branch only to an approved,
-CI-green chore release commit on `fork-main`. Never push application commits
-directly onto the production branch. Verify the production deployment reports
-the released commit and the expected version. If the provider cutover cannot
-be confirmed, keep the release-only route disabled. No Cloudflare settings or
-deployment credentials are changed by this repository patch. Use squash merge for the dedicated chore PR
-and set its commit subject to exactly `chore(release): bump version to X.Y.Z`
-(no appended PR number). In
-a clean checkout of the exact merged candidate, run
-`node scripts/prepare-release.mjs RELEASED_SHA CANDIDATE_SHA --verify`.
-This refuses bundled files, mode changes, unexpected metadata edits or a stale
-baseline. A verified tree alone is not proof that CI or Cloudflare passed.
+Use the existing Pages project `manga-translator-altsun`, production branch
+`fork-main` and existing canonical origin. Keep Git production auto-deploy
+OFF. The existing release-only branch approach (`release-pages`) is a
+historical rehearsal/alternative, not the active artifact-first route. Do
+not create, rewrite or advance a production branch as a deployment method.
 
+Use squash merge for the dedicated chore PR and set its exact subject to
+`chore(release): bump version to X.Y.Z` (no appended PR number). The existing
+planner and exact dual main CI verifier qualify the version-only tree. The
+same protected push workflow packs the deterministic static archive,
+cryptographically attests the inner TAR, then verifies exact run, attempt,
+workflow, source, transport digest and subject before publication. No
+application rebuild occurs in the publisher.
+
+One-time setup, only after independent review and owner activation:
+
+1. Confirm the existing Cloudflare project/account, production branch and
+   disabled Git production auto-deploy. Keep the existing canonical URL,
+   free plan and project settings.
+2. Create/verify GitHub environment `manga-release-production` restricted to
+   `fork-main`, no tags or PR credential access. Configure its environment
+   variable `MANGA_RELEASE_PRODUCTION_ENABLED=true` and only its secret
+   `CLOUDFLARE_API_TOKEN` (account-scoped Pages Edit/Write; account scope may
+   cover more than this project). Runtime additionally fixes exact account,
+   project, branch and origin. Do not store the token at repository scope or
+   expose it to build, signer, logs or PR jobs. Environment branch restriction
+   alone does not constrain workflow identity; credential-capable workflow
+   changes require review.
+3. Only after the one-time configuration and review, enable repository
+   variable `MANGA_RELEASE_AUTOMATION_ENABLED=true`. Before that, all
+   automatic release jobs must remain skipped. Do not configure a routine
+   per-release manual environment approval; the dedicated verified version
+   commit expresses routine release intent.
+
+At publication, reconstruct the currently served prior artifact using exact
+Git inventory, canonical and immutable asset bytes, committed headers and
+historical vendor inventory. Verify the original attestation; re-observe
+canonical and complete provider census before upload. Upload the exact
+verified candidate bytes only, via locked Wrangler. Verify the new unique
+canonical deployment and expected public/immutable bytes. In a confirmed
+content mismatch, roll back once only to the previously verified immutable ID
+if the new deployment is still canonical, then verify restored bytes. An
+unknown upload result, failed transport, changed evidence, unknown rollback,
+stale run, duplicate deployment or unreconciled predecessor is a HOLD. Do
+not run the same workflow again or blindly retry a failed provider request.
+
+The implementation is under
+[verification/release-auto-publisher](../verification/release-auto-publisher/README.md).
+No new credential, environment configuration, production change or version
+bump is performed by this PR. Offline evidence is not hosted production
+acceptance.
+
+[Cloudflare Pages Direct Upload CI](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)
 [Cloudflare Pages branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/)
 
 ## Verification
