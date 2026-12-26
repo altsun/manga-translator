@@ -25,7 +25,7 @@ export function generateAutomaticCandidate(){
   y=once(y,'      - name: Re-observe exact push CI and same-run artifact after environment approval','      - name: Re-observe exact push CI and same-run artifact before automatic signing');
   y=once(y,'          SOURCE_SHA: '+expr('needs.build.outputs.source-sha')+'\n          SOURCE_TREE:', '          RELEASE_VERSION: '+expr('needs.build.outputs.release-version')+'\n          SOURCE_SHA: '+expr('needs.build.outputs.source-sha')+'\n          SOURCE_TREE:');
   y=once(y,"          try { await runSignerObservation(process.env,fixedGithubRead(process.env.GITHUB_TOKEN),'0.14.110');",[
-    "          // The extra dormant publisher must be independently enumerated; never silently ignore another job.",
+    "          // The publisher may not exist yet; validate any enumerated third job before projection.",
     "          const get=fixedGithubRead(process.env.GITHUB_TOKEN);",
     ...projectSignerJobs.toString().replaceAll('\r\n','\n').split('\n').map(line=>'          '+line),
     "          const projected=projectSignerJobs(get,process.env);",

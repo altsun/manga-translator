@@ -71,8 +71,9 @@ Provider census: two complete stable 21-row, two-page observations; five
 scenarios (absent, failed, exact disabled Git skip, non-idle skipped, wrong
 skip reason), five
 negative denominator/duplicate/change/unknown/incomplete controls. Public
-baseline reader: one positive/four negative controls; signer three-job
-projection: one positive/six negatives; generated workflow static guard.
+baseline reader: one positive/four negative controls; signer late dependency
+projection: exact two jobs or exact inactive third, with independent bounded
+coverage and unchanged artifact checks described below; generated workflow static guard.
 Final transaction implementation: 512 bounded worlds (32 upload-authorized,
 480 denied; one rollback-authorized), 14 literal histories and six actual
 mutation witnesses. Fixed live-shaped transport: literal endpoint/credential
@@ -137,10 +138,10 @@ security, production or fresh cryptographic-attestation PASS.
   package, token argument, automatic reupload or generic API endpoint.
   Actual upload/rollback never ran as part of this verification.
 - The generated workflow preserves original static signer and pack logic,
-  dynamically qualifies a version-only commit and performs explicit three-job
-  census. Actual hosted scheduling of the third job before signing remains
-  to be observed after separate activation; missing or unexpected job state
-  safely refuses to sign. Independent review, exact main CI and one-time
+  dynamically qualifies a version-only commit and validates exact signer
+  job census: build+attest, optionally one inactive publish job. The final
+  publisher still requires exact three-job census after successful signing.
+  Missing required producer jobs or any unexpected state refuses to sign. Independent review, exact main CI and one-time
   configuration are required before enabling the repository flag. Do not
   activate merely by adding a token or deleting environment reviewers.
 
@@ -158,3 +159,52 @@ The first exact-head independent Astra L4 review (PR #75, `adcce9067c59abbc565eb
 - `node verification/release-attestation-workflow/check-candidate-qualification.mjs`: child environment is an explicit OS-essential allowlist plus fresh isolated home/config. A real Git/planner-descendant canary under synthetic secret markers observed 62 child invocations, all credential-absent; the synthetic Node preload did not execute. The direct allowlist oracle also runs on Windows. Mutating only `const env=qualificationChildEnvironment(process.env,dir,empty);` to the former broad parent copy (excluding only `GIT_*`) fails the real child-canary assertion. No actual credential was used. This is a process environment proof, not a claim that the provider authorization itself is project-only.
 - `node --test test/release-auto-live-publisher.test.js`: a synchronized competing invocation on the same adapter now consumes the attempt atomically after the awaited preflight; exactly one upload, one rejection. The actual mutation removing the second check causes two uploads in the synthetic adapter and is rejected by the independent expected call count. Six actual transaction guard mutations plus the 512 bounded states remain covered, with no real provider write.
 - `node verification/release-auto-publisher/generate-candidate.mjs --check` and `node --test test/release-auto-workflow.test.js`: normalize only physical CRLF at the workflow source/embedded function boundary. A disposable copy with physical CRLF for the generated YAML, generator, signer projection and test module passed both checks, preserving exact generated LF bytes. Hosted Windows CI on the new signed HEAD is still required.
+
+
+### Hosted first-release scheduling follow-up (0.14.111)
+
+The first original protected release run
+[51973311909](https://github.com/altsun/manga-translator/actions/runs/51973311909)
+(attempt 1, source `d82ab82cb38b0fabb8c41589dd697ef089d822e2`) failed closed.
+Both exact CI lanes had succeeded. Build job 160692937828 was created at
+16:11:21Z and succeeded at 16:13:31Z on 26 December 2026. Attest job
+160693778654 was created at 16:13:31Z, started at 16:13:33Z, and logged
+"Signer observation refused" at 16:13:40.394Z. It completed failure at
+16:13:42Z. Dependent publish job 160693850138 was created at 16:13:42Z and
+was skipped. The retained exact artifact 17921094784 had transport SHA256
+`3deb813d26e8ff006eeaf1db050787a9fceb225a70816d7cffbdc9ebe4cc8930`.
+The prior .110 canonical deployment remained authoritative; no publication
+occurred. The timing establishes that the dependent job was not yet created
+at the observed refusal. It does **not** establish the raw historical Jobs
+API response at that moment or independently prove that no other condition
+would have refused the signer.
+
+The signer projection previously demanded exactly three already enumerated
+jobs, including the not-yet-created publisher. It now accepts exactly the
+two required producer jobs, or those same two plus exactly one inactive
+publisher. The envelope count, distinct positive IDs, exact run, original
+attempt, source SHA and producer names remain required. The unchanged
+original observation gate still independently requires successful build,
+live/successful signer, exact current protected branch/run and artifact
+metadata. The final publisher still independently requires all three exact
+jobs including successful signer and active publisher. No workflow activation,
+retry, deployment, version bump, credential or provider setting changes.
+
+Run:
+
+    node --test test/release-auto-signer-scheduling.test.js
+    node --test test/release-auto-workflow.test.js test/release-auto-publisher.test.js test/release-live-admission.test.js
+    node verification/release-auto-publisher/generate-candidate.mjs --check
+
+The new verifier executes 1,911 bounded signer observation worlds against the
+actual helper with separately labeled shape/state/identity families: 10
+accepted and 1,901 refused. A literal timing witness replays the plausible
+two-job view (not captured at-time API data). Direct composition with the
+unchanged original artifact observer accepts both two- and three-job positive
+views and rejects four independent bad producer/artifact cases in each view.
+Eleven actual source mutations (including restoration of the old exactly-three
+regression and removal of identity, completeness or inactive-publisher guards)
+have non-vacuous opposite outcomes in both LF and CRLF, 22 mutation executions.
+The generated workflow is exact; the final publisher three-job verification
+is unchanged. This is bounded offline proof of the repaired observation
+contract, not a fresh hosted signing or release PASS.

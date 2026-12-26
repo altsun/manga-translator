@@ -20,14 +20,15 @@ test('bounded exact public baseline proposal and no credentials, four negative c
   assert.deepEqual(await readProposedBaseline(transport()),{origin,sha:source,version:'7.8.9'});
   for(const mode of ['changed','redirect','bad-sha','oversize'])await assert.rejects(readProposedBaseline(transport(mode)));
 });
-test('automatic signer third-job admission and exact projection, literal negatives',async()=>{
+test('automatic signer late-created third-job admission and exact projection, literal controls',async()=>{
   const env={BUILD_RUN_ID:'45',SOURCE_SHA:source};
   const path='/repos/altsun/manga-translator/actions/runs/45/attempts/1/jobs?per_page=100';
   const job=(id,name,status)=>({id,name,status,conclusion:null,run_id:45,run_attempt:1,head_sha:source});
   const jobs=[job(1,'build','completed'),job(2,'attest','in_progress'),job(3,'publish','queued')];
   const invoke=rows=>projectSignerJobs(async()=>({jobs:rows,total_count:rows.length}),env)(path);
   assert.deepEqual(await invoke(jobs),{total_count:2,jobs:jobs.slice(0,2)});
-  for(const rows of [jobs.slice(0,2),[...jobs,job(4,'foreign','queued')],[...jobs.slice(0,2),job(3,'publish','in_progress')],
+  assert.deepEqual(await invoke(jobs.slice(0,2)),{total_count:2,jobs:jobs.slice(0,2)});
+  for(const rows of [[jobs[0]],[...jobs,job(4,'foreign','queued')],[...jobs.slice(0,2),job(3,'publish','in_progress')],
     [...jobs.slice(0,2),{...jobs[2],head_sha:'2'.repeat(40)}],[jobs[0],jobs[1],{...jobs[2],id:1}],
     [jobs[0],{...jobs[1],name:'build'},jobs[2]]])await assert.rejects(invoke(rows));
 });
