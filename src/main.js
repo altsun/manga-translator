@@ -108,7 +108,7 @@ import {
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { nestedLabelDuplicates } from "./nested-labels.js";
-import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, layoutFrameRegion, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import {
   inpaintImage,
@@ -2727,10 +2727,12 @@ function renderResultRegions(page, scale) {
 function translatedPreview(r, scale, page, title) {
   if (!r.text || r.style?.keep || keepOriginalEnabled(page)) return null;
   const single = (part) => {
-    const placement = part?.placement ?? pageTranslationPlacement(r, page);
-    if (!placement) return null;
-    const { w, h } = part ?? regionSize(r);
     const layout = part?.layout ?? computeLayout(r, globalTextStyle().size);
+    const frame = part ?? layout.frame ?? regionSize(r);
+    const placement = part?.placement ??
+      pageTranslationPlacement(layoutFrameRegion(r, layout), page);
+    if (!placement) return null;
+    const { w, h } = frame;
     const node = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout, part?.align);
     if (part) {
       // Match the Canvas's 2px inset without moving the clipping frame.

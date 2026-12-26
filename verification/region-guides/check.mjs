@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { regionCenter, translationCenter, translationRegion, pageTranslationRegion, pageTranslationPlacement, pinTranslationPosition } from "../../src/regions.js";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { nestedLabelDuplicates } from "../../src/nested-labels.js";
+import { layoutFrameRegion } from "../../src/render.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function syncOverflowWarning("));
@@ -38,7 +39,7 @@ function run(code, model) {
     "selectedId", "showRegionLabels", "syncOverflowWarning", "scheduleResult",
     "scheduleOverlayFills", "makePreview", "regionSize", "regionCenter",
     "regionAngleDeg", "CLASS_LABEL_VI", "pageTranslationRegion", "pageTranslationPlacement", "resultRasterMatches",
-    "keepOriginalEnabled", "globalTextStyle", "tableTitleLayouts", "activeRegion", "computeLayout", "nestedLabelDuplicates", code + "\nrenderOverlay();");
+    "keepOriginalEnabled", "globalTextStyle", "tableTitleLayouts", "activeRegion", "computeLayout", "nestedLabelDuplicates", "layoutFrameRegion", code + "\nrenderOverlay();");
   const { compare, boxes, labels, scale, shape, keep, rot, present, cls, nested } = model;
   const r = { ...base, rot, shape, cls, style: { keep } };
   const regions = nested ? [
@@ -52,7 +53,7 @@ function run(code, model) {
     "svg", () => "", "r", labels, noop, noop, noop, preview,
     shapeSize, regionCenter, () => rot, { text_bubble: "chữ trong bong bóng" }, pageTranslationRegion,
     pageTranslationPlacement, p => !!p, keepOriginalEnabled, () => ({size: 24}),
-    () => new Map(), () => r, () => ({size: 24}), nestedLabelDuplicates);
+    () => new Map(), () => r, () => ({size: 24}), nestedLabelDuplicates, layoutFrameRegion);
   assert.equal(JSON.stringify(regions), before, "guides must not modify manga data");
   const original = track(els.overlay);
   const result = track(els.resultRegions);
