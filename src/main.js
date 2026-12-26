@@ -171,6 +171,7 @@ import {
   restoreWorkspace,
   setLastProjectId,
 } from "./workspace.js";
+import { createSaveIndicator } from "./save-indicator.js";
 import {
   parseTransferLaunchHash,
   redeemTransfer,
@@ -373,6 +374,23 @@ function applyTheme(mode) {
 }
 
 let state = makeProject();
+const saveIndicator = createSaveIndicator(({ status, failure, retry }) => {
+  const label = $("workspaceSaveState");
+  const button = $("btnRetrySave");
+  const group = label.parentElement;
+  const text = {
+    unconfirmed: "Lưu cục bộ",
+    dirty: "Thay đổi chưa lưu",
+    saving: "Đang lưu…",
+    failed: "Thay đổi chưa lưu",
+    saved: "Đã lưu cục bộ",
+  }[status];
+  if (label.textContent !== text) label.textContent = text;
+  group.dataset.state = status;
+  label.title = failure?.message || text;
+  button.hidden = !retry;
+});
+saveIndicator.activate(state);
 let refusedRestoreDraft = null;
 let refusedRestoreChapters = null;
 function recoveryChapterSignature(project) {
@@ -389,8 +407,16 @@ async function persistProject(project, { explicit = false } = {}) {
   // Only an empty recovery draft can be skipped. Metadata refreshes are
   // not authored content; user work, including glossary rows, survives handoff.
   if (project === refusedRestoreDraft && !explicit && !hasAuthoredWorkspaceContent(project)) return;
-  await persistWorkspaceProject(project);
-  if (project === refusedRestoreDraft) refusedRestoreDraft = null;
+  const ticket = saveIndicator.begin(project);
+  try {
+    await persistWorkspaceProject(project);
+    if (project === refusedRestoreDraft) refusedRestoreDraft = null;
+    return saveIndicator.settle(ticket);
+  } catch (err) {
+    saveIndicator.settle(ticket, err);
+    if (saveIndicator.owns(ticket) && err?.name === "ProjectRevisionConflict") setStatus(err.message);
+    throw err;
+  }
 }
 let selectedId = null;
 let drawMode = false;
@@ -1262,8 +1288,9 @@ function updateUndoUI() {
 }
 
 function reportAutosaveError(err) {
-  if (err?.name === "ProjectRevisionConflict") setStatus(err.message);
-  else console.warn("persist failed", err);
+  // Persistent UI belongs to the epoch-aware save wrapper, not a caller
+  // whose rejection may arrive after a different project was opened.
+  console.warn("persist failed", err);
 }
 
 function projectRealPages(project = state) {
@@ -1407,6 +1434,7 @@ async function activateProject(next, message = "", { rememberSelection = true, t
     dropCleanImage(page.id);
   }
   state = next;
+  saveIndicator.activate(state);
   if (!rememberSelection) {
     refusedRestoreDraft = next;
     refusedRestoreChapters = recoveryChapterSignature(next);
@@ -1477,6 +1505,7 @@ async function changeChapter(chapterId) {
   if (projectOpen.active || busy || !chapterId || chapterId === state.activeChapterId) return;
   settlePendingTm(state);
   switchChapter(state, chapterId);
+  saveIndicator.touch(state);
   selectedId = null;
   closeDrawers();
   renderChaptersUI();
@@ -1523,6 +1552,7 @@ async function deleteChapterInteractive() {
   }
   const at = state.chapters.findIndex((item) => item.id === chapter.id);
   state.chapters.splice(at, 1);
+  saveIndicator.touch(state);
   if (!state.chapters.length) ensureManualChapter(state, "Chương 1");
   else switchChapter(state, state.chapters[Math.min(at, state.chapters.length - 1)].id);
   selectedId = null;
@@ -1585,10 +1615,17 @@ async function renderLibrary() {
     open.addEventListener("click", async () => {
       if (row.id === state.id) { closeLibrary(); return; }
       open.disabled = true;
+      const outgoing = state;
+      const epoch = saveIndicator.epoch();
       try {
-        if (hasAuthoredWorkspaceContent(state)) await persistProject(state);
+        settlePendingTm(outgoing);
+        if (hasAuthoredWorkspaceContent(outgoing) || saveIndicator.view().unsaved) await persistProject(outgoing);
         const next = await loadProjectById(row.id);
         if (!next) throw new Error("Project không còn tồn tại.");
+        if (epoch !== saveIndicator.epoch() || (saveIndicator.view().unsaved &&
+            !(outgoing === refusedRestoreDraft && !hasAuthoredWorkspaceContent(outgoing)))) {
+          throw new Error("Project đang mở còn thay đổi chờ lưu. Hãy lưu lại trước khi chuyển.");
+        }
         closeLibrary();
         await activateProject(next, `Đã mở ${next.name || "project"}.`);
       } catch (err) {
@@ -2047,14 +2084,24 @@ async function startTransferImport() {
 }
 
 async function schedulePersist() {
+  saveIndicator.touch(state);
   if (projectOpen.defer("save")) return;
   projectDirty = true;
   commitSoon();
   await persistProject(state).catch(reportAutosaveError);
 }
 
-const persistSoon = debounce(() => schedulePersist(), 600);
-const persistOnly = debounce(() => {
+// Mark immediately, not after debounce: a preceding write might complete
+// between a keystroke and the next save's start.
+const persistSoon = debounceTrackedSave(() => schedulePersist(), 600);
+function debounceTrackedSave(fn, delay) {
+  const delayed = debounce(fn, delay);
+  const wrapped = () => { saveIndicator.touch(state); delayed(); };
+  wrapped.cancel = delayed.cancel;
+  wrapped.flush = delayed.flush;
+  return wrapped;
+}
+const persistOnly = debounceTrackedSave(() => {
   if (!projectOpen.defer("metadata")) persistProject(state).catch(reportAutosaveError);
 }, 800);
 
@@ -5645,6 +5692,7 @@ async function addFiles(files) {
     setStatus(`Đang thêm ảnh ${i + 1}/${list.length}…`, true);
     const page = await createPageFromBlob(list[i], list[i].name);
     state.pages.push(page);
+    saveIndicator.touch(state);
     if (!firstId) firstId = page.id;
     await nextFrame();
   }
@@ -7465,20 +7513,31 @@ function removePage(id) {
 /* ---------------- Projects ---------------- */
 
 async function saveProject() {
+  const project = state;
+  const epoch = saveIndicator.epoch();
   setStatus("Đang lưu…", true);
   try {
-    await persistProject(state, { explicit: true });
-    setStatus("Đã lưu vào trình duyệt.", false, true);
+    const saved = await persistProject(project, { explicit: true });
+    if (epoch === saveIndicator.epoch()) setStatus(saved
+      ? "Đã lưu vào trình duyệt."
+      : "Còn thay đổi chờ lưu.", false, saved);
   } catch (e) {
-    setStatus(`Lỗi lưu: ${e.message}`);
+    if (epoch === saveIndicator.epoch()) setStatus(`Lỗi lưu: ${e.message}`);
   }
 }
 
 async function newProject() {
-  settlePendingTm(state);
-  if (hasAuthoredWorkspaceContent(state)) {
+  const outgoing = state;
+  const epoch = saveIndicator.epoch();
+  settlePendingTm(outgoing);
+  if (hasAuthoredWorkspaceContent(outgoing) || saveIndicator.view().unsaved) {
     try {
-      await persistProject(state);
+      await persistProject(outgoing);
+      if (epoch !== saveIndicator.epoch() || (saveIndicator.view().unsaved &&
+          !(outgoing === refusedRestoreDraft && !hasAuthoredWorkspaceContent(outgoing)))) {
+        setStatus("Project đang mở còn thay đổi chờ lưu. Hãy lưu lại trước khi tạo project mới.");
+        return;
+      }
     } catch (err) {
       if (err?.name === "QuotaExceededError") {
         setStatus("Không đủ chỗ lưu project hiện tại. Hãy xuất hoặc xoá bớt trước khi tạo project mới.");
@@ -7519,7 +7578,7 @@ async function exportProjectFile() {
     const blob = await exportWorkspaceProject(state);
     download(blob, `${baseName(state.name || "project")}.mtproj`);
     setStatus("Đã xuất project.", false, true);
-    projectDirty = false;
+    // Export does not write the browser library or acknowledge its saves.
   } catch (e) {
     setStatus(`Lỗi: ${e.message}`);
   } finally {
@@ -7568,6 +7627,7 @@ async function loadProjectFile(file) {
     const previous = state;
     projectOpen.publish();
     state = next;
+    saveIndicator.activate(state);
     enforceTranslationFontPolicy();
     els.pagesList.replaceChildren();
     els.regionList.replaceChildren();
@@ -7907,6 +7967,9 @@ function wire() {
   });
   $("btnTranslate").addEventListener("click", () => runTranslate());
   $("btnSave").addEventListener("click", saveProject);
+  $("btnRetrySave").addEventListener("click", () => {
+    if (!busy && !projectOpen.active) void saveProject();
+  });
   $("btnNewProject").addEventListener("click", newProject);
   $("btnUndo").addEventListener("click", undo);
   $("btnRedo").addEventListener("click", redo);  $("btnOpen").addEventListener("click", () => els.projectInput.click());

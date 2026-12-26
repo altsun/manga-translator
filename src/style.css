@@ -469,6 +469,11 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
   color: var(--muted); font-size: 12px;
   flex-wrap: nowrap; overflow: hidden;
 }
+.workspace-save { display: inline-flex; gap: 5px; align-items: center; flex: 0 0 auto; white-space: nowrap; }
+.workspace-save[data-state="failed"], .workspace-save[data-state="dirty"] { color: var(--danger); font-weight: 600; }
+.workspace-save[data-state="saved"] { color: var(--ok); }
+.workspace-save button { padding: 1px 6px; font-size: 11px; }
+.workspace-save button[hidden] { display: none; }
 .statusbar #status {
   flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -653,6 +658,7 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
 @media (max-width: 820px) {
   .toolbar .project-name { display: none; }
   .statusbar .version { display: none; }
+  .statusbar #pageInfo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* --- Responsive: màn hẹp (điện thoại) → 1 cột, 2 sidebar thành ngăn kéo --- */

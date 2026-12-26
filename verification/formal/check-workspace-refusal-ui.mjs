@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { activeChapter, addManualChapter, assertUniqueWorkspacePageIds, createReaderProject, makeProject } from "../../src/workspace-model.js";
 import { parseTransferLaunchHash, redeemTransfer, TransferHttpError } from "../../src/transfer-client.js";
 import { importReaderChapters } from "../../src/transfer-import.js";
+import { createSaveIndicator } from "../../src/save-indicator.js";
 import { createProjectOpenGate, prepareSavedProject } from "../../src/project-open.js";
 
 const main=readFileSync(new URL("../../src/main.js",import.meta.url),"utf8");
@@ -61,7 +62,7 @@ async function startup(source, restore, edit="none"){
   return deferred;
  }
  const ctx={
-  state:blank,resultRaf:null,selectedId:null,projectDirty:false,geminiModelsLoaded:false,debounce,structuredClone,
+  state:blank,saveIndicator:createSaveIndicator(),resultRaf:null,selectedId:null,projectDirty:false,geminiModelsLoaded:false,debounce,structuredClone,
   projectOpen:gate,prepareSavedProject,commitSoon:noop,reportAutosaveError:x=>{throw x;},
   bootReady:Promise.resolve(), busy:false, drag:null, currentStroke:null, drawStart:null,
   document:{documentElement:{dataset:{}},body:{inert:false}},
@@ -93,6 +94,7 @@ async function startup(source, restore, edit="none"){
   "initGeminiLimitsUI","applyCompareUI","applyEnginePref","applyToolsPos","resetHistory","refreshIcons","bootDone"]){
   ctx[k]=noop;
  }
+ ctx.saveIndicator.activate(blank);
  runInNewContext([
   slice(source,"let refusedRestoreDraft = null;","async function persistProject("),
   slice(source,"async function persistProject(","let selectedId ="),
@@ -454,7 +456,7 @@ function trackedDisplay(source){
   c[k]=noop;
  }
  Object.assign(c,{
-  resultRaf:null,selectedId:null,projectDirty:false,geminiModelsLoaded:false,
+  saveIndicator:createSaveIndicator(),resultRaf:null,selectedId:null,projectDirty:false,geminiModelsLoaded:false,
   projectRealPages:()=>[],normalizeStoredStyle:v=>v,APP_DEFAULT_STYLE_SIZE:24,
   normalizeTranslationProfile:()=>({}),normalizeGlossaryEntries:()=>[],renderActive:async()=>{},
   renderPages:()=>{resolveEntered();return render;},
@@ -464,6 +466,7 @@ function trackedDisplay(source){
   escapeHtml:x=>x,pickDefaultGeminiModel:rows=>rows[0].id,applySuggestedLimits:noop,
   updateTransProviderUI:noop,updateGeminiUsageUI:noop,reportAutosaveError:err=>{throw err;},
  });
+ c.saveIndicator.activate(c.state);
  c.persistSoon=()=>{void c.schedulePersist();}; // deliver the scheduled task without a clock sleep
  c.persistSoon.cancel=noop;c.persistOnly.cancel=noop;
  runInNewContext(
