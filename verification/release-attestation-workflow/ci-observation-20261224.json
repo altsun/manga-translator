@@ -1,0 +1,140 @@
+{
+  "repoId": 1469579118,
+  "source": {
+    "sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+    "tree": "0108efcf6bb5efb8972b4971f139b94c0c92d7e3",
+    "subject": "test(release): stage attestation-only workflow and verify artifact handoff"
+  },
+  "before": {
+    "branch": {
+      "name": "fork-main",
+      "protected": true,
+      "commit": {
+        "sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+        "tree": "0108efcf6bb5efb8972b4971f139b94c0c92d7e3"
+      }
+    },
+    "runs": {
+      "total_count": 2,
+      "workflow_runs": [
+        {
+          "id": 51475010945,
+          "run_number": 333,
+          "run_attempt": 1,
+          "repository": {
+            "id": 1469579118
+          },
+          "head_repository": {
+            "id": 1469579118
+          },
+          "workflow_id": 452272213,
+          "path": ".github/workflows/ci.yml",
+          "event": "push",
+          "head_branch": "fork-main",
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 51475011019,
+          "run_number": 24,
+          "run_attempt": 1,
+          "repository": {
+            "id": 1469579118
+          },
+          "head_repository": {
+            "id": 1469579118
+          },
+          "workflow_id": 465186990,
+          "path": ".github/workflows/windows-ci.yml",
+          "event": "push",
+          "head_branch": "fork-main",
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  "after": {
+    "branch": {
+      "name": "fork-main",
+      "protected": true,
+      "commit": {
+        "sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+        "tree": "0108efcf6bb5efb8972b4971f139b94c0c92d7e3"
+      }
+    },
+    "runs": {
+      "total_count": 2,
+      "workflow_runs": [
+        {
+          "id": 51475010945,
+          "run_number": 333,
+          "run_attempt": 1,
+          "repository": {
+            "id": 1469579118
+          },
+          "head_repository": {
+            "id": 1469579118
+          },
+          "workflow_id": 452272213,
+          "path": ".github/workflows/ci.yml",
+          "event": "push",
+          "head_branch": "fork-main",
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 51475011019,
+          "run_number": 24,
+          "run_attempt": 1,
+          "repository": {
+            "id": 1469579118
+          },
+          "head_repository": {
+            "id": 1469579118
+          },
+          "workflow_id": 465186990,
+          "path": ".github/workflows/windows-ci.yml",
+          "event": "push",
+          "head_branch": "fork-main",
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  "jobs": {
+    "452272213": {
+      "total_count": 1,
+      "jobs": [
+        {
+          "id": 159073388520,
+          "run_id": 51475010945,
+          "run_attempt": 1,
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "name": "Unit, verification, and static build",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "465186990": {
+      "total_count": 1,
+      "jobs": [
+        {
+          "id": 159073388962,
+          "run_id": 51475011019,
+          "run_attempt": 1,
+          "head_sha": "736b81195fdefb3c086ee18d38033eaa5325d327",
+          "name": "Windows unit, verification, and static build",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}

@@ -91,7 +91,7 @@ function latestWindowsRun(list, candidate) {
   return latest;
 }
 
-function verifyWindowsCi(candidate, receipt) {
+export function verifyWindowsCi(candidate, receipt) {
   failUnless(receipt?.branch?.name === 'fork-main' && receipt.branch.commit?.sha === candidate,
     'Wrong Windows CI branch head');
   const run = latestWindowsRun(receipt.runsBeforeJobs, candidate);
