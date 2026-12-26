@@ -1,0 +1,370 @@
+# Generated: node verification/release-attestation-workflow/generate-live-workflow.mjs
+# Single-release attestation only; no publication or deployment.
+name: Release artifact provenance (attestation only)
+'on':
+  push:
+    branches: [fork-main]
+    paths: [package.json, package-lock.json, src/version.js]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: >-
+      github.event_name == 'push' && github.repository_id == '1469579118' &&
+      github.event.repository.private == false && github.ref == 'refs/heads/fork-main' &&
+      github.ref_protected == true && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source-tree: ${{ steps.admission.outputs.source_tree }}
+      ubuntu-run: ${{ steps.admission.outputs.ubuntu_run }}
+      ubuntu-attempt: ${{ steps.admission.outputs.ubuntu_attempt }}
+      ubuntu-job: ${{ steps.admission.outputs.ubuntu_job }}
+      windows-run: ${{ steps.admission.outputs.windows_run }}
+      windows-attempt: ${{ steps.admission.outputs.windows_attempt }}
+      windows-job: ${{ steps.admission.outputs.windows_job }}
+      artifact-id: ${{ steps.retain.outputs.artifact-id }}
+      transport-sha: ${{ steps.retain.outputs.artifact-digest }}
+      subject-sha: ${{ steps.pack.outputs.subject-sha }}
+      source-sha: ${{ steps.pack.outputs.source-sha }}
+      run-id: ${{ github.run_id }}
+      run-attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: '.node-version'
+          package-manager-cache: false
+      - name: Qualify exact version-only protected source and push CI
+        id: admission
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node verification/release-attestation-workflow/run-live-build-gate.mjs 5afaad0fb816299fc5002800ace8197937e98d4d 0.14.106 0.14.110
+      - name: Build locked static output
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/prepare-pages.mjs
+      - name: Pack exact public subject
+        id: pack
+        run: python3 verification/release-attestation-workflow/pack.py
+      - name: Retain single public subject
+        id: retain
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: release-attestation-subject
+          path: ${{ runner.temp }}/release-attestation-subject/manga-static.tar
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
+          overwrite: false
+          archive: true
+  attest:
+    needs: build
+    if: >-
+      needs.build.result == 'success' && github.event_name == 'push' &&
+      github.repository_id == '1469579118' && github.event.repository.private == false &&
+      github.ref == 'refs/heads/fork-main' && github.ref_protected == true &&
+      github.run_attempt == 1 && needs.build.outputs.run-id == github.run_id &&
+      needs.build.outputs.run-attempt == github.run_attempt && needs.build.outputs.source-sha == github.sha
+    environment: release-attestation-approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Re-observe exact push CI and same-run artifact after environment approval
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.build.outputs.source-sha }}
+          SOURCE_TREE: ${{ needs.build.outputs.source-tree }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          TRANSPORT_SHA: ${{ needs.build.outputs.transport-sha }}
+          BUILD_RUN_ID: ${{ needs.build.outputs.run-id }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.run-attempt }}
+          UBUNTU_RUN: ${{ needs.build.outputs.ubuntu-run }}
+          UBUNTU_ATTEMPT: ${{ needs.build.outputs.ubuntu-attempt }}
+          UBUNTU_JOB: ${{ needs.build.outputs.ubuntu-job }}
+          WINDOWS_RUN: ${{ needs.build.outputs.windows-run }}
+          WINDOWS_ATTEMPT: ${{ needs.build.outputs.windows-attempt }}
+          WINDOWS_JOB: ${{ needs.build.outputs.windows-job }}
+        run: |
+          node --input-type=module <<'SIGNER_OBSERVE'
+          const fixedGithubRead = (()=>{
+          // Shared read-only fixed GitHub transport, embedded verbatim in the staged signer.
+          const API='https://api.github.com';
+          const MAX_BYTES=2*1024*1024, TIMEOUT_MS=4500;
+          const require=(yes,message)=>{if(!yes)throw Error(message);};
+           function fixedGithubRead(token,transport=fetch){
+            require(typeof token==='string'&&token.length>=16&&token.length<=4096&&!/[\s\x00-\x1f\x7f]/u.test(token),'Missing approved GitHub reader credential');
+            // No caller-controlled target; exact repository and the observed endpoint
+            // family, numeric run/attempt ids and immutable SHA only. No other REST verb.
+            const pathRe=/^\/repos\/altsun\/manga-translator(?:\/git\/commits\/[a-f0-9]{40}|\/branches\/fork-main|\/actions\/runs\?head_sha=[a-f0-9]{40}&event=push&per_page=100|\/actions\/runs\/[1-9][0-9]*\/attempts\/[1-9][0-9]*\/jobs\?per_page=100|\/actions\/runs\/[1-9][0-9]*(?:\/artifacts\?per_page=100)?|\/actions\/artifacts\/[1-9][0-9]*|\/actions\/workflows\/release-attestation\.yml)?(?![\s\S])/u;
+            return async path=>{
+              require(typeof path==='string'&&pathRe.test(path),'Unexpected GitHub operation');
+              const target=API+path, signal=AbortSignal.timeout(TIMEOUT_MS);
+              let reader,abort;
+              try{
+                return await Promise.race([new Promise((_,reject)=>{abort=()=>reject(Error("Official GitHub observation timed out"));signal.addEventListener("abort",abort,{once:true});}), (async()=>{
+                const response=await transport(target,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',signal,
+                  headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28'}});
+                signal.throwIfAborted();
+                require(response?.status===200&&!response.redirected&&response.url===target&&response.body,'Official GitHub observation unavailable');
+                const ct=response.headers.get('content-type')??'';
+                require(/^application\/json(?:;.*)?$/iu.test(ct),'Non-JSON official response');
+                const length=response.headers.get('content-length');
+                require(length===null||/^(?:0|[1-9][0-9]{0,8})$/u.test(length)&&Number(length)<=MAX_BYTES,'Official response exceeds bound');
+                reader=response.body.getReader();let n=0;const chunks=[];
+                while(true){const {done,value}=await reader.read();signal.throwIfAborted();if(done)break;require(value instanceof Uint8Array&&value.length<=MAX_BYTES-n&&chunks.length<2048,'Official response exceeds bound');chunks.push(value);n+=value.length;}
+                require(n>0,'Empty official response');
+                // HTTP gzip may supply compressed Content-Length while Fetch supplies
+                // decoded bytes. The actual decoded-byte bound remains authoritative.
+                const bytes=new Uint8Array(n);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+                return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+                })()]);
+              }catch{throw Error('Official GitHub observation unavailable');}
+              finally{if(abort)signal.removeEventListener("abort",abort);if(reader){void reader.cancel().catch(()=>{});reader.releaseLock();}}
+            };
+          }
+
+          return fixedGithubRead;
+          })();
+          const recheckSignerCi = (()=>{
+          // Independently observe the latest exact-source CI identities at signer time.
+          // No checkout, candidate code, publication, or signing authority.
+          const repo='/repos/altsun/manga-translator',repoId=1469579118;
+          const lanes=Object.freeze({
+            ubuntu:{id:452272213,path:'.github/workflows/ci.yml',job:'Unit, verification, and static build'},
+            windows:{id:465186990,path:'.github/workflows/windows-ci.yml',job:'Windows unit, verification, and static build'},
+          });
+          const id=n=>Number.isSafeInteger(n)&&n>0;
+          const oid=s=>typeof s==='string'&&/^(?!0{40}$)[a-f0-9]{40}(?![\s\S])/u.test(s);
+          const need=(ok,reason)=>{if(!ok)throw Error(reason);};
+          const success=r=>r?.status==='completed'&&r.conclusion==='success';
+          function rows(body,key){
+            const list=body?.[key];need(Array.isArray(list)&&list.length>0&&list.length<=100&&body.total_count===list.length,'Incomplete CI listing');return list;
+          }
+           async function recheckSignerCi({sourceSha,sourceTree,subject,ubuntu,windows},get){
+            need(oid(sourceSha)&&oid(sourceTree)&&typeof subject==='string'&&/^chore\(release\): bump version to [0-9]+\.[0-9]+\.[0-9]+$/u.test(subject),'Invalid signer source');
+            for(const receipt of [ubuntu,windows])need(id(receipt?.runId)&&id(receipt?.attempt)&&id(receipt?.jobId),'Invalid CI handoff');
+            need(ubuntu.runId!==windows.runId&&ubuntu.jobId!==windows.jobId,'CI identity collision');
+            const identity=await get(repo);
+            need(identity?.id===repoId&&identity.full_name==='altsun/manga-translator'&&identity.private===false,'Wrong repository');
+            const commit=await get(repo+'/git/commits/'+sourceSha);
+            need(commit?.sha===sourceSha&&commit.tree?.sha===sourceTree&&commit.message?.split('\n')[0]===subject,'Wrong commit');
+            const path=repo+'/actions/runs?head_sha='+sourceSha+'&event=push&per_page=100';
+            async function window(){
+              const branch=await get(repo+'/branches/fork-main');
+              need(branch?.name==='fork-main'&&branch.protected===true&&branch.commit?.sha===sourceSha&&branch.commit?.commit?.tree?.sha===sourceTree,'Protected source moved');
+              const all=rows(await get(path),'workflow_runs'),ids=new Set(),selected={};
+              for(const r of all){
+                need(id(r.id)&&id(r.workflow_id)&&id(r.run_number)&&id(r.run_attempt)&&!ids.has(r.id)&&r.repository?.id===repoId&&r.head_repository?.id===repoId&&r.event==='push'&&r.head_branch==='fork-main'&&r.head_sha===sourceSha,'Wrong CI run scope');ids.add(r.id);
+                const lane=Object.values(lanes).find(x=>x.id===r.workflow_id);
+                need(lane?r.path===lane.path:!Object.values(lanes).some(x=>x.path===r.path),'Wrong CI workflow identity');
+              }
+              for(const [name,lane] of Object.entries(lanes)){
+                const list=all.filter(r=>r.workflow_id===lane.id);
+                need(list.length>0&&new Set(list.map(r=>r.run_number)).size===list.length,'Missing or duplicate CI lane');
+                const latest=list.reduce((a,b)=>a.run_number>b.run_number?a:b);
+                const receipt=name==='ubuntu'?ubuntu:windows;
+                need(success(latest)&&latest.id===receipt.runId&&latest.run_attempt===receipt.attempt,'Latest CI differs from approved build observation');
+                selected[name]=latest.run_number;
+              }
+              return selected;
+            }
+            const before=await window();
+            for(const [name,lane] of Object.entries(lanes)){
+              const receipt=name==='ubuntu'?ubuntu:windows;
+              const list=rows(await get(repo+'/actions/runs/'+receipt.runId+'/attempts/'+receipt.attempt+'/jobs?per_page=100'),'jobs');
+              const [job]=list;need(list.length===1&&job.id===receipt.jobId&&job.run_id===receipt.runId&&job.run_attempt===receipt.attempt&&job.head_sha===sourceSha&&job.name===lane.job&&success(job),'Wrong exact CI job');
+            }
+            const after=await window();
+            need(before.ubuntu===after.ubuntu&&before.windows===after.windows,'CI changed during observation');
+            return {result:'signer-ci-observation-only',signingApproved:false,publicationApproved:false};
+          }
+
+          return recheckSignerCi;
+          })();
+          const observeBuildArtifact = (()=>{
+          // Read-only same-run metadata binding for a *future* reviewed signer or
+          // independent consumer. This cannot grant authority or attest bytes.
+          const repo='/repos/altsun/manga-translator',repoId=1469579118;
+          const workflowFile='release-attestation.yml',workflowPath='.github/workflows/'+workflowFile;
+          const oid=x=>typeof x==='string'&&/^(?!0{40}$)[a-f0-9]{40}(?![\s\S])/u.test(x);
+          const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}(?![\s\S])/u.test(x);
+          const id=x=>Number.isSafeInteger(x)&&x>0;
+          const need=(ok,reason)=>{if(!ok)throw Error(reason);};
+          const succeeded=x=>x?.status==='completed'&&x.conclusion==='success';
+          const live=x=>x?.status==='in_progress'||succeeded(x);
+          function exactList(envelope,key,n){
+            const rows=envelope?.[key];need(Array.isArray(rows)&&envelope.total_count===n&&rows.length===n,'Incomplete or unexpected observed listing');return rows;
+          }
+           async function observeBuildArtifact(expected,get){
+            const {sourceSha,sourceTree,runId,artifactId,transportSha}=expected??{};
+            need(oid(sourceSha)&&oid(sourceTree)&&id(runId)&&id(artifactId)&&digest(transportSha),'Invalid expected build identity');
+            const workflow=await get(`${repo}/actions/workflows/${workflowFile}`);
+            need(id(workflow?.id)&&workflow.path===workflowPath&&workflow.state==='active','Wrong reviewed workflow identity');
+            const runPath=`${repo}/actions/runs/${runId}`;
+            const artifactPath=`${repo}/actions/artifacts/${artifactId}`;
+            async function current(){
+              const branch=await get(`${repo}/branches/fork-main`);
+              need(branch?.name==='fork-main'&&branch.protected===true&&branch.commit?.sha===sourceSha&&branch.commit?.commit?.tree?.sha===sourceTree,'Current protected source changed');
+              const run=await get(runPath);
+              need(run?.id===runId&&run.run_attempt===1&&run.workflow_id===workflow.id&&run.path===workflowPath&&run.repository?.id===repoId&&run.head_repository?.id===repoId&&run.head_branch==='fork-main'&&run.head_sha===sourceSha&&run.event==='push'&&live(run),'Wrong or failed original run');
+            }
+            await current();
+            const jobs=exactList(await get(`${runPath}/attempts/1/jobs?per_page=100`),'jobs',2);
+            for(const job of jobs)need(id(job?.id)&&job.run_id===runId&&job.run_attempt===1&&job.head_sha===sourceSha,'Wrong job identity');
+            const build=jobs.find(j=>j.name==='build'),attest=jobs.find(j=>j.name==='attest');
+            need(build&&attest&&build.id!==attest.id&&succeeded(build)&&live(attest),'Missing successful original build or active signer job');
+            function checked(a){
+              need(a?.id===artifactId&&a.name==='release-attestation-subject'&&a.expired===false&&id(a.size_in_bytes)&&a.size_in_bytes<=34*1024*1024&&a.digest===`sha256:${transportSha}`,'Wrong retained artifact record');
+              const run=a.workflow_run;need(run?.id===runId&&run.repository_id===repoId&&run.head_repository_id===repoId&&run.head_branch==='fork-main'&&run.head_sha===sourceSha,'Artifact does not belong to original source run');
+            }
+            const [listed]=exactList(await get(`${runPath}/artifacts?per_page=100`),'artifacts',1);checked(listed);
+            checked(await get(artifactPath));
+            await current();
+            return {result:'artifact-observation-only',sourceSha,sourceTree,runId,attempt:1,buildJobId:build.id,signerJobId:attest.id,artifactId,transportSha,signingApproved:false,publicationApproved:false};
+          }
+
+          return observeBuildArtifact;
+          })();
+          const runSignerObservation = (()=>{
+          // The hosted signer statically embeds these exact reviewed functions. It
+          // imports no candidate checkout, downloads no code, and grants no authority.
+          const need=(ok,reason)=>{if(!ok)throw Error(reason);};
+          const oid=s=>typeof s==='string'&&/^(?!0{40}$)[a-f0-9]{40}(?![\s\S])/u.test(s);
+          function number(s){
+            need(typeof s==='string'&&/^[1-9][0-9]*(?![\s\S])/u.test(s)&&Number.isSafeInteger(Number(s)),'Invalid handoff ID');
+            return Number(s);
+          }
+           async function runSignerObservation(env,get,version){
+            need(env.GITHUB_REPOSITORY==='altsun/manga-translator'&&env.GITHUB_REPOSITORY_ID==='1469579118'&&env.GITHUB_EVENT_NAME==='push'&&env.GITHUB_REF==='refs/heads/fork-main'&&env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.BUILD_ATTEMPT==='1'&&env.BUILD_RUN_ID===env.GITHUB_RUN_ID&&env.SOURCE_SHA===env.GITHUB_SHA&&oid(env.SOURCE_SHA)&&oid(env.SOURCE_TREE),'Wrong signer context');
+            need(/^\d+\.\d+\.\d+$/u.test(version)&&/^[a-f0-9]{64}(?![\s\S])/u.test(env.TRANSPORT_SHA??''),'Invalid version or digest');
+            const sourceSha=env.SOURCE_SHA,sourceTree=env.SOURCE_TREE;
+            const receipt=lane=>({runId:number(env[lane+'_RUN']),attempt:number(env[lane+'_ATTEMPT']),jobId:number(env[lane+'_JOB'])});
+            const ci={sourceSha,sourceTree,subject:'chore(release): bump version to '+version,ubuntu:receipt('UBUNTU'),windows:receipt('WINDOWS')};
+            const artifact={sourceSha,sourceTree,runId:number(env.BUILD_RUN_ID),artifactId:number(env.ARTIFACT_ID),transportSha:env.TRANSPORT_SHA};
+            await recheckSignerCi(ci,get);
+            await observeBuildArtifact(artifact,get);
+            await recheckSignerCi(ci,get);
+            return {result:'signer-live-observation-only',signingApproved:false,publicationApproved:false};
+          }
+
+          return runSignerObservation;
+          })();
+          try { await runSignerObservation(process.env,fixedGithubRead(process.env.GITHUB_TOKEN),'0.14.110');
+          console.log('Exact CI and artifact metadata observed; no additional authority.'); }
+          catch { console.error('Signer observation refused.'); process.exitCode=1; }
+          SIGNER_OBSERVE
+      - name: Validate handoff metadata before download
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          TRANSPORT_SHA: ${{ needs.build.outputs.transport-sha }}
+          SUBJECT_SHA: ${{ needs.build.outputs.subject-sha }}
+        run: |
+          python3 - <<'PY2'
+          import os, re
+          if not re.fullmatch(r'[1-9][0-9]*', os.environ['ARTIFACT_ID']):
+              raise ValueError('Expected exactly one artifact ID')
+          for k in ('TRANSPORT_SHA', 'SUBJECT_SHA'):
+              if not re.fullmatch(r'[a-f0-9]{64}', os.environ[k]):
+                  raise ValueError('Expected SHA-256')
+          PY2
+      - name: Download the exact same-run artifact without extraction
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release-attestation-download
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Inspect exact subject without executing candidate code
+        env:
+          TRANSPORT_SHA: ${{ needs.build.outputs.transport-sha }}
+          SUBJECT_SHA: ${{ needs.build.outputs.subject-sha }}
+          SOURCE_SHA: ${{ needs.build.outputs.source-sha }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          BUILD_RUN_ID: ${{ needs.build.outputs.run-id }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.run-attempt }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, io, os, re, stat, tarfile, zipfile
+          from pathlib import Path
+          def require(ok, msg):
+              if not ok:
+                  raise ValueError(msg)
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def digest(key):
+              v = os.environ[key]
+              require(re.fullmatch(r'[a-f0-9]{64}', v), 'Invalid digest')
+              return v
+          def positive(key):
+              require(re.fullmatch(r'[1-9][0-9]*', os.environ[key]), 'Invalid run or artifact ID')
+              return os.environ[key]
+          require(positive('ARTIFACT_ID') and positive('BUILD_RUN_ID') == positive('GITHUB_RUN_ID') and
+                  positive('BUILD_ATTEMPT') == positive('GITHUB_RUN_ATTEMPT') == '1', 'Run/attempt mismatch')
+          require(re.fullmatch(r'[a-f0-9]{40}', os.environ['SOURCE_SHA']) and
+                  os.environ['SOURCE_SHA'] == os.environ['GITHUB_SHA'], 'Source mismatch')
+          root = Path(os.environ['RUNNER_TEMP']) / 'release-attestation-download'
+          require(root.is_dir() and not root.is_symlink(), 'Invalid download directory')
+          files = list(root.iterdir())
+          require(len(files) == 1, 'Expected one transport ZIP')
+          p = files[0]
+          st = p.lstat()
+          require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= 34*1024*1024,
+                  'Invalid transport file')
+          data = p.read_bytes()
+          require(len(data) == st.st_size and sha(data) == digest('TRANSPORT_SHA'), 'Transport mismatch')
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              members = z.infolist()
+              require(len(members) == 1 and members[0].filename == 'manga-static.tar' and
+                      not members[0].is_dir() and 0 < members[0].file_size <= 34*1024*1024 and
+                      (members[0].external_attr >> 16 & 0o170000) in (0, stat.S_IFREG), 'Invalid transport layout')
+              subject = z.read(members[0])
+          require(sha(subject) == digest('SUBJECT_SHA'), 'Subject digest mismatch')
+          with tarfile.open(fileobj=io.BytesIO(subject), mode='r:') as archive:
+              names = []; total = 0; entries = []
+              for member in archive:
+                  name = member.name
+                  require(member.isreg() and not member.pax_headers and member.mode == 0o644 and
+                          member.mtime == member.uid == member.gid == 0 and member.size <= 8*1024*1024 and
+                          (name in ('index.html','_headers') or re.fullmatch(r'(src|vendor)/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}', name)) and
+                          not name.endswith('.'), 'Invalid TAR member')
+                  total += member.size
+                  names.append(name)
+                  require(member.size >= 0 and member.uname == member.gname == '', 'Noncanonical TAR metadata')
+                  entries.append((name, archive.extractfile(member).read()))
+                  require(total <= 32*1024*1024 and len(names) <= 128, 'Archive limit')
+              require(names == sorted(names) and len(set(n.lower() for n in names)) == len(names) and
+                      {'index.html','_headers','src/build-info.js','src/version.js'} <= set(names), 'Invalid member inventory')
+              require(archive.extractfile('src/build-info.js').read() ==
+                      ('export const BUILD_COMMIT = "' + os.environ['SOURCE_SHA'] + '";\n').encode(), 'Build stamp mismatch')
+          canonical = io.BytesIO()
+          with tarfile.open(fileobj=canonical, mode='w:', format=tarfile.USTAR_FORMAT) as out:
+              for name, data in entries:
+                  m = tarfile.TarInfo(name); m.mode = 0o644; m.size = len(data)
+                  m.uid = m.gid = m.mtime = 0
+                  out.addfile(m, io.BytesIO(data))
+          require(canonical.getvalue() == subject, 'Noncanonical TAR bytes')
+          target = Path(os.environ['RUNNER_TEMP']) / 'release-attestation-checked'
+          target.mkdir(mode=0o700)
+          with (target/'manga-static.tar').open('xb') as out:
+              out.write(subject)
+          PY
+      - name: Attest the inspected inner archive only
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/release-attestation-checked/manga-static.tar
