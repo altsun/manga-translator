@@ -27,7 +27,7 @@ export function generateAutomaticCandidate(){
   y=once(y,"          try { await runSignerObservation(process.env,fixedGithubRead(process.env.GITHUB_TOKEN),'0.14.110');",[
     "          // The extra dormant publisher must be independently enumerated; never silently ignore another job.",
     "          const get=fixedGithubRead(process.env.GITHUB_TOKEN);",
-    ...projectSignerJobs.toString().split('\n').map(line=>'          '+line),
+    ...projectSignerJobs.toString().replaceAll('\r\n','\n').split('\n').map(line=>'          '+line),
     "          const projected=projectSignerJobs(get,process.env);",
     "          try { await runSignerObservation(process.env,projected,process.env.RELEASE_VERSION);"
   ].join('\n'));

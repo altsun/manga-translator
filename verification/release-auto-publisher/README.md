@@ -150,3 +150,11 @@ Relevant official docs:
 - https://developers.cloudflare.com/api/pages/deployments/methods/rollback/
 - https://cli.github.com/manual/gh_attestation_verify
 - https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
+
+### Independent review follow-up: credential isolation, concurrency, CRLF
+
+The first exact-head independent Astra L4 review (PR #75, `adcce9067c59abbc565eb2826bd208569d9bcde3`) blocked three issues; Windows CI 51969673276 also failed the generated-workflow equality test (Ubuntu 51969673271 passed).
+
+- `node verification/release-attestation-workflow/check-candidate-qualification.mjs`: child environment is an explicit OS-essential allowlist plus fresh isolated home/config. A real Git/planner-descendant canary under synthetic secret markers observed 62 child invocations, all credential-absent; the synthetic Node preload did not execute. The direct allowlist oracle also runs on Windows. Mutating only `const env=qualificationChildEnvironment(process.env,dir,empty);` to the former broad parent copy (excluding only `GIT_*`) fails the real child-canary assertion. No actual credential was used. This is a process environment proof, not a claim that the provider authorization itself is project-only.
+- `node --test test/release-auto-live-publisher.test.js`: a synchronized competing invocation on the same adapter now consumes the attempt atomically after the awaited preflight; exactly one upload, one rejection. The actual mutation removing the second check causes two uploads in the synthetic adapter and is rejected by the independent expected call count. Six actual transaction guard mutations plus the 512 bounded states remain covered, with no real provider write.
+- `node verification/release-auto-publisher/generate-candidate.mjs --check` and `node --test test/release-auto-workflow.test.js`: normalize only physical CRLF at the workflow source/embedded function boundary. A disposable copy with physical CRLF for the generated YAML, generator, signer projection and test module passed both checks, preserving exact generated LF bytes. Hosted Windows CI on the new signed HEAD is still required.

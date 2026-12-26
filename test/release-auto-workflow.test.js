@@ -32,7 +32,8 @@ test('automatic signer third-job admission and exact projection, literal negativ
     [jobs[0],{...jobs[1],name:'build'},jobs[2]]])await assert.rejects(invoke(rows));
 });
 test('generated workflow has dual activation, last-step credential and no version pin',async()=>{
-  const y=readFileSync(new URL('../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
+  const raw=readFileSync(new URL('../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
+  const y=raw.replaceAll('\r\n','\n');
   const {generateAutomaticCandidate}=await import('../verification/release-auto-publisher/generate-candidate.mjs');
   const check=active=>{
     assert.equal(active,generateAutomaticCandidate());
@@ -50,6 +51,9 @@ test('generated workflow has dual activation, last-step credential and no versio
     assert.match(publisher,/run: node verification\/release-auto-publisher\/live-publisher.mjs/u);
   };
   check(y);
+  // Git for Windows may physically check out CRLF. Normalize the transport
+  // only; the generated LF workflow remains compared byte-for-byte.
+  check(y.replaceAll('\n','\r\n').replaceAll('\r\n','\n'));
   for(const [before,after] of [
     ["vars.MANGA_RELEASE_AUTOMATION_ENABLED == 'true'","true"],
     ['environment: manga-release-production','environment: other'],

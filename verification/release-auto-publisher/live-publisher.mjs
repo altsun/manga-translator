@@ -29,6 +29,7 @@ export async function executeOnePublication({sourceSha,candidateDigest,baseline,
   need(oid(sourceSha)&&hex(candidateDigest)&&hex(baselineDigest)&&uuid(baseline?.id)&&baseline.sha!==sourceSha&&!runOnce.has(io),'Invalid or used release attempt');
   const pre=await io.preflight();
   need(sameDeployment(pre.canonical,baseline)&&pre.candidateAbsent===true&&pre.uncertainPredecessor===false&&equal(pre.rows,initialRows),'Release precondition changed');
+  need(!runOnce.has(io),'Release attempt already consumed');
   runOnce.add(io);
   try{await io.upload();}catch{return {result:'upload-unconfirmed-hold',attempts:1,rollbacks:0};}
   let post;

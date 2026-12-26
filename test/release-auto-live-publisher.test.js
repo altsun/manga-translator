@@ -28,16 +28,25 @@ test('512 bounded state combinations: independent upload and rollback authority 
   }
   assert.equal(accepts,32);assert.equal(denies,480);assert.equal(rolls,1);
 });
+test('concurrent preflights on one adapter consume the attempt exactly once',async()=>{
+  const {calls,io}=fixture('success');
+  const both=await Promise.allSettled([executeOnePublication(args,io),executeOnePublication(args,io)]);
+  assert.equal(both.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(both.filter(r=>r.status==='rejected').length,1);
+  assert.equal(calls.filter(x=>x==='upload').length,1);
+});
 test('actual final transaction mutation controls (six intended guard removals)',async()=>{
   const {readFileSync}=await import('node:fs');
   const moduleUrl=new URL('../verification/release-auto-publisher/live-publisher.mjs',import.meta.url);
   const original=readFileSync(moduleUrl,'utf8');
   const source=original.replace(/from '(\.\.?\/[^']+)'/gu,(_,rel)=>`from '${new URL(rel,moduleUrl).href}'`).replace(/^if\(process\.argv\[1\].*$/mu,'// Mutation transport does not invoke the hosted entrypoint.');
-  const mutations=[['pre.candidateAbsent===true','true','duplicate','upload'],['pre.uncertainPredecessor===false','true','uncertain','upload'],['post.uniqueNewCandidate!==true','false','ambiguous','published-verified'],['!sameDeployment(preRollback?.canonical,candidate)','false','rollback-moved','rollback'],['!known(post.public)||!known(post.immutable)','false','unknown-content','rollback'],['!runOnce.has(io)','true','success','second-upload']];
+  const mutations=[['pre.candidateAbsent===true','true','duplicate','upload'],['pre.uncertainPredecessor===false','true','uncertain','upload'],['post.uniqueNewCandidate!==true','false','ambiguous','published-verified'],['!sameDeployment(preRollback?.canonical,candidate)','false','rollback-moved','rollback'],['!known(post.public)||!known(post.immutable)','false','unknown-content','rollback'],["need(!runOnce.has(io),'Release attempt already consumed');","need(true,'Release attempt already consumed');",'success','second-upload']];
   for(const [old,replacement,mode,observable] of mutations){
     assert.equal(source.split(old).length,2,`mutation target ${old}`);
     const mutant=await import('data:text/javascript;base64,'+Buffer.from(source.replace(old,replacement)).toString('base64'));
-    const {calls,io}=fixture(mode);const result=await mutant.executeOnePublication(args,io);
-    if(observable==='published-verified')assert.equal(result.result,observable);else if(observable==='second-upload'){await mutant.executeOnePublication(args,io);assert.equal(calls.filter(x=>x==='upload').length,2);}else assert.ok(calls.includes(observable),`surviving ${old}`);
+    const {calls,io}=fixture(mode);
+    if(observable==='second-upload'){await Promise.all([mutant.executeOnePublication(args,io),mutant.executeOnePublication(args,io)]);assert.equal(calls.filter(x=>x==='upload').length,2);continue;}
+    const result=await mutant.executeOnePublication(args,io);
+    if(observable==='published-verified')assert.equal(result.result,observable);else assert.ok(calls.includes(observable),`surviving ${old}`);
   }
 });
