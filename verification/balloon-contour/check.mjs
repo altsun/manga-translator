@@ -331,12 +331,19 @@ try {
   // Mutate the actual render module, not the oracle. Rewrite its local
   // module specifiers to absolute file URLs only for the in-memory imports.
   const renderUrl = new URL("../../src/render.js", import.meta.url);
-  const renderSource = readFileSync(renderUrl, "utf8");
-  async function mutant(old, replacement) {
-    assert.ok(renderSource.includes(old), "mutation is non-vacuous");
-    const code = renderSource.replace(old, replacement).replace(
+  // Git for Windows may check out CRLF. Canonicalize only source line endings
+  // before exact literal mutation matching; semantic targets remain identical.
+  const lf = source => source.replaceAll("\r\n", "\n");
+  const renderSource = lf(readFileSync(renderUrl, "utf8"));
+  const sourceVariants = new Map([["LF", renderSource], ["CRLF", renderSource.replaceAll("\n", "\r\n")]]);
+  assert.notEqual(sourceVariants.get("LF"), sourceVariants.get("CRLF"));
+  assert.equal(lf(sourceVariants.get("CRLF")), renderSource);
+  async function mutant(source, form, old, replacement) {
+    const canonical = lf(source);
+    assert.equal(canonical.split(old).length, 2, "mutation is non-vacuous and unique");
+    const code = canonical.replace(old, replacement).replace(
       /from "(\.\/[^"]+)"/g, (_, specifier) => `from "${new URL(specifier, renderUrl)}"`);
-    return (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)).computeLayout;
+    return (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}#${form}`)).computeLayout;
   }
   const mutations = [
     [ "if (!frame || (page && !expansionClear(region, frame, page, titles))) return baseline;",
@@ -347,16 +354,21 @@ try {
     [ "if (parts.some(part => conflicts(placedFrameBounds(other, part, part.placement)))) return false;",
       "", [strip, remote], new Map([[remote, title]]) ],
   ];
-  for (const [old, replacement, regions, titles] of mutations) {
-    const changed = await mutant(old, replacement);
-    assert.throws(() => comparePage(changed, regions, true, titles), /page conflict keeps exact legacy layout/);
+  const potentialTarget = `if (possible && conflicts(placedFrameBounds(other, possible,
+        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;`;
+  assert.ok(renderSource.includes(potentialTarget), "original multiline target is present");
+  assert.equal(sourceVariants.get("CRLF").includes(potentialTarget), false,
+    "negative control: the old raw LF-only matcher misses the CRLF multiline target");
+  for (const [form, source] of sourceVariants) {
+    for (const [old, replacement, regions, titles] of mutations) {
+      const changed = await mutant(source, form, old, replacement);
+      assert.throws(() => comparePage(changed, regions, true, titles), /page conflict keeps exact legacy layout/);
+    }
+    const skipPotential = await mutant(source, form, potentialTarget, "");
+    assert.throws(() => assert.deepEqual(skipPotential(a, 24, pageFor([a, b])), legacyLayout(a)), assert.AssertionError);
   }
-  const skipPotential = await mutant(
-    `if (possible && conflicts(placedFrameBounds(other, possible,
-        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;`, "");
-  assert.throws(() => assert.deepEqual(skipPotential(a, 24, pageFor([a, b])), legacyLayout(a)), assert.AssertionError);
   console.log(`PASS: ${pageWorlds} page reservation worlds (${admitted} admitted, ${blocked} blocked),` +
-    " shared, distinct, placed/rotated, table-fragment, unbounded-text and potential-frame controls; 5 actual mutants rejected.");
+    " shared, distinct, placed/rotated, table-fragment, unbounded-text and potential-frame controls; 5 unique actual mutants rejected in LF and CRLF (10 executions).");
   console.log(`PASS: ${cases} balloon layout cases (${expanded} expanded; font sizes ` +
     `${[...sizes].sort((a, b) => a - b).join(", ")} px), legacy parity, frame/contour oracles, ` +
     "readable-size controls and negative controls rejected.");

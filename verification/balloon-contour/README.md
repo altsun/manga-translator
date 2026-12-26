@@ -165,3 +165,29 @@ receipt and is not counted; the final explicit receipt succeeded, exit 0.
 See `page-reservation-receipt.json` for exact evaluated source hashes,
 counts and synthetic pixel bounds. No real manga, deployment, version bump
 or full application/browser workflow claim.
+
+
+### Verifier portability follow-up
+
+Windows CI [51963783459](https://github.com/altsun/manga-translator/actions/runs/51963783459)
+found that the exact multiline potential-frame mutation target used LF while
+Git for Windows checked out CRLF. Reproduced the original failure with the
+exact original verifier and a physical CRLF copy of the reviewed render
+source. Only source line endings are canonicalized before matching; every
+literal mutation target must occur exactly once, never skipped or widened.
+The verifier now independently instantiates and executes each of the five
+actual mutants for both LF and CRLF (ten executions; five unique mutants).
+The old raw LF-only matcher is an explicit failing control on the multiline
+CRLF source.
+
+Node 24.24.0: corrected verifier executed against separate physical LF and
+CRLF copies of the exact reviewed render source, with byte-identical receipt
+output; 216 page worlds (162 admitted / 54 blocked), 29 ellipse cases (14
+expanded), and every mutant rejected in both forms. Native Windows existing
+Node 26.13.0 also passed this narrow verifier on the physical CRLF checkout
+(548 CRLF lines; outside project Node engine, not a full Windows acceptance).
+Full cloud Node 24 suite 292/292, formal and Pages preparation all exit zero.
+See the `verifier_line_endings_followup` field in the versioned receipt.
+No production source, browser harness, dependency or version changed; the
+previous native PNG/DOM receipt retains its original evaluated tree and
+source hashes rather than claiming an additional browser execution.

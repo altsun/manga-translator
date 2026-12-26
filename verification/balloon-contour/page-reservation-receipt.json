@@ -152,5 +152,51 @@
     "test/balloon-expansion-preview.test.js": "2561dcbe9f5b26de0de86ea59a25ab2d1ee8b2b76a8e2d53107cc962c291642e",
     "verification/balloon-contour/check.mjs": "7350542690c285fa024e15e373818c46e89fce5da183b7da234a94051b226efa",
     "verification/balloon-contour/shared-page-browser.mjs": "90d0e8ab7ab79e5278bd3b56a7f95f18e4e9917cd112c7eff35d28a24cdf22af"
+  },
+  "verifier_line_endings_followup": {
+    "corrected_physical_lf_and_crlf": {
+      "admitted": 162,
+      "blocked": 54,
+      "both_exit": 0,
+      "ellipse_cases": 29,
+      "ellipse_expanded": 14,
+      "identical_output_sha256": "243631ebd1aabb8100f2d5d710273f65b6fc6cca23f48e2aea1189acea8f8c9e",
+      "mutant_executions_per_check": 10,
+      "node": "24.24.0",
+      "page_worlds": 216,
+      "unique_mutants": 5
+    },
+    "evaluated_verifier_tree": "65369090b59f99ceb325026b422eda1b8694ad8b",
+    "full_cloud": {
+      "fail": 0,
+      "formal_exit": 0,
+      "formal_log_sha256": "88970664575847db177b358ee866474122b1495afd5c1cbad4a18503733dd6eb",
+      "node": "24.24.0",
+      "prepare_pages_exit": 0,
+      "skip": 0,
+      "unit_log_sha256": "fe8e1729cd93e064ff44fbdfaa41a11fd8f958db3db9528788b8e7e5dbee6b9b",
+      "unit_pass": 292
+    },
+    "native_windows_verifier": {
+      "exit": 0,
+      "node": "26.13.0 (narrow verifier control only; outside project engine)",
+      "physical_crlf_count": 548,
+      "same_counts": true
+    },
+    "new_check_sha256": "4e4a64ae574a185b289df693b069fd392bfa266e3195b91a9d1ab964c35aefbb",
+    "original_ci_failure": {
+      "job": 160662793360,
+      "reason": "mutation is non-vacuous (multiline LF literal against CRLF source)",
+      "run": 51963783459
+    },
+    "original_verifier_crlf_reproduction": {
+      "exit_nonzero": true,
+      "log_sha256": "25b4f31698945c039af615c38d8eb758707e3fc1f1888119631626124e8da295",
+      "reason": "mutation is non-vacuous"
+    },
+    "parent": "e142a6b0220dbf1d8ea969e4540e5913c0ffd84a",
+    "physical_crlf_fixture_sha256": "9c5a6934e510886a59b0e2484b2a44f29cd343595b4f420dbcb974362404c956",
+    "production_render_lf_sha256": "f1de4fffa463fae58909862fa08714eb88900635514b3bc3a39dcefc690a2b58",
+    "scope": "Canonicalize source CRLF only before exact, unique literal mutations; each of five mutants executed for LF and CRLF. No production, browser harness, lock or version change. Original native receipt remains bound to its original evaluated tree; this follow-up only updates the verifier and documentation."
   }
 }
