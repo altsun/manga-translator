@@ -56,9 +56,11 @@ frame:
   4 px), and must have area greater than the original region rectangle.
 - The original region must be at least 90% contained by the bubble. This
   avoids moving unrelated text into a nearby balloon.
-- The same eligibility gates as the base contour apply, so fixed-size, manual
-  size, outline, non-centered, rotated, quad, manual-placement and non-bubble
-  text are never expanded.
+- The shared style and geometry gates apply, so fixed-size, manual size,
+  outline, non-centered, rotated, quad, manual-placement and non-bubble text
+  are never expanded. The base contour's 85%-of-bubble-width, 28 px width and
+  24 px height floors are deliberately not required for expansion: small or
+  narrow source boxes are exactly the cases this fallback targets.
 - The candidate reuses the detected bubble's full ellipse, centered on the
   complete frame. Each line still has the contour's 4 px horizontal glyph
   clearance and is capped by the inset frame width. This keeps the curved
