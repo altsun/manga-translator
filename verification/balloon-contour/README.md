@@ -100,3 +100,68 @@ The browser check renders Vietnamese synthetic bubbles through the real
 page dimensions, reports the chosen expanded frames and font sizes, measures
 actual font bounds against per-line allowances, and checks that no dark glyph
 pixel touches the clipping-frame boundary.
+
+
+## Page reservation correction
+
+Risk L2. A valid stored page can contain two disjoint text strips referring to
+the same detected balloon, even though detection ordinarily groups them.
+The isolated layout alone cannot decide whether the unused balloon area is
+available. At page render time, the candidate expanded frame is checked
+against each peer's source rectangle/polygon bounds (including kept and
+untranslated regions), its actual page-clamped/rotated/scaled writing frame
+and any table fragments, and its possible expansion frame. Positive-area
+intersection blocks expansion and preserves the exact legacy fit. Touching
+edges are not overlap. Potential expanded frames reserve space conservatively,
+even if another layout would ultimately not expand; a fixed-size translated
+peer can emit unbounded Canvas text, so the page conservatively keeps legacy
+layouts in that case. This is not a repair for pre-existing intentional
+overlap or arbitrary glyph overhang. It is order-independent and admits
+singleton/disjoint bubbles. Stored region, source mask, guide and archive
+geometry remain unchanged.
+
+Canvas export, DOM preview and the active overflow notice pass the same page
+and table plan to the shared renderer guard. Drag/resize refresh re-evaluates
+peer previews as well as the edited region, since another region can gain or
+lose the right to expand without changing its own geometry.
+
+The existing independent ellipse oracle is extended with 216 integer-cell
+reservation worlds (162 permitted / 54 denied), literal shared, distinct,
+manually placed/rotated, table-fragment, kept/untranslated, unbounded text
+and potential-frame-only controls, and 5 targeted actual render mutants.
+A separate actual DOM refresh witness rejects the old stale-peer mutation.
+The original 29 layout / 14 expansion cases remain green. Reproduce:
+
+```sh
+node verification/balloon-contour/check.mjs
+node --test test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js
+node verification/translation-display/check.mjs
+node verification/region-guides/check.mjs
+node verification/translation-placement/check.mjs
+npm test
+npm run verify:formal
+node scripts/prepare-pages.mjs
+```
+
+Cloud Node 24.24.0: targeted 12/12, npm test 292/292 (0 failures/skips),
+formal and Pages preparation exit 0. Exact package lock was unchanged and
+the existing lock-matching dependencies were reused offline.
+
+Native synthetic witness, existing Windows Chrome 159.0.8154.113 with
+disposable profile and localhost-only test transport (no driver or download):
+
+```powershell
+$env:CHROME_BINARY = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+node verification/balloon-contour/shared-page-browser.mjs
+```
+
+The harness used existing Node 26.13.0 solely to serve the loopback fixture,
+outside the project's Node 24 engine (not full Node acceptance); the actual
+PNG renderer and DOM preview executed in native Chrome. Both shared strips
+retain separate 88×32 clips and distinct red/blue ink pixels; the disjoint
+pair both retain the 77×158 bubble frames. Both exports are 1600×400 and
+preserve stored geometry. The initial dump-DOM attempt returned a pending
+receipt and is not counted; the final explicit receipt succeeded, exit 0.
+See `page-reservation-receipt.json` for exact evaluated source hashes,
+counts and synthetic pixel bounds. No real manga, deployment, version bump
+or full application/browser workflow claim.

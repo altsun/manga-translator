@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { defaultStyle, fitText } from "../../src/regions.js";
 import { balloonLayoutBox } from "../../src/reconstruct-cleanup.js";
 
@@ -255,6 +256,107 @@ try {
   assert.equal(Object.hasOwn(validate(readableRegion), "frame"), false,
     "text already at the preferred size never expands");
   cases++;
+  // Page reservation oracle: enumerate integer pixel cells in the fixture's
+  // independently known safe frame (1254..1330, 43..200). A positive-area
+  // source/placed rectangle conflict is equivalent to a shared cell in this
+  // integer, axis-aligned domain; edge contact alone is not a shared cell.
+  const strip = {
+    id: "a", cls: "text_bubble", shape: "rect", x: 1251, y: 106, w: 88, h: 32,
+    bubble: { x: 1247, y: 28, w: 91, h: 188 }, text: "TÊN TEN!!",
+    style: { ...defaultStyle(24), autoFit: true },
+  };
+  const singleton = validate(strip);
+  const legacy = legacyLayout(strip);
+  assert.ok(singleton.frame && singleton.size > legacy.size, "non-vacuous expansion witness");
+  function pageFor(regions) { return { width: 1600, height: 400, regions }; }
+  const cellOracle = (x, y, w, h) => {
+    for (let i = x; i < x + w; i++) for (let j = y; j < y + h; j++)
+      if (i >= 1254 && i <= 1330 && j >= 43 && j <= 200) return true;
+    return false;
+  };
+  let pageWorlds = 0, admitted = 0, blocked = 0;
+  function comparePage(implementation, regions, expected, titles) {
+    const actual = implementation(strip, PREFERRED, pageFor(regions), titles);
+    assert.deepEqual(actual, expected ? legacy : singleton,
+      expected ? "page conflict keeps exact legacy layout" : "clear page retains exact expanded layout");
+  }
+  for (const x of [1244, 1254, 1264, 1321, 1331, 1341])
+  for (const y of [33, 43, 53, 191, 201, 211])
+  for (const kind of ["translated", "kept", "untranslated"])
+  for (const reverse of [false, true]) {
+    const other = { id: "b", cls: "text_free", shape: "rect", x, y, w: 10, h: 10,
+      text: kind === "untranslated" ? "" : "hi",
+      style: { ...defaultStyle(24), autoFit: true, keep: kind === "kept" } };
+    const conflict = cellOracle(x, y, 10, 10);
+    comparePage(computeLayout, reverse ? [other, strip] : [strip, other], conflict);
+    pageWorlds++;
+    if (conflict) blocked++; else admitted++;
+  }
+  assert.equal(pageWorlds, 216);
+  assert.ok(admitted > 0 && blocked > 0, "both the conflict and admission domains are reachable");
+
+  const shared = { ...strip, id: "b", y: 146, text: "TÊN TIN!!" };
+  const far = { ...shared, x: shared.x - 300, bubble: { ...shared.bubble, x: shared.bubble.x - 300 } };
+  const remote = { id: "remote", cls: "text_free", shape: "rect", x: 20, y: 20, w: 20, h: 20,
+    text: "hi", style: { ...defaultStyle(24), autoFit: true } };
+  const pinned = { ...remote, translationPosition: { x: 1280, y: 80 } };
+  const rotated = { ...remote, w: 70, h: 10, rot: 90, translationPosition: { x: 1280, y: 30 } };
+  const title = { fragments: [
+    { w: 12, h: 12, placement: { x: 1280, y: 80, scale: 1 } },
+    { w: 12, h: 12, placement: { x: 40, y: 40, scale: 1 } },
+  ] };
+  const freeText = { ...remote, style: { ...remote.style, autoFit: false } };
+  // These two source strips are independently disjoint from each other's
+  // possible frames. Only the two candidate frame interiors overlap.
+  const a = { ...strip, id: "potential-a", y: 46, bubble: { ...strip.bubble, y: 0 } };
+  const b = { ...strip, id: "potential-b", y: 300, bubble: { ...strip.bubble, y: 150 } };
+  assert.ok(computeLayout(a, 24).frame && computeLayout(b, 24).frame, "both potential expansions improve alone");
+  for (const regions of [[a, b], [b, a]]) {
+    assert.deepEqual(computeLayout(a, 24, pageFor(regions)), legacyLayout(a));
+    assert.deepEqual(computeLayout(b, 24, pageFor(regions)), legacyLayout(b));
+  }
+  for (const [other, conflict, titles] of [
+    [shared, true], [far, false], [pinned, true], [rotated, true],
+    [remote, true, new Map([[remote, title]])], [freeText, true], [remote, false],
+  ]) for (const regions of [[strip, other], [other, strip]]) {
+    comparePage(computeLayout, regions, conflict, titles);
+  }
+  assert.deepEqual(computeLayout(strip, 24, pageFor([strip])), singleton);
+  assert.deepEqual(computeLayout(shared, 24, pageFor([strip, shared])), legacyLayout(shared));
+  assert.ok(computeLayout(far, 24, pageFor([strip, far])).frame);
+  const before = JSON.stringify([strip, shared, far]);
+  computeLayout(strip, 24, pageFor([strip, shared, far]));
+  assert.equal(JSON.stringify([strip, shared, far]), before);
+
+  // Mutate the actual render module, not the oracle. Rewrite its local
+  // module specifiers to absolute file URLs only for the in-memory imports.
+  const renderUrl = new URL("../../src/render.js", import.meta.url);
+  const renderSource = readFileSync(renderUrl, "utf8");
+  async function mutant(old, replacement) {
+    assert.ok(renderSource.includes(old), "mutation is non-vacuous");
+    const code = renderSource.replace(old, replacement).replace(
+      /from "(\.\/[^"]+)"/g, (_, specifier) => `from "${new URL(specifier, renderUrl)}"`);
+    return (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)).computeLayout;
+  }
+  const mutations = [
+    [ "if (!frame || (page && !expansionClear(region, frame, page, titles))) return baseline;",
+      "if (!frame) return baseline;", [strip, shared], undefined ],
+    [ "if (conflicts(regionBounds(other))) return false;", "", [strip, { ...shared, text: "", style: { ...shared.style, keep: true } }], undefined ],
+    [ "if (conflicts(placedFrameBounds(other, regionSize(other), pageTranslationPlacement(other, page)))) return false;",
+      "", [strip, pinned], undefined ],
+    [ "if (parts.some(part => conflicts(placedFrameBounds(other, part, part.placement)))) return false;",
+      "", [strip, remote], new Map([[remote, title]]) ],
+  ];
+  for (const [old, replacement, regions, titles] of mutations) {
+    const changed = await mutant(old, replacement);
+    assert.throws(() => comparePage(changed, regions, true, titles), /page conflict keeps exact legacy layout/);
+  }
+  const skipPotential = await mutant(
+    `if (possible && conflicts(placedFrameBounds(other, possible,
+        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;`, "");
+  assert.throws(() => assert.deepEqual(skipPotential(a, 24, pageFor([a, b])), legacyLayout(a)), assert.AssertionError);
+  console.log(`PASS: ${pageWorlds} page reservation worlds (${admitted} admitted, ${blocked} blocked),` +
+    " shared, distinct, placed/rotated, table-fragment, unbounded-text and potential-frame controls; 5 actual mutants rejected.");
   console.log(`PASS: ${cases} balloon layout cases (${expanded} expanded; font sizes ` +
     `${[...sizes].sort((a, b) => a - b).join(", ")} px), legacy parity, frame/contour oracles, ` +
     "readable-size controls and negative controls rejected.");

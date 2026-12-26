@@ -132,7 +132,57 @@ export function layoutFrameRegion(region, layout) {
   return { ...region, x: frame.x, y: frame.y, w: frame.w, h: frame.h };
 }
 
-export function computeLayout(region, preferredSize) {
+// Bound the rendered writing rectangle after page clamping, scaling and rotation.
+function placedFrameBounds(region, frame, placement) {
+  if (!placement) return null;
+  const angle = regionAngleDeg(region) * Math.PI / 180;
+  const w = placement.scale * (Math.abs(Math.cos(angle)) * frame.w + Math.abs(Math.sin(angle)) * frame.h);
+  const h = placement.scale * (Math.abs(Math.sin(angle)) * frame.w + Math.abs(Math.cos(angle)) * frame.h);
+  return { x: placement.x - w / 2, y: placement.y - h / 2, w, h };
+}
+
+function finiteFrame(box) {
+  return box && [box.x, box.y, box.w, box.h, box.x + box.w, box.y + box.h]
+    .every(Number.isFinite) && box.w > 0 && box.h > 0;
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w &&
+    a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+// A page-wide conservative reservation: another region's source, placed
+// writing frame (including table fragments), or possible balloon expansion
+// may claim these pixels. Refuse both potential expansions on overlap rather
+// than selecting an order-dependent winner. Kept/untranslated source boxes
+// also reserve space; unbounded fixed-size Canvas text disables expansion.
+function expansionClear(region, frame, page, titles) {
+  if (!Array.isArray(page.regions) || !page.regions.includes(region)) return false;
+  const projected = layoutFrameRegion(region, { frame });
+  const candidate = placedFrameBounds(region, frame, pageTranslationPlacement(projected, page));
+  if (!finiteFrame(candidate)) return false;
+  const conflicts = box => !finiteFrame(box) || overlaps(candidate, box);
+  for (const other of page.regions) {
+    if (other === region) continue;
+    if (conflicts(regionBounds(other))) return false;
+    if (other.style?.keep || !other.text) continue;
+    if (!other.style?.autoFit) return false;
+    const title = titles?.get(other);
+    const parts = title?.fragments ?? (title ? [title] : []);
+    if (parts.length) {
+      if (parts.some(part => conflicts(placedFrameBounds(other, part, part.placement)))) return false;
+    } else {
+      if (conflicts(placedFrameBounds(other, regionSize(other), pageTranslationPlacement(other, page)))) return false;
+      const size = regionSize(other);
+      const possible = balloonExpansionFrame(other, size.w, size.h);
+      if (possible && conflicts(placedFrameBounds(other, possible,
+        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;
+    }
+  }
+  return true;
+}
+
+export function computeLayout(region, preferredSize, page, titles) {
   const ctx = getMeasureCtx();
   const { w: width, h: height } = regionSize(region);
   const { w, h } = balloonLayoutBox(region, width, height);
@@ -152,7 +202,7 @@ export function computeLayout(region, preferredSize) {
   const readable = Math.max(7, Math.ceil(Math.min(preferred, 160) * AUTO_FIT_HYPHEN_RATIO));
   if (!baseline.overflow && baseline.size >= readable) return baseline;
   const frame = balloonExpansionFrame(region, width, height);
-  if (!frame) return baseline;
+  if (!frame || (page && !expansionClear(region, frame, page, titles))) return baseline;
   let best = baseline;
   const consider = (candidate) => {
     if (!candidate || candidate.overflow) return;
@@ -453,7 +503,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
   }
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
-  const page = { width: W, height: H };
+  const page = { width: W, height: H, regions };
   const hidden = nestedLabelDuplicates(regions);
   const titles = tableTitleLayouts(regions.filter(r => !hidden.has(r)), page, preferredSize);
   for (const r of regions) {
@@ -462,7 +512,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
     if (title?.fragments) {
       for (const fragment of title.fragments) drawRegionText(ctx, r, fragment.layout, fragment.placement, fragment);
     } else {
-      const layout = title?.layout ?? computeLayout(r, preferredSize);
+      const layout = title?.layout ?? computeLayout(r, preferredSize, page, titles);
       drawRegionText(ctx, r, layout,
         title?.placement ?? pageTranslationPlacement(layoutFrameRegion(r, layout), page), title);
     }

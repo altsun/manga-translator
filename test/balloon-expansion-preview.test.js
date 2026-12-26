@@ -50,7 +50,7 @@ const shortTopStrip = {
 };
 
 test("DOM preview uses the expanded frame size and bubble-centred placement", () => {
-  const node = translatedPreview(shortTopStrip, 1, page);
+  const node = translatedPreview(shortTopStrip, 1, { ...page, regions: [shortTopStrip] });
   assert.ok(node);
   assert.ok(node.args.layout.frame, "the preview receives the expanded layout");
   assert.equal(node.args.w, 77);
@@ -67,7 +67,7 @@ test("DOM preview and canvas share the tall-bubble contour frame too", () => {
     text: "CẬU ĐI VỚI TÔI MỘT LÁT ĐƯỢC KHÔNG?",
     style: { ...defaultStyle(24), autoFit: true },
   };
-  const node = translatedPreview(tallNarrow, 0.5, page);
+  const node = translatedPreview(tallNarrow, 0.5, { ...page, regions: [tallNarrow] });
   assert.equal(node.args.w, 70);
   assert.equal(node.args.h, 152);
   assert.deepEqual(node.args.placement, { x: 788, y: 233, scale: 1 });
@@ -78,9 +78,68 @@ test("DOM preview and canvas share the tall-bubble contour frame too", () => {
 
 test("a locally pinned translation keeps its stored frame and placement", () => {
   const pinned = { ...shortTopStrip, translationPosition: { x: 800, y: 200 } };
-  const node = translatedPreview(pinned, 1, page);
+  const node = translatedPreview(pinned, 1, { ...page, regions: [pinned] });
   assert.equal(Object.hasOwn(node.args.layout, "frame"), false);
   assert.equal(node.args.w, 88);
   assert.equal(node.args.h, 32);
   assert.deepEqual(node.args.placement, { x: 800, y: 200, scale: 1 });
+});
+
+
+test("shared-bubble previews keep separate legacy frames in either page order", () => {
+  const a = shortTopStrip;
+  const b = { ...a, id: "r-bubble-2", y: 146, text: "TÊN TIN!!" };
+  const before = JSON.stringify([a, b]);
+  for (const regions of [[a, b], [b, a]]) {
+    const actualPage = { ...page, regions };
+    const first = translatedPreview(a, 1, actualPage);
+    const second = translatedPreview(b, 1, actualPage);
+    assert.equal(first.args.layout.frame, undefined);
+    assert.equal(second.args.layout.frame, undefined);
+    assert.deepEqual(first.args.placement, { x: 1295, y: 122, scale: 1 });
+    assert.deepEqual(second.args.placement, { x: 1295, y: 162, scale: 1 });
+    assert.deepEqual([first.args.w, first.args.h, second.args.w, second.args.h], [88, 32, 88, 32]);
+  }
+  assert.equal(JSON.stringify([a, b]), before);
+});
+
+test("moving a peer refreshes both existing text previews, including the unchanged balloon", () => {
+  const start = main.indexOf("function refreshSinglePanePreview(");
+  const end = main.indexOf("function renderOverlay(", start);
+  const refreshSource = main.slice(start, end);
+  function witness(source) {
+    const a = { ...shortTopStrip };
+    const b = { ...a, id: "moving-peer", y: 146, text: "TÊN TIN!!" };
+    const actualPage = { ...page, regions: [a, b] };
+    const nodes = new Map();
+    const wrap = (id, node) => Object.assign(node, {
+      replaceWith(replacement) { nodes.set(id, wrap(id, replacement)); },
+      remove() { nodes.delete(id); },
+      hasAttribute() { return false; },
+    });
+    for (const r of actualPage.regions) nodes.set(r.id, wrap(r.id, translatedPreview(r, 1, actualPage)));
+    assert.equal(nodes.get(a.id).args.layout.frame, undefined);
+    const overlay = {
+      querySelectorAll() { return [...nodes.values()]; },
+      appendChild(node) { nodes.set(node.dataset.previewFor, wrap(node.dataset.previewFor, node)); },
+    };
+    const refresh = new Function("state", "els", "translatedPreview", "activePage", "keepOriginalEnabled",
+      "tableTitleLayouts", "globalTextStyle", "syncOverflowWarning", "nestedLabelDuplicates",
+      source + "\nreturn refreshSinglePanePreview;")(
+      { display: { compare: false } }, { overlay }, translatedPreview, () => actualPage,
+      keepOriginalEnabled, () => new Map(), () => ({ size: 24 }), () => {}, () => new Set());
+    b.x -= 300;
+    b.bubble = { ...b.bubble, x: b.bubble.x - 300 };
+    refresh(b, 1);
+    assert.ok(nodes.get(a.id).args.layout.frame, "the unaffected ID gains safe expansion when its peer leaves");
+    b.x += 300;
+    b.bubble = { ...b.bubble, x: b.bubble.x + 300 };
+    refresh(b, 1);
+    assert.equal(nodes.get(a.id).args.layout.frame, undefined, "peer returning revokes safe expansion");
+  }
+  witness(refreshSource);
+  const oldScope = refreshSource.replace("const changed = new Map(page.regions.map(item => [item.id, item]));",
+    "const changed = new Map([[r.id, r], ...[...titles.keys()].map(title => [title.id, title])]);");
+  assert.notEqual(oldScope, refreshSource);
+  assert.throws(() => witness(oldScope), /unaffected ID gains safe expansion/);
 });

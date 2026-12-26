@@ -141,3 +141,34 @@ test("render clips and centres text on the expanded frame, not the source box", 
   assert.ok(drawn.every((entry) => Math.abs(entry[3]) + 18 * 1.2 / 2 <= 152 / 2 + 0.01),
     "every line stays inside the expanded frame height");
 });
+
+
+test("actual Canvas entrypoint preserves separate source clips for shared detected bubble", () => {
+  const a = { ...shortTopStrip, id: "shared-a" };
+  const b = { ...a, id: "shared-b", y: 146, text: "TÊN TIN!!" };
+  const before = JSON.stringify([a, b]);
+  const page = { width: 1600, height: 400 };
+  for (const regions of [[a, b], [b, a]]) {
+    trace.length = 0;
+    renderPage(page, regions, { skipErase: true, preferredSize: 24 });
+    assert.deepEqual(trace.filter(e => e[0] === "translate"),
+      regions.map(r => ["translate", 1295, r.y + 16]));
+    assert.deepEqual(trace.filter(e => e[0] === "rect"),
+      [["rect", -44, -16, 88, 32], ["rect", -44, -16, 88, 32]]);
+    assert.equal(computeLayout(a, 24, { ...page, regions }).size, 13);
+    assert.equal(computeLayout(b, 24, { ...page, regions }).size, 10);
+  }
+  assert.equal(JSON.stringify([a, b]), before);
+});
+
+test("disjoint balloons both retain expansion at the actual Canvas entrypoint", () => {
+  const a = { ...shortTopStrip, id: "disjoint-a" };
+  const b = { ...a, id: "disjoint-b", x: a.x - 300,
+    bubble: { ...a.bubble, x: a.bubble.x - 300 } };
+  trace.length = 0;
+  renderPage({ width: 1600, height: 400 }, [a, b], { skipErase: true, preferredSize: 24 });
+  assert.deepEqual(trace.filter(e => e[0] === "translate"),
+    [["translate", 1292.5, 122], ["translate", 992.5, 122]]);
+  assert.deepEqual(trace.filter(e => e[0] === "rect"),
+    [["rect", -38.5, -79, 77, 158], ["rect", -38.5, -79, 77, 158]]);
+});
