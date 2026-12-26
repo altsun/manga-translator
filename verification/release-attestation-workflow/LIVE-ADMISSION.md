@@ -64,8 +64,8 @@ important condition; each must accept an independently rejected control.
 | --- | --- |
 | Official CI observation | 256 worlds, 1 accept, 255 reject; 3 mutants, 9 transport controls, 4 forbidden paths |
 | Original artifact binding | 256 worlds, 1 accept, 255 reject; 4 mutants |
-| Git release qualification | 1 real disposable repository positive, 8 refusals |
-| Signer observation | 256 worlds, 1 accept, 255 reject; 3 mutants; 8 hosted, 4 poll, 3 output, 3 CI controls |
+| Git release qualification | 1 real disposable repository positive, 9 refusals (including nested root) |
+| Signer observation | 256 worlds, 1 accept, 255 reject; 3 mutants exercised on LF and CRLF source; 8 hosted, 4 poll, 3 output, 3 CI controls |
 | Generated workflow | 1 positive, 10 tampered policy controls; static embedded source and exact historical archive inspector |
 | Historical inert workflow (normal and optimized Python) | 256 structural worlds; 8 mutations, 8 handoff/schema, 2 YAML, 12 transport/subject and 9 Git projection controls |
 
@@ -73,3 +73,12 @@ The existing read-only evidence reuses the CI lane identifiers from #70.
 GitHub payloads in the new checkers are synthetic projections, not a hosted
 signer execution. Results do not imply overall security PASS, actual
 environment approval, live signing, published bytes or production success.
+
+Windows CI initially detected a native Git root spelling mismatch and a CRLF
+mutation anchor mismatch. Root admission now compares native canonical paths
+and, only on Windows when spelling differs, requires matching nonzero device
+and inode of actual directories. A nested-root negative remains fail-closed.
+Mutation anchors must match exactly once before either import substitution,
+and all three mutants execute from independent LF and CRLF source variants.
+Native MSI Windows Node 24.22.1 replay: five checker tests passed; hosted pinned
+Node 24.22.3 revalidation remains required. Linux five checker tests passed.

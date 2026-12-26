@@ -66,16 +66,22 @@ for(const bad of ['late','duplicate','wrong-path']){
   await assert.rejects(recheckSignerCi(ci,reader(b,paths).get));
 }
 // Mutants the independent expected masks must reject.
-const signerUrl=new URL('./signer-observation-gate.mjs',import.meta.url),signerCode=readFileSync(signerUrl,'utf8');
+const signerUrl=new URL('./signer-observation-gate.mjs',import.meta.url),rawSignerCode=readFileSync(signerUrl,'utf8');
+const signerCode=rawSignerCode.replaceAll('\r\n','\n');
 let killed=0;
 for(const [from,to,bit] of [
   ["env.GITHUB_RUN_ATTEMPT==='1'&&","",0],
   ['await observeBuildArtifact(artifact,get);','await observeBuildArtifact(artifact,async path=>{const v=await get(path);if(path.includes("/actions/artifacts/"))v.expired=false;return v;});',5],
   ['await recheckSignerCi(ci,get);\n  return','\n  return',6],
 ]){
-  const code=signerCode.replace(from,to).replace('./signer-ci-binding.mjs',new URL('./signer-ci-binding.mjs',signerUrl).href).replace('./live-artifact-binding.mjs',new URL('./live-artifact-binding.mjs',signerUrl).href);
-  assert.notEqual(code,signerCode);
+  for(const input of [signerCode,signerCode.replaceAll('\n','\r\n')]){
+  const normalized=input.replaceAll('\r\n','\n');
+  assert.equal(normalized.split(from).length,2,'Expected exactly one mutation anchor');
+  const changed=normalized.replace(from,to);assert.notEqual(changed,normalized);
+  const code=changed.replace('./signer-ci-binding.mjs',new URL('./signer-ci-binding.mjs',signerUrl).href).replace('./live-artifact-binding.mjs',new URL('./live-artifact-binding.mjs',signerUrl).href);
   const m=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
   const f=fixtures(255^(1<<bit));assert.equal((await m.runSignerObservation(f.env,f.get,'0.14.110')).publicationApproved,false);killed++;
+  }
 }
-console.log(JSON.stringify({worlds:256,positives,refusals:255,mutants:killed,hostedControls:8,pollControls:4,outputControls:3,ciControls:3,scope:'offline observation only; no signing or publication'}));
+assert.equal(killed,6);
+console.log(JSON.stringify({worlds:256,positives,refusals:255,mutants:killed/2,mutationExecutions:killed,hostedControls:8,pollControls:4,outputControls:3,ciControls:3,scope:'offline observation only; no signing or publication'}));

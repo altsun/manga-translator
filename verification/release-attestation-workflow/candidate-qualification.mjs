@@ -3,7 +3,7 @@
 // evidence. It cannot authenticate an operator's Pages baseline assertion,
 // authorize signing, consume approval, publish, or modify a Git ref.
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,rmSync,realpathSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,realpathSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,6 +12,17 @@ const oid=x=>typeof x==='string'&&/^(?!0{40}$)[a-f0-9]{40}(?![\s\S])/u.test(x);
 const version=x=>typeof x==='string'&&/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?![\s\S])/u.test(x);
 const need=(ok,reason)=>{if(!ok)throw Error(reason);};
 const planner=fileURLToPath(new URL('../../scripts/prepare-release.mjs',import.meta.url));
+function samePhysicalRoot(expected,observed){
+  // Git for Windows may print a short path or different drive-letter case.
+  // Resolve both paths through the filesystem, never case-fold an arbitrary
+  // path. On Windows only, require identical nonzero physical directory IDs
+  // if native canonical spelling still differs.
+  const a=realpathSync.native(expected),b=realpathSync.native(observed);
+  if(a===b)return statSync(a).isDirectory();
+  if(process.platform!=='win32')return false;
+  const sa=statSync(a,{bigint:true}),sb=statSync(b,{bigint:true});
+  return sa.isDirectory()&&sb.isDirectory()&&sa.dev!==0n&&sa.ino!==0n&&sa.dev===sb.dev&&sa.ino===sb.ino;
+}
 function withGit(root,task){
   const dir=mkdtempSync(join(tmpdir(),'manga-release-git-'));const empty=join(dir,'empty');writeFileSync(empty,'',{flag:'wx'});
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/iu.test(key)));
@@ -26,9 +37,9 @@ export async function qualifyCandidate({root,source,baseline,expectedVersion},ge
   // Baseline is a separately verified operator assertion, NOT a provider read.
   // Release and signing authority remain false regardless of all inputs.
   need(source.subject===`chore(release): bump version to ${expectedVersion}`,'Wrong exact release subject');
-  const path=realpathSync(root);
+  const path=realpathSync.native(root);
   const check=()=>withGit(path,(git,options)=>{
-    need(git('rev-parse','--show-toplevel').trim().replaceAll('\\','/')===path.replaceAll('\\','/'),'Not exact repository root');
+    need(samePhysicalRoot(path,git('rev-parse','--show-toplevel').replace(/\r?\n$/u,'')),'Not exact repository root');
     need(git('rev-parse','--verify','HEAD^{commit}').trim()===source.sha&&git('rev-parse','HEAD^{tree}').trim()===source.tree&&
       git('show','-s','--format=%s','HEAD').replace(/\r?\n$/u,'')===source.subject,'Checkout source changed');
     need(!git('status','--porcelain=v1','--untracked-files=all').trim(),'Release candidate checkout dirty');

@@ -34,7 +34,7 @@ try{
  let denied=0;
  for(const options of [
   {source:{...source,subject:subject+' (#1)'}}, {source:{...source,tree:'a'.repeat(40)}},
-  {baseline:{...baseline,version:'1.2.2'}}, {expectedVersion:'1.2.5'}, {source:{...source,sha:parent}},
+  {baseline:{...baseline,version:'1.2.2'}}, {expectedVersion:'1.2.5'}, {source:{...source,sha:parent}}, {root:join(root,'src')},
  ]){f=fixture(source);await assert.rejects(qualifyCandidate({root,source,baseline,expectedVersion,...options},f.get));assert.equal(f.calls(),0);denied++;}
  write('src/a.txt','uncommitted');f=fixture(source);await assert.rejects(qualifyCandidate({root,source,baseline,expectedVersion},f.get),/dirty/);assert.equal(f.calls(),0);rmSync(join(root,'src/a.txt'));denied++;
  f=fixture(source,'failed-ci');await assert.rejects(qualifyCandidate({root,source,baseline,expectedVersion},f.get));assert.ok(f.calls()>0);denied++;
