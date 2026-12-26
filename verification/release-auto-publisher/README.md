@@ -208,3 +208,104 @@ have non-vacuous opposite outcomes in both LF and CRLF, 22 mutation executions.
 The generated workflow is exact; the final publisher three-job verification
 is unchanged. This is bounded offline proof of the repaired observation
 contract, not a fresh hosted signing or release PASS.
+
+### Publisher HOLD diagnosis and offline manual asset confirmation (0.14.112)
+
+**Risk L4:** this modifies failure observation at a critical release boundary
+and adds a synthetic acceptance helper. The invariants are: never weaken the
+source, CI, attestation, prior deployment or one-shot publication/rollback
+gates; never disclose arbitrary provider/child errors, credentials or paths;
+never accept manual asset availability before registration and an empty
+post-registration missing set. The automatic final job still uses the exact
+pinned Wrangler invocation. The new manual rehearsal provides no live adapter,
+credential, deployment call or publication authority.
+
+The exact `0.14.112` protected source
+`46a967febc8fc99131b0888a8ad87eec33ea878d` succeeded in both main CI lanes,
+build and attestation in [run 51976749346](https://github.com/altsun/manga-translator/actions/runs/51976749346).
+Publisher job 160704907073 failed closed at its final step, which ran from
+16:43:00.42Z to 16:43:11.446Z on 26 December 2026. The old generic error did
+not identify the failed phase. Exact retained artifact 17923865203 was later
+downloaded and independently checked: ZIP 318,711 bytes, SHA256
+`3b42094e27f5ca0a1775959c23c6b4939409cfce7777df5774329e9693b15657`;
+canonical inner TAR 1,228,800 bytes, SHA256
+`390081777a2456bb9d249213992a112ad65c12be0ab3727a7a34c5c578867e00`;
+61 members, 54 committed assets byte-identical and seven vendor entries.
+The owner-authorized existing GitHub CLI verified the exact subject, hosted
+signer, source/ref/workflow and original attempt. These are separate read-only
+acceptance observations, not evidence that the earlier hosted publisher passed.
+
+The separately authorized manual Direct Upload attempt subsequently passed
+prior .110 canonical and immutable byte checks (60/60 each, both header
+policies) and the exact release ledger. The provider returned success for the
+single asset upload, then the manual flow failed closed at its additional
+`verify-assets` check. It had not yet registered the hashes. There was no
+deployment POST, registration POST, retry or rollback. Provider canonical
+remained .110, deployment 573d8a62-54d0-43c6-984d-2fd0ff0b9734; the complete
+preflight deployment census had 402 rows and the latest count stayed 402.
+The sole .112 provider record remained the original disabled Git skip.
+The phase-only receipt does not distinguish a request failure, malformed
+response or nonempty missing result. It does not establish the provider cause.
+
+There is a concrete ordering defect in that manual acceptance sequence:
+the official pinned [Wrangler 4.176.1 upload implementation](https://github.com/cloudflare/workers-sdk/blob/wrangler%404.176.1/packages/wrangler/src/pages/upload.ts)
+checks missing assets, uploads missing bytes, then calls `upsert-hashes` before
+returning the manifest. Its registration warning is not an independent
+availability proof. The stricter offline manual rehearsal now uses
+initial check → optional single upload → register all hashes → final empty
+missing-set confirmation. The last step is our explicit acceptance condition,
+not a claim about live provider consistency or the cause of the previous
+manual HOLD. The separate original auto publisher's failure remains unknown;
+its existing uploader and authority flow are unchanged. No new release,
+retry, activation/configuration or provider operation was performed here.
+
+The hosted final entrypoint now emits a fixed allowlisted phase and category,
+including request/HTTP class, identity, malformed response, asset transport,
+attestation and materialization classes. Raw provider responses and external
+exceptions never become diagnostic strings. The Python bridge emits one
+bounded compact JSON receipt with literal vocabulary only; the JS boundary
+accepts only exact schema, keys, enums and canonical syntax, refuses duplicate
+keys/additional data, and never echoes raw stderr. No credential, URL, body,
+header, environment, stack, subprocess output or arbitrary error text is
+logged through this diagnostic path. Existing transaction outcomes and
+single-invocation semantics remain unchanged.
+
+Re-run from repository root:
+
+    node --test test/release-auto-publisher-diagnostics.test.js test/release-auto-manual-asset-confirmation.test.js
+    node --test test/release-auto-*.test.js test/release-live-admission.test.js
+    node verification/release-auto-publisher/generate-candidate.mjs --check
+    node verification/release-attestation-workflow/generate-live-workflow.mjs --check
+    node verification/release-auto-publisher/uploader/check.mjs
+
+Independent literal phase/category matrix: 308 bounded worlds, secret
+canaries across actual entrypoint failure paths, HTTP 4xx/5xx/other and
+malformed response controls, actual hosted-context and local-source
+refusals, exact compact bridge schema/extra-key/duplicate-key/oversize
+controls. Python bridge: nine literal phases, five additional classified
+controls and two actual CLI refusals in normal and optimized mode. Ten actual
+diagnostic mutation executions (five distinct guards in LF and CRLF) were
+killed, including the size bound's independent parser invocation witness.
+Asset handshake: 1,792 actual offline adapter worlds with separately derived
+first-failure/operation-order oracle; seven accepted, 1,785 refused, 336
+upload-call witnesses. No-op upload and registration-dependent availability
+witnesses, malformed/foreign/duplicate/changed-byte controls, six actual
+mutants in LF and CRLF (12 executions, all killed). These are bounded
+implementation checks against independently specified literal state families,
+not an unbounded proof or an actual provider success claim.
+
+On Node 24.24.0, all 40 targeted release/admission tests passed, both
+workflow generation checks matched, and the unchanged uploader lock/plan
+verification passed (136 exact registry entries, 64 worlds, seven negative
+controls). Original 512 transaction worlds and concurrency witness, 4,096
+fixture admission worlds, 1,911 signer scheduling worlds, original artifact
+and CI checks, native local Python archive/attestation fixture normal/-O
+remain green. Full local unit/formal/build is **NOT RUN** in this isolated
+environment: the unchanged root lock contains 26 official registry SHA512
+entries (lock SHA256
+`b9bbf569c5b14527ed98e29df26528a215acf5b460b7b61f896f74fd879660bb`);
+no usable existing cache was present, the approved install failed with DNS
+`EAI_AGAIN` on the official registry. No retry or dependency upgrade.
+Exact signed PR review and ordinary hosted CI must provide the remaining
+unit/formal/build results. Actual hosted diagnostic and provider acceptance
+remain NOT RUN; this change does not authorize another release attempt.
