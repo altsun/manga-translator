@@ -1,4 +1,5 @@
 import {
+  AUTO_FIT_HYPHEN_RATIO,
   fitText,
   fontString,
   eraseShape,
@@ -10,6 +11,7 @@ import {
   pageTranslationPlacement,
   regionTextTransform,
 } from "./regions.js";
+import { containment } from "./util.js";
 
 import { detectedInkFill, usesDetectedInk } from "./detected-fill.js";
 import { planTableTitleLayouts } from "./table-title-layout.js";
@@ -81,7 +83,7 @@ function shapeSvgPath(shape, fill) {
   return path;
 }
 
-function balloonTextContour(region, width, height) {
+function contourEligible(region, width, height) {
   const { style, bubble } = region;
   if (region.cls !== "text_bubble" || !bubble || region.shape !== "rect" ||
       region.rot || region.translationPosition || !style?.autoFit || style.keep ||
@@ -89,8 +91,14 @@ function balloonTextContour(region, width, height) {
       style.manualStyleKeys?.includes("size") ||
       ![region.x, region.y, width, height, bubble.x, bubble.y, bubble.w, bubble.h]
         .every(Number.isFinite) ||
-      width < 28 || height < 24 || bubble.w <= 0 || bubble.h <= 0 ||
-      width * 100 < bubble.w * 85) return null;
+      width <= 0 || height <= 0 || bubble.w <= 0 || bubble.h <= 0) return false;
+  return true;
+}
+
+function balloonTextContour(region, width, height) {
+  if (!contourEligible(region, width, height) ||
+      width < 28 || height < 24 || width * 100 < region.bubble.w * 85) return null;
+  const { bubble } = region;
   const insetX = Math.max(4, Math.round(bubble.w * 0.08));
   const insetY = Math.max(4, Math.round(bubble.h * 0.08));
   const rx = (Math.min(width, bubble.w) - 2 * insetX) / 2;
@@ -101,7 +109,80 @@ function balloonTextContour(region, width, height) {
   return { rx, ry, cx, cy, frameH: height };
 }
 
-export function computeLayout(region, preferredSize) {
+// A translated line can be much longer than its source text box. When automatic
+// fitting becomes too small, this returns a display-only frame for the inner
+// balloon area. Source geometry, cleanup masks and guides stay untouched.
+function balloonExpansionFrame(region, width, height) {
+  if (!contourEligible(region, width, height)) return null;
+  const { bubble } = region;
+  if (containment(region, bubble) < 0.9) return null;
+  const insetX = Math.max(4, Math.round(bubble.w * 0.08));
+  const insetY = Math.max(4, Math.round(bubble.h * 0.08));
+  const w = bubble.w - 2 * insetX;
+  const h = bubble.h - 2 * insetY;
+  if (w < 16 || h < 16 || w * h <= width * height) return null;
+  return { x: bubble.x + insetX, y: bubble.y + insetY, w, h };
+}
+
+// The frame is a property of the computed layout, never of the stored region.
+export function layoutFrameRegion(region, layout) {
+  const frame = layout?.frame;
+  if (!frame || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) ||
+      frame.w <= 0 || frame.h <= 0) return region;
+  return { ...region, x: frame.x, y: frame.y, w: frame.w, h: frame.h };
+}
+
+// Bound the rendered writing rectangle after page clamping, scaling and rotation.
+function placedFrameBounds(region, frame, placement) {
+  if (!placement) return null;
+  const angle = regionAngleDeg(region) * Math.PI / 180;
+  const w = placement.scale * (Math.abs(Math.cos(angle)) * frame.w + Math.abs(Math.sin(angle)) * frame.h);
+  const h = placement.scale * (Math.abs(Math.sin(angle)) * frame.w + Math.abs(Math.cos(angle)) * frame.h);
+  return { x: placement.x - w / 2, y: placement.y - h / 2, w, h };
+}
+
+function finiteFrame(box) {
+  return box && [box.x, box.y, box.w, box.h, box.x + box.w, box.y + box.h]
+    .every(Number.isFinite) && box.w > 0 && box.h > 0;
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w &&
+    a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+// A page-wide conservative reservation: another region's source, placed
+// writing frame (including table fragments), or possible balloon expansion
+// may claim these pixels. Refuse both potential expansions on overlap rather
+// than selecting an order-dependent winner. Kept/untranslated source boxes
+// also reserve space; unbounded fixed-size Canvas text disables expansion.
+function expansionClear(region, frame, page, titles) {
+  if (!Array.isArray(page.regions) || !page.regions.includes(region)) return false;
+  const projected = layoutFrameRegion(region, { frame });
+  const candidate = placedFrameBounds(region, frame, pageTranslationPlacement(projected, page));
+  if (!finiteFrame(candidate)) return false;
+  const conflicts = box => !finiteFrame(box) || overlaps(candidate, box);
+  for (const other of page.regions) {
+    if (other === region) continue;
+    if (conflicts(regionBounds(other))) return false;
+    if (other.style?.keep || !other.text) continue;
+    if (!other.style?.autoFit) return false;
+    const title = titles?.get(other);
+    const parts = title?.fragments ?? (title ? [title] : []);
+    if (parts.length) {
+      if (parts.some(part => conflicts(placedFrameBounds(other, part, part.placement)))) return false;
+    } else {
+      if (conflicts(placedFrameBounds(other, regionSize(other), pageTranslationPlacement(other, page)))) return false;
+      const size = regionSize(other);
+      const possible = balloonExpansionFrame(other, size.w, size.h);
+      if (possible && conflicts(placedFrameBounds(other, possible,
+        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;
+    }
+  }
+  return true;
+}
+
+export function computeLayout(region, preferredSize, page, titles) {
   const ctx = getMeasureCtx();
   const { w: width, h: height } = regionSize(region);
   const { w, h } = balloonLayoutBox(region, width, height);
@@ -114,9 +195,28 @@ export function computeLayout(region, preferredSize) {
   const boxed = fitText(ctx, text, w, h, style);
   const withContour = contour ? fitText(ctx, text, w, h, style, contour) : boxed;
   const inset = !withContour || withContour.overflow ? boxed : withContour;
-  return inset.overflow && (w !== width || h !== height)
+  const baseline = inset.overflow && (w !== width || h !== height)
     ? fitText(ctx, text, width, height, style)
     : inset;
+  const preferred = Number.isFinite(style.size) && style.size > 0 ? style.size : 24;
+  const readable = Math.max(7, Math.ceil(Math.min(preferred, 160) * AUTO_FIT_HYPHEN_RATIO));
+  if (!baseline.overflow && baseline.size >= readable) return baseline;
+  const frame = balloonExpansionFrame(region, width, height);
+  if (!frame || (page && !expansionClear(region, frame, page, titles))) return baseline;
+  let best = baseline;
+  const consider = (candidate) => {
+    if (!candidate || candidate.overflow) return;
+    if (!best.overflow && (candidate.size < best.size ||
+        (candidate.size === best.size && candidate.lines.length >= best.lines.length))) return;
+    best = { ...candidate, frame };
+  };
+  // Reuse the detected bubble's full ellipse inside the inset frame. The
+  // contour keeps its own 4px horizontal glyph clearance per line, so this
+  // gains space without letting text enter the rounded balloon outline.
+  consider(fitText(ctx, text, frame.w, frame.h, style, {
+    rx: region.bubble.w / 2, ry: region.bubble.h / 2, cx: 0, cy: 0, frameH: frame.h,
+  }));
+  return best;
 }
 
 export function tableTitleLayouts(regions, page, preferredSize) {
@@ -240,7 +340,7 @@ export function paintOverlayFills(layer, image, regions) {
   }
 }
 
-function drawRegionText(ctx, region, layout, c, frame = regionSize(region)) {
+function drawRegionText(ctx, region, layout, c, frame = layout.frame ?? regionSize(region)) {
   if (!c || !region.text || region.style.keep) return;
   const { size, lines, lh } = layout;
   const style = region.style;
@@ -403,7 +503,7 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
   }
 
   if (!skipErase) drawMasks(ctx, regions, (x, y, w, h) => ctx.getImageData(x, y, w, h).data);
-  const page = { width: W, height: H };
+  const page = { width: W, height: H, regions };
   const hidden = nestedLabelDuplicates(regions);
   const titles = tableTitleLayouts(regions.filter(r => !hidden.has(r)), page, preferredSize);
   for (const r of regions) {
@@ -412,8 +512,9 @@ export function renderPage(image, regions, { skipErase = false, originalImage = 
     if (title?.fragments) {
       for (const fragment of title.fragments) drawRegionText(ctx, r, fragment.layout, fragment.placement, fragment);
     } else {
-      drawRegionText(ctx, r, title?.layout ?? computeLayout(r, preferredSize),
-        title?.placement ?? pageTranslationPlacement(r, page), title);
+      const layout = title?.layout ?? computeLayout(r, preferredSize, page, titles);
+      drawRegionText(ctx, r, layout,
+        title?.placement ?? pageTranslationPlacement(layoutFrameRegion(r, layout), page), title);
     }
   }
   assertPageCanvasAlive(ctx, W, H);

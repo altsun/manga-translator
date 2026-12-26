@@ -1,0 +1,202 @@
+{
+  "base": "da91cccde30990ed7838e28927419ea1e959a728",
+  "cloud": {
+    "formal": {
+      "exit": 0,
+      "log_sha256": "3502111436cc65a0483d867717130d79eca2696a89939fb64abe1627abee4b40"
+    },
+    "node": "24.24.0",
+    "page_reservation": {
+      "actual_mutants_rejected": 5,
+      "admitted": 162,
+      "blocked": 54,
+      "legacy_contour_cases": 29,
+      "legacy_expanded": 14,
+      "stale_dom_refresh_mutant_rejected": 1,
+      "worlds": 216
+    },
+    "prepare_pages": {
+      "exit": 0
+    },
+    "targeted": {
+      "fail": 0,
+      "pass": 12
+    },
+    "unit": {
+      "exit": 0,
+      "fail": 0,
+      "log_sha256": "d64ac03c3165da6114f904fe46413f65050e64c0d3ef9c7ba2c5ef296f3c851e",
+      "pass": 292,
+      "skip": 0
+    }
+  },
+  "limits": "Synthetic proportional metrics and generated blank page + colored text only; actual export and actual DOM preview function bodies, not full app workflow, real manga, arbitrary manual-text geometry or existing legacy collisions. No dependency/version/production changes.",
+  "native": {
+    "OS": "Windows",
+    "browser": "Chrome 159.0.8154.113",
+    "exit": 0,
+    "first_attempt": "initial dump-dom returned pending before asynchronous fixture completed; not a pass; replaced with explicit bounded receipt",
+    "isolation": "disposable browser profile, loopback-only fixture server, background network disabled and host resolver excludes other names; no OS network namespace claim",
+    "node_harness": "26.13.0 (outside project engine; only loopback harness, not full app acceptance)",
+    "receipt": {
+      "ok": true,
+      "output": [
+        {
+          "frames": [
+            null,
+            null
+          ],
+          "ink": [
+            {
+              "maxX": 1324,
+              "maxY": 125,
+              "minX": 1265,
+              "minY": 113,
+              "n": 248
+            },
+            {
+              "maxX": 1318,
+              "maxY": 164,
+              "minX": 1270,
+              "minY": 155,
+              "n": 138
+            }
+          ],
+          "name": "shared",
+          "native": [
+            1600,
+            400
+          ],
+          "previews": [
+            {
+              "clipped": true,
+              "h": 32,
+              "w": 88,
+              "x": 1251,
+              "y": 106
+            },
+            {
+              "clipped": true,
+              "h": 32,
+              "w": 88,
+              "x": 1251,
+              "y": 146
+            }
+          ],
+          "unchanged": true
+        },
+        {
+          "frames": [
+            {
+              "h": 158,
+              "w": 77,
+              "x": 1254,
+              "y": 43
+            },
+            {
+              "h": 158,
+              "w": 77,
+              "x": 954,
+              "y": 43
+            }
+          ],
+          "ink": [
+            {
+              "maxX": 1320,
+              "maxY": 142,
+              "minX": 1263,
+              "minY": 93,
+              "n": 821
+            },
+            {
+              "maxX": 1018,
+              "maxY": 142,
+              "minX": 965,
+              "minY": 93,
+              "n": 806
+            }
+          ],
+          "name": "disjoint",
+          "native": [
+            1600,
+            400
+          ],
+          "previews": [
+            {
+              "clipped": true,
+              "h": 158,
+              "w": 77,
+              "x": 1254,
+              "y": 43
+            },
+            {
+              "clipped": true,
+              "h": 158,
+              "w": 77,
+              "x": 954,
+              "y": 43
+            }
+          ],
+          "unchanged": true
+        }
+      ]
+    }
+  },
+  "native_evaluated_tree": "787f01a36f5bbaadcd2ed7def12761875246c153",
+  "review_blocked_head": "3414e7fe5405a64bfa72323570168c361b6e90ef",
+  "risk": "L2 layout/rendering regression; finite actual-code oracle and real synthetic browser controls",
+  "source_sha256": {
+    "src/main.js": "3254a39fd67650d7072aa897f6a4cc833541537a56e875d2e6165e72b3e5e274",
+    "src/render.js": "f1de4fffa463fae58909862fa08714eb88900635514b3bc3a39dcefc690a2b58",
+    "test/balloon-expanded-layout.test.js": "d85fd4971b995e0a1437bfb305f4f4cebd57ac9a9499c7a8cc95a0730e2981f6",
+    "test/balloon-expansion-preview.test.js": "2561dcbe9f5b26de0de86ea59a25ab2d1ee8b2b76a8e2d53107cc962c291642e",
+    "verification/balloon-contour/check.mjs": "7350542690c285fa024e15e373818c46e89fce5da183b7da234a94051b226efa",
+    "verification/balloon-contour/shared-page-browser.mjs": "90d0e8ab7ab79e5278bd3b56a7f95f18e4e9917cd112c7eff35d28a24cdf22af"
+  },
+  "verifier_line_endings_followup": {
+    "corrected_physical_lf_and_crlf": {
+      "admitted": 162,
+      "blocked": 54,
+      "both_exit": 0,
+      "ellipse_cases": 29,
+      "ellipse_expanded": 14,
+      "identical_output_sha256": "243631ebd1aabb8100f2d5d710273f65b6fc6cca23f48e2aea1189acea8f8c9e",
+      "mutant_executions_per_check": 10,
+      "node": "24.24.0",
+      "page_worlds": 216,
+      "unique_mutants": 5
+    },
+    "evaluated_verifier_tree": "65369090b59f99ceb325026b422eda1b8694ad8b",
+    "full_cloud": {
+      "fail": 0,
+      "formal_exit": 0,
+      "formal_log_sha256": "88970664575847db177b358ee866474122b1495afd5c1cbad4a18503733dd6eb",
+      "node": "24.24.0",
+      "prepare_pages_exit": 0,
+      "skip": 0,
+      "unit_log_sha256": "fe8e1729cd93e064ff44fbdfaa41a11fd8f958db3db9528788b8e7e5dbee6b9b",
+      "unit_pass": 292
+    },
+    "native_windows_verifier": {
+      "exit": 0,
+      "node": "26.13.0 (narrow verifier control only; outside project engine)",
+      "physical_crlf_count": 548,
+      "same_counts": true
+    },
+    "new_check_sha256": "4e4a64ae574a185b289df693b069fd392bfa266e3195b91a9d1ab964c35aefbb",
+    "original_ci_failure": {
+      "job": 160662793360,
+      "reason": "mutation is non-vacuous (multiline LF literal against CRLF source)",
+      "run": 51963783459
+    },
+    "original_verifier_crlf_reproduction": {
+      "exit_nonzero": true,
+      "log_sha256": "25b4f31698945c039af615c38d8eb758707e3fc1f1888119631626124e8da295",
+      "reason": "mutation is non-vacuous"
+    },
+    "parent": "e142a6b0220dbf1d8ea969e4540e5913c0ffd84a",
+    "physical_crlf_fixture_sha256": "9c5a6934e510886a59b0e2484b2a44f29cd343595b4f420dbcb974362404c956",
+    "production_render_lf_sha256": "f1de4fffa463fae58909862fa08714eb88900635514b3bc3a39dcefc690a2b58",
+    "scope": "Canonicalize source CRLF only before exact, unique literal mutations; each of five mutants executed for LF and CRLF. No production, browser harness, lock or version change. Original native receipt remains bound to its original evaluated tree; this follow-up only updates the verifier and documentation."
+  }
+}

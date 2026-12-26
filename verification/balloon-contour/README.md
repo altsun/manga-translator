@@ -1,8 +1,11 @@
-# Balloon-contour text fitting
+# Balloon-contour text fitting and adaptive expansion
 
-This prototype narrows **each wrapped line** of an eligible auto-fit bubble
-text region to the horizontal chord of an ellipse fitted to the detected
-balloon box. The existing rectangular box layout remains the fallback.
+Automatic lettering for a detected speech balloon first uses the existing
+region rectangle. It narrows **each wrapped line** when the region is eligible
+for the balloon contour: the horizontal chord of an ellipse fitted to the
+detected balloon box. If that fit is already readable it is returned unchanged.
+
+## Base contour
 
 The contour is an ellipse inset by 8% of the detected bubble box on each side
 (at least 4 px). The text frame stays the existing region rectangle, and the
@@ -26,20 +29,54 @@ immediately for inadmissible contour input so `computeLayout` reuses its
 already-computed boxed result. Hyphenation candidate work shares one
 2048-grapheme budget across the contour search, so a long unbroken word cannot
 bypass the text-length limit through repeated split measurements. Wrapping
-checks the destination
-band before skipping splitting, and auto-hyphenation checks the left half
-against the current line width and the right half against the following
-line's width.
+checks the destination band before skipping splitting, and auto-hyphenation
+checks the left half against the current line width and the right half against
+the following line's width.
 
-Eligibility is deliberately conservative: `text_bubble`, rectangular
-axis-aligned region, detected bubble box, auto-fit, centered alignment, no
-outline, no manual size lock, no translation placement override, and finite
-in-bounds geometry whose bubble center lies inside the inset ellipse. Fixed
-size, left/right aligned, rotated, outlined, quad, and manual typography keep
-the exact previous behavior.
+Eligibility for the base contour is deliberately conservative: `text_bubble`,
+rectangular axis-aligned region, detected bubble box, auto-fit, centered
+alignment, no outline, no manual size lock, no translation placement override,
+and finite in-bounds geometry whose bubble center lies inside the inset
+ellipse. Fixed size, left/right aligned, rotated, outlined, quad, and manual
+typography keep the exact previous behavior.
 If no font/line-count candidate fits all contour chords (for example extreme
 vertical alignment near the ellipse tip), `computeLayout` falls back to the
 existing rectangular `balloonLayoutBox` layout rather than adding overflow.
+
+## Adaptive expansion
+
+A short source phrase can occupy a small text box at the edge of a much larger
+balloon. Its translation may wrap into tiny type even though the balloon has
+unused room. When the base fit's font size falls below the existing readable
+ratio (`ceil(0.8 * min(preferred, 160))`, at least 7 px) or it overflows,
+`computeLayout` tries the inner area of the same bubble as a display-only text
+frame:
+
+- The frame is the detected bubble box inset by 8% on every side (at least
+  4 px), and must have area greater than the original region rectangle.
+- The original region must be at least 90% contained by the bubble. This
+  avoids moving unrelated text into a nearby balloon.
+- The shared style and geometry gates apply, so fixed-size, manual size,
+  outline, non-centered, rotated, quad, manual-placement and non-bubble text
+  are never expanded. The base contour's 85%-of-bubble-width, 28 px width and
+  24 px height floors are deliberately not required for expansion: small or
+  narrow source boxes are exactly the cases this fallback targets.
+- The candidate reuses the detected bubble's full ellipse, centered on the
+  complete frame. Each line still has the contour's 4 px horizontal glyph
+  clearance and is capped by the inset frame width. This keeps the curved
+  safety envelope while reclaiming the unused vertical chord space that the
+  old region-height-limited layout could not use.
+- A candidate replaces the baseline only when it fits and improves the font
+  size, or keeps the size with fewer lines, or fixes an overflow. The chosen
+  layout carries a `frame: { x, y, w, h }` property; `layoutFrameRegion` uses
+  it for page-bounds placement, and both the canvas renderer and the DOM
+  preview centre and clip on that frame.
+
+The expansion is a layout/render projection only. It never rewrites the stored
+region's `x/y/w/h`, source mask, detected bubble, translation position or
+guides. Existing project archives and exports in older modes therefore retain
+the same data model. If a translation is manually pinned or moved, expansion
+is disabled and the stored placement is used.
 
 Run:
 
@@ -48,15 +85,109 @@ node verification/balloon-contour/check.mjs
 node verification/balloon-contour/browser.mjs
 ```
 
-The check uses synthetic proportional glyph metrics (including Vietnamese
+The Node check uses synthetic proportional glyph metrics (including Vietnamese
 combining marks and wide/narrow characters), an independent ellipse-chord
-oracle, 23 contour/admission cases across shapes/offsets/vertical alignments,
-7 excluded-style controls, font-size reporting, and an overwide-line negative
-control that flows through the same `validate` glyph-fit path. It does not
-replace a real-page visual review or a full fixture-corpus
-acceptance run; those remain follow-up validation before rollout.
-The browser check renders a Vietnamese synthetic bubble through the real
+oracle, legacy-layout parity for unchanged cases, 29 contour/expansion,
+admission and exclusion cases, and two measured screenshot regressions: a tall
+narrow bubble grows from 13 px to 18 px, and a short top strip grows from 13 px
+to the 24 px preferred size. Both keep the expanded bubble-ellipse contour.
+It also rejects fabricated overwide lines and a frame outside the bubble
+interior as negative controls. It does not replace a real-page
+visual review or a full fixture-corpus acceptance run; those remain follow-up
+validation before rollout.
+The browser check renders Vietnamese synthetic bubbles through the real
 `exportPageBlob` path in headless Chrome, verifies the PNG keeps its native
-180×140 page dimensions, reports the fitted font size/lines, measures actual
-font bounds against per-line contour allowances, and checks that no dark glyph
+page dimensions, reports the chosen expanded frames and font sizes, measures
+actual font bounds against per-line allowances, and checks that no dark glyph
 pixel touches the clipping-frame boundary.
+
+
+## Page reservation correction
+
+Risk L2. A valid stored page can contain two disjoint text strips referring to
+the same detected balloon, even though detection ordinarily groups them.
+The isolated layout alone cannot decide whether the unused balloon area is
+available. At page render time, the candidate expanded frame is checked
+against each peer's source rectangle/polygon bounds (including kept and
+untranslated regions), its actual page-clamped/rotated/scaled writing frame
+and any table fragments, and its possible expansion frame. Positive-area
+intersection blocks expansion and preserves the exact legacy fit. Touching
+edges are not overlap. Potential expanded frames reserve space conservatively,
+even if another layout would ultimately not expand; a fixed-size translated
+peer can emit unbounded Canvas text, so the page conservatively keeps legacy
+layouts in that case. This is not a repair for pre-existing intentional
+overlap or arbitrary glyph overhang. It is order-independent and admits
+singleton/disjoint bubbles. Stored region, source mask, guide and archive
+geometry remain unchanged.
+
+Canvas export, DOM preview and the active overflow notice pass the same page
+and table plan to the shared renderer guard. Drag/resize refresh re-evaluates
+peer previews as well as the edited region, since another region can gain or
+lose the right to expand without changing its own geometry.
+
+The existing independent ellipse oracle is extended with 216 integer-cell
+reservation worlds (162 permitted / 54 denied), literal shared, distinct,
+manually placed/rotated, table-fragment, kept/untranslated, unbounded text
+and potential-frame-only controls, and 5 targeted actual render mutants.
+A separate actual DOM refresh witness rejects the old stale-peer mutation.
+The original 29 layout / 14 expansion cases remain green. Reproduce:
+
+```sh
+node verification/balloon-contour/check.mjs
+node --test test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js
+node verification/translation-display/check.mjs
+node verification/region-guides/check.mjs
+node verification/translation-placement/check.mjs
+npm test
+npm run verify:formal
+node scripts/prepare-pages.mjs
+```
+
+Cloud Node 24.24.0: targeted 12/12, npm test 292/292 (0 failures/skips),
+formal and Pages preparation exit 0. Exact package lock was unchanged and
+the existing lock-matching dependencies were reused offline.
+
+Native synthetic witness, existing Windows Chrome 159.0.8154.113 with
+disposable profile and localhost-only test transport (no driver or download):
+
+```powershell
+$env:CHROME_BINARY = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+node verification/balloon-contour/shared-page-browser.mjs
+```
+
+The harness used existing Node 26.13.0 solely to serve the loopback fixture,
+outside the project's Node 24 engine (not full Node acceptance); the actual
+PNG renderer and DOM preview executed in native Chrome. Both shared strips
+retain separate 88×32 clips and distinct red/blue ink pixels; the disjoint
+pair both retain the 77×158 bubble frames. Both exports are 1600×400 and
+preserve stored geometry. The initial dump-DOM attempt returned a pending
+receipt and is not counted; the final explicit receipt succeeded, exit 0.
+See `page-reservation-receipt.json` for exact evaluated source hashes,
+counts and synthetic pixel bounds. No real manga, deployment, version bump
+or full application/browser workflow claim.
+
+
+### Verifier portability follow-up
+
+Windows CI [51963783459](https://github.com/altsun/manga-translator/actions/runs/51963783459)
+found that the exact multiline potential-frame mutation target used LF while
+Git for Windows checked out CRLF. Reproduced the original failure with the
+exact original verifier and a physical CRLF copy of the reviewed render
+source. Only source line endings are canonicalized before matching; every
+literal mutation target must occur exactly once, never skipped or widened.
+The verifier now independently instantiates and executes each of the five
+actual mutants for both LF and CRLF (ten executions; five unique mutants).
+The old raw LF-only matcher is an explicit failing control on the multiline
+CRLF source.
+
+Node 24.24.0: corrected verifier executed against separate physical LF and
+CRLF copies of the exact reviewed render source, with byte-identical receipt
+output; 216 page worlds (162 admitted / 54 blocked), 29 ellipse cases (14
+expanded), and every mutant rejected in both forms. Native Windows existing
+Node 26.13.0 also passed this narrow verifier on the physical CRLF checkout
+(548 CRLF lines; outside project Node engine, not a full Windows acceptance).
+Full cloud Node 24 suite 292/292, formal and Pages preparation all exit zero.
+See the `verifier_line_endings_followup` field in the versioned receipt.
+No production source, browser harness, dependency or version changed; the
+previous native PNG/DOM receipt retains its original evaluated tree and
+source hashes rather than claiming an additional browser execution.

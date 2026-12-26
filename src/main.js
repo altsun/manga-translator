@@ -108,7 +108,7 @@ import {
 import { createProjectOpenGate, prepareSavedProject } from "./project-open.js";
 import { createImageDisplayGate } from "./image-display.js";
 import { nestedLabelDuplicates } from "./nested-labels.js";
-import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
+import { paintOverlayFills, renderPage, exportPageBlob, makeThumb, computeLayout, layoutFrameRegion, tableTitleLayouts, pageCanvasContext, assertPageCanvasAlive } from "./render.js";
 import { previewRasterSize, downsamplePreview } from "./preview-downsample.js";
 import {
   inpaintImage,
@@ -2724,13 +2724,15 @@ function renderResultRegions(page, scale) {
   if (focusId) els.resultRegions.querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll:true});
 }
 
-function translatedPreview(r, scale, page, title) {
+function translatedPreview(r, scale, page, title, titles) {
   if (!r.text || r.style?.keep || keepOriginalEnabled(page)) return null;
   const single = (part) => {
-    const placement = part?.placement ?? pageTranslationPlacement(r, page);
+    const layout = part?.layout ?? computeLayout(r, globalTextStyle().size, page, titles);
+    const frame = part ?? layout.frame ?? regionSize(r);
+    const placement = part?.placement ??
+      pageTranslationPlacement(layoutFrameRegion(r, layout), page);
     if (!placement) return null;
-    const { w, h } = part ?? regionSize(r);
-    const layout = part?.layout ?? computeLayout(r, globalTextStyle().size);
+    const { w, h } = frame;
     const node = makePreview(r, w, h, placement, regionAngleDeg(r), scale, layout, part?.align);
     if (part) {
       // Match the Canvas's 2px inset without moving the clipping frame.
@@ -2765,10 +2767,10 @@ function refreshSinglePanePreview(r, scale) {
   const page = activePage();
   if (state.display.compare || !page || keepOriginalEnabled(page)) return;
   // An in-progress resize owns its guide; update only text nodes, including
-  // former and current table titles affected by the shared size decision.
+  // peers affected by balloon reservations and shared table-title decisions.
   const hidden = nestedLabelDuplicates(page.regions);
   const titles = tableTitleLayouts(page.regions.filter(item => !hidden.has(item)), page, globalTextStyle().size);
-  const changed = new Map([[r.id, r], ...[...titles.keys()].map(title => [title.id, title])]);
+  const changed = new Map(page.regions.map(item => [item.id, item]));
   const rendered = new Set();
   const hiddenIds = new Set([...hidden].map(item => item.id));
   for (const current of els.overlay.querySelectorAll("[data-preview-for]")) {
@@ -2781,13 +2783,13 @@ function refreshSinglePanePreview(r, scale) {
     const item = changed.get(previewFor) ??
       (current.hasAttribute("data-table-cell") ? page.regions.find(region => region.id === previewFor) : undefined);
     if (!item) continue;
-    const preview = hidden.has(item) ? null : translatedPreview(item, scale, page, titles.get(item));
+    const preview = hidden.has(item) ? null : translatedPreview(item, scale, page, titles.get(item), titles);
     if (preview) current.replaceWith(preview);
     else current.remove();
   }
   for (const item of page.regions) {
     if (rendered.has(item.id) || hidden.has(item)) continue;
-    const preview = translatedPreview(item, scale, page, titles.get(item));
+    const preview = translatedPreview(item, scale, page, titles.get(item), titles);
     if (preview) els.overlay.appendChild(preview);
   }
   syncOverflowWarning(r, titles);
@@ -2841,7 +2843,7 @@ function renderOverlay() {
   if (showResultOnOrig) {
     for (const r of page.regions) {
       if (!r.text || r.style.keep || hidden.has(r)) continue;
-      const preview = translatedPreview(r, s, page, titles.get(r));
+      const preview = translatedPreview(r, s, page, titles.get(r), titles);
       if (preview) frag.appendChild(preview);
     }
   }
@@ -2884,7 +2886,7 @@ function syncOverflowWarning(r = activeRegion(), titles) {
   if (page && !keepOriginalEnabled(page) && r?.text?.trim() && r.style.autoFit) {
     const preferred = globalTextStyle().size;
     titles ??= tableTitleLayouts(page.regions, page, preferred);
-    overflows = !titles.has(r) && computeLayout(r, preferred).overflow;
+    overflows = !titles.has(r) && computeLayout(r, preferred, page, titles).overflow;
   }
   const message = overflows ? "Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ." : "";
   if (notice.textContent !== message) notice.textContent = message;
