@@ -1,4 +1,6 @@
-# Staged attestation-only workflow (not active)
+# Staged attestation-only workflow (historical inert candidate)
+
+The reviewed live-admission candidate is documented separately in [LIVE-ADMISSION.md](LIVE-ADMISSION.md). The historical file and verifier described below remain inert and unchanged.
 
 This PR implements the next **offline** step of the #67 provenance contract.
 The parseable `candidate.yml` is staged outside `.github/workflows`; neither
