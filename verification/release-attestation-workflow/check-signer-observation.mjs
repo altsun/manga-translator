@@ -74,14 +74,26 @@ for(const [from,to,bit] of [
   ['await observeBuildArtifact(artifact,get);','await observeBuildArtifact(artifact,async path=>{const v=await get(path);if(path.includes("/actions/artifacts/"))v.expired=false;return v;});',5],
   ['await recheckSignerCi(ci,get);\n  return','\n  return',6],
 ]){
+  const distinct=new Set();
   for(const input of [signerCode,signerCode.replaceAll('\n','\r\n')]){
+  const crlf=input.includes('\r\n');
   const normalized=input.replaceAll('\r\n','\n');
   assert.equal(normalized.split(from).length,2,'Expected exactly one mutation anchor');
   const changed=normalized.replace(from,to);assert.notEqual(changed,normalized);
-  const code=changed.replace('./signer-ci-binding.mjs',new URL('./signer-ci-binding.mjs',signerUrl).href).replace('./live-artifact-binding.mjs',new URL('./live-artifact-binding.mjs',signerUrl).href);
-  const m=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const codeLF=changed.replace('./signer-ci-binding.mjs',new URL('./signer-ci-binding.mjs',signerUrl).href).replace('./live-artifact-binding.mjs',new URL('./live-artifact-binding.mjs',signerUrl).href);
+  const code=crlf?codeLF.replaceAll('\n','\r\n'):codeLF;
+  const countLF=(code.match(/\n/gu)??[]).length;
+  const countCRLF=(code.match(/\r\n/gu)??[]).length;
+  assert.ok(countLF>0);
+  assert.equal(countCRLF,crlf?countLF:0);
+  assert.ok(!code.replaceAll('\r\n','').includes('\r'));
+  const bytes=Buffer.from(code).toString('base64');
+  assert.ok(!distinct.has(bytes),'Mutation variants must have distinct bytes');
+  distinct.add(bytes);
+  const m=await import('data:text/javascript;base64,'+bytes);
   const f=fixtures(255^(1<<bit));assert.equal((await m.runSignerObservation(f.env,f.get,'0.14.110')).publicationApproved,false);killed++;
   }
+  assert.equal(distinct.size,2);
 }
 assert.equal(killed,6);
 console.log(JSON.stringify({worlds:256,positives,refusals:255,mutants:killed/2,mutationExecutions:killed,hostedControls:8,pollControls:4,outputControls:3,ciControls:3,scope:'offline observation only; no signing or publication'}));

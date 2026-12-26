@@ -79,6 +79,8 @@ mutation anchor mismatch. Root admission now compares native canonical paths
 and, only on Windows when spelling differs, requires matching nonzero device
 and inode of actual directories. A nested-root negative remains fail-closed.
 Mutation anchors must match exactly once before either import substitution,
-and all three mutants execute from independent LF and CRLF source variants.
+and all three mutants execute from distinct LF and CRLF byte inputs. The
+checker restores the selected line ending after substitution and verifies
+line-ending census and distinct bytes before each dynamic import.
 Native MSI Windows Node 24.22.1 replay: five checker tests passed; hosted pinned
 Node 24.22.3 revalidation remains required. Linux five checker tests passed.
