@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { createSaveIndicator } from "../src/save-indicator.js";
 import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.js";
 import { downsamplePreview, previewRasterSize } from "../src/preview-downsample.js";
 import { keepOriginalEnabled, pageRenderPolicy } from "../src/page-policy.js";
@@ -30,7 +31,7 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
   const img = { src: "fixture", naturalWidth: 2, naturalHeight: 3 };
   const outgoing = { name: "old", pages: [old], tm: [], display: { compare, scale: 1 } };
   const ctx = {
-    state: outgoing,
+    state: outgoing, saveIndicator: createSaveIndicator(),
     projectOpen: gate, prepareSavedProject, bootReady: Promise.resolve(), busy: false, drag: null,
     currentStroke: null, drawStart: null, resultRaf: 19,
     cancelAnimationFrame: (id) => assert.equal(id, 19),
