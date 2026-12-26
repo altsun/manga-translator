@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {generateLiveWorkflow} from './generate-live-workflow.mjs';
-const active=readFileSync(new URL('../../.github/workflows/release-attestation.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
+const active=readFileSync(new URL('./historical-live.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 const staged=readFileSync(new URL('./candidate.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 function check(yaml){
   assert.equal(yaml,generateLiveWorkflow().replaceAll('\r\n','\n'));
@@ -46,4 +46,4 @@ const changes=[
  ["0.14.106 0.14.110","0.14.106 0.14.111"],
 ];
 for(const [from,to] of changes){const changed=active.replace(from,to);assert.notEqual(changed,active);assert.throws(()=>check(changed));}
-console.log(JSON.stringify({positive:1,negative:changes.length,scope:'generated exact workflow and static policy; not hosted execution or signing'}));
+console.log(JSON.stringify({positive:1,negative:changes.length,scope:'historical single-release generated workflow and static policy; not hosted execution or signing'}));
