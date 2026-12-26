@@ -48,6 +48,10 @@ const words = (value) => value.match(/[\p{L}\p{M}\p{N}]+|[,\uFFFC]/gu) || [];
 const selfSource = /\b(i|me|my|mine|myself)\b/i;
 const listenerSource = /\b(you|your|yours|yourself)\b/i;
 const directListenerSource = /\b(you|yourself)\b/i;
+const DIRECT_DEBT_SOURCE = /^i\s+owe\s+you(?:\s+(?:a\s+reply|an\s+answer))?$/i;
+const DIRECT_DEBT_COMPLEMENTS = new Set([
+  "", "lời đáp", "một lời đáp", "câu trả lời", "một câu trả lời",
+]);
 function embeddedSourceSubject(pronoun) {
   const matrix = "(?:(?:think|believe|hope|know|say|see|hear|guess|suspect)s?|thought|believed|hoped|knew|said|saw|heard|guessed|suspected)";
   const predicate = "(?:should|must|will|would|shall|can|could|need|might|may|want|am|are|was|were|have|had|do|did|know|understand)";
@@ -158,6 +162,14 @@ function isClauseHead(tokens, index) {
   return tokens.slice(0, index).every((token) => HEAD_PREFIX.has(token) || token === ",");
 }
 
+// In this small debt construction the overt self term, verb, and direct
+// recipient must be adjacent, with no unexplained target remainder.
+function isDirectDebtListener(tokens, index) {
+  return SECOND.has(tokens[index]) && tokens[index - 1] === "nợ" &&
+    FIRST.has(tokens[index - 2]) && isClauseHead(tokens, index - 2) &&
+    DIRECT_DEBT_COMPLEMENTS.has(tokens.slice(index + 1).join(" "));
+}
+
 // Return three distinct states. "omitted" means no plausible role was found
 // in this bounded grammar; it does not assert a human editor's intention.
 export function inferManualAddressRoles({ source = "", text = "" } = {}) {
@@ -179,6 +191,7 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
     const hint = aligned ? sourceClauses[clauseIndex] : original;
     const sourceNames = fallbackNames ?? namesIn(hint);
     const request = sourceQuoteState.incomplete ? null : sourceRequest(hint);
+    const directDebt = aligned && !sourceQuoteState.incomplete && DIRECT_DEBT_SOURCE.test(hint);
     for (const [index, token] of tokens.entries()) {
       if (!ROLE.has(token)) continue;
       const prev = tokens[index - 1];
@@ -228,6 +241,8 @@ export function inferManualAddressRoles({ source = "", text = "" } = {}) {
           else unresolved.self = true;
         } else if (embedded && aligned && embeddedListenerSubject.test(hint)) candidates.listener.add(token);
         else unresolved.listener = true;
+      } else if (directDebt && isDirectDebtListener(tokens, index)) {
+        candidates.listener.add(token);
       } else if (OBJECT_VERB.has(prev)) {
         if (FIRST.has(token)) candidates.self.add(token);
         else if (SECOND.has(token) || prev === "mời" || (aligned && directListenerSource.test(hint))) candidates.listener.add(token);

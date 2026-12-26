@@ -368,9 +368,9 @@ try {
   }
 } finally { globalThis.JSZip = previousZip; }
 const archiveOpen = mainSource.slice(mainSource.indexOf("async function loadProjectFile("),
-  mainSource.indexOf("/* ---------------- UI wiring"));
+  mainSource.indexOf("/* ---------------- UI wiring")).replace(/\r\n/g, "\n");
 function checkImportOrder(source, helper) {
-  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importWorkspaceProject\(archive, undefined, \{[\s\S]*?\}, persistProject, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persistProject\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*(?:enforceTranslationFontPolicy\(\);\s*)?els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);[\s\S]*?setStatus\(/);
+  assert.match(source, /const next = await prepareSavedProject\(file, async \(archive\) => \{[\s\S]*?await importWorkspaceProject\(archive, undefined, \{[\s\S]*?\}, persistProject, async \(\) => \{\s*projectOpen\.seal\(\);[\s\S]*?await persistProject\(state\);[\s\S]*?throw err;\s*\}\s*\}\);\s*committed = true;[\s\S]*?state = next;\s*saveIndicator\.activate\(state\);\s*(?:enforceTranslationFontPolicy\(\);\s*)?els\.pagesList\.replaceChildren\(\);[\s\S]*?resetHistory\(\);[\s\S]*?await renderPages\(\);\s*await renderActive\(\{ throwOnError: true \}\);[\s\S]*?setStatus\(/);
   assert.match(source, /document\.body\.inert = true;[\s\S]*?await prepareSavedProject/);
   assert.match(helper, /const candidate = await prepare\(file\);\s*await checkpoint\(\);\s*await save\(candidate\);\s*return candidate;/);
 }
@@ -379,6 +379,22 @@ checkImportOrder(archiveOpen, openSource);
 assert.throws(() => checkImportOrder(archiveOpen, openSource.replace("await save(candidate);", "save(candidate);")));
 assert.throws(() => checkImportOrder(archiveOpen.replace("document.body.inert = true;", ""), openSource));
 assert.throws(() => checkImportOrder(archiveOpen.replace("await renderPages();", "renderPages();"), openSource));
+// A committed import must bind the *new* editor generation before any UI
+// publication; replacing state without resetting save receipts is not valid.
+const publishAndActivate = "state = next;\n    saveIndicator.activate(state);";
+assert.ok(archiveOpen.includes(publishAndActivate), "import activation mutation anchor");
+for (const mutation of [
+  "state = next;",
+  "saveIndicator.activate(state);\n    state = next;",
+  "state = next;\n    saveIndicator.activate(previous);",
+  "state = next;\n    els.pagesList.replaceChildren();\n    saveIndicator.activate(state);",
+]) {
+  const mutated = archiveOpen.replace(publishAndActivate, mutation);
+  assert.notEqual(mutated, archiveOpen);
+  assert.throws(() => checkImportOrder(mutated, openSource));
+}
+
+console.log("Four import receipt-publication order mutants rejected.");
 const snap = mainSource.slice(mainSource.indexOf("function applySnapshot("), mainSource.indexOf("function undo("));
 assert.match(snap, /state\.pages = snap\.pages[\s\S]*?imageDisplay\.rebind\(previousActive, activePage\(\), els\.pageImg\)[\s\S]*?void renderActive\(\);[\s\S]*?renderAll\(\)/);
 console.log(`${archiveStates} archive admission states; decode bypass and premature publication controls rejected.`);

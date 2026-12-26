@@ -79,7 +79,7 @@ if (baseline) {
   console.log('Pre-fix actual callback reproduced 47/47 new corpus address-loss regions (60 missed identities).');
 } else {
   const actual=id=>records.find(r=>r.id===id).actual;
-  const known=['F01','F02','F03','F04','F08','C10','R08','P08','N01','O01','U01','G02'];
+  const known=['F01','F02','F03','F04','F08','C10','R02','R08','P08','N01','O01','U01','G02'];
   for (const id of known) assert.deepEqual(actual(id), byId(id).expected, id+' known-answer witness');
   assert.equal(m.glossary.exact,120,'preserve independent glossary behavior');
   assert.equal(m.glossary.tp,7);
@@ -89,12 +89,9 @@ if (baseline) {
   assert(m.unverified.actualRegions>0,'candidate must surface separately scoped uncertainty');
   // Existing editorial counterexamples may be fixed; no new mismatch may
   // hide behind an unchanged aggregate score.
-  const limitation = {
-    R02: { fp:['UL'] },
-  };
   for(const row of records) {
-    assert(row.fn.every(key=>limitation[row.id]?.fn?.includes(key)), row.id+' new FN '+row.fn);
-    assert(row.fp.every(key=>limitation[row.id]?.fp?.includes(key)), row.id+' new FP '+row.fp);
+    assert.deepEqual(row.fn,[],row.id+' FN');
+    assert.deepEqual(row.fp,[],row.id+' FP');
   }
   // Concrete mutation counterexamples through the real callback; mutate
   // inputs/outputs at the validator boundary, never gold labels or sources.
