@@ -95,34 +95,56 @@ const readerUrl=new URL('../verification/balloon-contour/multi-page-receipt-read
 const {readReceipt}=await import(readerUrl);
 const transportText='TÊN Ắ 😀';
 const transportBytes=Buffer.from(JSON.stringify({text:transportText}));
-async function transportCases(reader){
+async function transportCases(reader,maxBytes=131072){
+  const read=chunks=>maxBytes===131072?reader(chunks):reader(chunks,maxBytes);
   let accepted=0;
   for(let i=0;i<=transportBytes.length;i++){
-    assert.deepEqual(await reader([transportBytes.subarray(0,i),transportBytes.subarray(i)]),
+    assert.deepEqual(await read([transportBytes.subarray(0,i),transportBytes.subarray(i)]),
       {status:204,receipt:{text:transportText}});
     accepted++;
   }
-  assert.deepEqual(await reader([...transportBytes].map(b=>Buffer.from([b]))),
+  assert.deepEqual(await read([...transportBytes].map(b=>Buffer.from([b]))),
     {status:204,receipt:{text:transportText}});
-  // Byte-exact boundary, independently constructed valid JSON.
-  const boundary=Buffer.from('"'+ 'Ê'.repeat(65535)+'"');
-  assert.equal(boundary.length,131072);
-  assert.deepEqual(await reader([boundary]),{status:204,receipt:'Ê'.repeat(65535)});
-  assert.deepEqual(await reader([boundary,Buffer.from(' ')]),{status:413});
-  assert.deepEqual(await reader([Buffer.from([0x22,0xc3,0x22])]),{status:404});
-  assert.deepEqual(await reader([Buffer.from('{')]),{status:404});
+  // Byte-exact boundary; multibyte payload defeats character-count bounds.
+  const payload='\u00ca'.repeat(maxBytes/2-1);
+  const boundary=Buffer.from('"'+payload+'"');
+  assert.equal(boundary.length,maxBytes);
+  assert.deepEqual(await read([boundary]),{status:204,receipt:payload});
+  assert.deepEqual(await read([boundary,Buffer.from(' ')]),{status:413});
+  assert.deepEqual(await read([Buffer.from([0x22,0xc3,0x22])]),{status:404});
+  assert.deepEqual(await read([Buffer.from('{')]),{status:404});
   return accepted;
 }
 test('receipt decoding preserves literal multibyte text at every split and keeps byte/failure guards',async()=>{
   assert.equal(await transportCases(readReceipt),transportBytes.length+1);
+  assert.equal(await transportCases(readReceipt,65536),transportBytes.length+1);
+});
+test('partial receipt uses shared strict byte reader, old decoder corrupts Vietnamese split text',async()=>{
+  const expected={text:'C\u1eadu v\u1eabn \u1edf \u0111\u1ea5y ch\u1ee9?'};
+  const bytes=Buffer.from(JSON.stringify(expected));
+  assert.equal(bytes.length,40);
+  let corrupt=0;
+  for(let i=0;i<=bytes.length;i++){
+    const chunks=[bytes.subarray(0,i),bytes.subarray(i)];
+    // Frozen former receiver behavior: valid JSON can silently carry bad text.
+    let old='';for(const chunk of chunks)old+=chunk;
+    if(JSON.parse(old).text!==expected.text)corrupt++;
+    assert.deepEqual(await readReceipt(chunks,65536),{status:204,receipt:expected});
+  }
+  assert.equal(corrupt,11);
+  const source=readFileSync(new URL('../verification/balloon-contour/partial-page-browser.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  assert.equal(source.split('import { readReceipt } from "./multi-page-receipt-reader.mjs";').length,2);
+  assert.equal(source.split('const parsed=await readReceipt(req,65536);').length,2);
+  assert.equal(source.split('if(parsed.status!==204)return res.writeHead(parsed.status).end();').length,2);
+  assert.equal(source.split('delivered=true;resolveReceipt(parsed.receipt);return res.writeHead(204).end();').length,2);
 });
 test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()=>{
   const source=readFileSync(readerUrl,'utf8').replaceAll('\r\n','\n');
   const mutants=[
     ["new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(buffers,size))","buffers.map(b=>b.toString()).join('')"],
     ["fatal:true","fatal:false"],
-    ["if(size>131072)","if(size>131073)"],
-    ["if(size>131072)","if(buffers.map(b=>b.toString()).join('').length+chunk.toString().length>131072)"]
+    ["if(size>maxBytes)","if(size>maxBytes+1)"],
+    ["if(size>maxBytes)","if(buffers.map(b=>b.toString()).join('').length+chunk.toString().length>maxBytes)"]
   ];
   for(const [old,replacement] of mutants){
     assert.equal(source.split(old).length,2,'exact mutation target');
@@ -131,6 +153,7 @@ test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()
     for(const crlf of [false,true]){
       const mutant=await import('data:text/javascript;base64,'+Buffer.from(crlf?changed.replaceAll('\n','\r\n'):changed).toString('base64'));
       await assert.rejects(transportCases(mutant.readReceipt));
+      await assert.rejects(transportCases(mutant.readReceipt,65536));
     }
   }
 });
@@ -209,4 +232,23 @@ test("exact placed bounds correction native receipt remains separate",async()=>{
   }
   assert.deepEqual(validateMultiPageReceipt(v3.multi.result.receipt,current),
     {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+});
+
+
+test("transport follow-up native result digests bind historical v3 without duplicating it",()=>{
+  const v4=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v4.json',import.meta.url),'utf8'));
+  const prior=readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v3.json',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  const v3=JSON.parse(prior);
+  assert.equal(v4.schema,4);
+  assert.equal(v4.previous.path,'verification/balloon-contour/partial-area-native-receipt-v3.json');
+  assert.equal(v4.previous.sha256,createHash('sha256').update(prior).digest('hex'));
+  assert.notEqual(v4.sourceBlobs['verification/balloon-contour/partial-page-browser.mjs'],v3.sourceBlobs['verification/balloon-contour/partial-page-browser.mjs']);
+  assert.match(v4.sourceBlobs['verification/balloon-contour/multi-page-receipt-reader.mjs'],/^[a-f0-9]{40}$/);
+  for(const [path,blob] of Object.entries(v3.sourceBlobs)){
+    if(path!=='verification/balloon-contour/partial-page-browser.mjs')assert.equal(v4.sourceBlobs[path],blob);
+  }
+  for(const key of ['partial','multi']){
+    assert.equal(v4.lanes[key].exit,0);
+    assert.equal(v4.lanes[key].resultSha256,createHash('sha256').update(JSON.stringify(v3[key].result)).digest('hex'));
+  }
 });

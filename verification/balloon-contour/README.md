@@ -515,3 +515,34 @@ Targeted balloon/replay suite 28/28 passed; full `npm run verify:formal`,
 Ubuntu and Windows CI both passed; exact v3 hosted CI is required.
 The earlier baseline-equivalent local full-unit timeout is not relabeled
 as PASS. No change to workflow/dependencies/version/release.
+
+
+### Receipt transport follow-up (Codex P2)
+
+On exact v3 HEAD `1acd061b3b125baeba9c997cce4d289bb0cc66d5`, the partial
+browser receipt handler decoded each incoming Buffer independently by
+string concatenation. The independent synthetic Vietnamese JSON literal is
+40 bytes: 11 of 41 possible two-chunk splits corrupt text while still
+parsing as JSON. The preexisting multi-page strict reader is now shared by
+both lanes. The partial receiver retains its 65,536 **byte** limit, and
+the multi-page receiver retains its default 131,072-byte limit.
+Decoding is strict UTF-8 once after bounded byte accumulation; invalid UTF-8
+or JSON returns 404, oversize returns 413, and only 204 admits a receipt.
+
+Entry point checks in `node --test test/balloon-multi-page-visual.test.js`
+bind the partial handler to the shared reader and literal cap, exercise all
+41 Vietnamese split positions and the prior multibyte fixtures at both caps
+(including byte-at-a-time, exact limit, limit plus one, invalid UTF-8 and
+invalid JSON controls). The four existing real reader mutants are killed
+under LF and CRLF at both caps (16 executions); the old receiver's 11
+corrupted outcomes are an independently counted negative witness.
+This is synthetic local receipt transport verification, not an app change.
+
+Both offline native Windows Chrome lanes were rerun on this revision;
+actual full result digests match v3 exactly, including the Vietnamese
+7 to 18 px witness. `partial-area-native-receipt-v4.json` binds the prior
+receipt and fresh results/source blobs without duplicating observations.
+Historical v1/v2/v3 receipts unchanged. The 29/216/100/576 layout/geometry
+worlds and mutation controls still pass; targeted test/replay suite 30/30
+passes. No production render, dependency, workflow, release or version
+change; hosted exact-head dual CI and independent review remain required.

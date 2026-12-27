@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readReceipt } from "./multi-page-receipt-reader.mjs";
 const chrome = process.env.CHROME_BINARY;
 if (!chrome) throw Error("Set CHROME_BINARY to an existing Chrome executable");
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -163,8 +164,9 @@ const server=createServer(async(req,res)=>{
   try{
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     if(path==="/receipt"&&req.method==="POST"&&!delivered){
-      let body="";for await(const part of req){body+=part;if(body.length>65536)return res.writeHead(413).end();}
-      delivered=true;resolveReceipt(JSON.parse(body));return res.writeHead(204).end();
+      const parsed=await readReceipt(req,65536);
+      if(parsed.status!==204)return res.writeHead(parsed.status).end();
+      delivered=true;resolveReceipt(parsed.receipt);return res.writeHead(204).end();
     }
     if(req.method!=="GET")return res.writeHead(405).end();
     if(path==="/")return res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"})
