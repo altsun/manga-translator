@@ -546,3 +546,58 @@ Historical v1/v2/v3 receipts unchanged. The 29/216/100/576 layout/geometry
 worlds and mutation controls still pass; targeted test/replay suite 30/30
 passes. No production render, dependency, workflow, release or version
 change; hosted exact-head dual CI and independent review remain required.
+
+
+### Long compound-name auto-fit (L3 visual/text invariant)
+
+Exact released parent `ae5cac110a3a62849d817e43457fb2599c64b69d` splits
+existing hyphens into soft-break fragments, but previously disabled severe
+auto-fit fallback for each fragment. Even a tall detected balloon can
+remain unreadably small when a long Latin stem retains a literal separator.
+The change enables the existing bounded single-cut fallback on eligible
+Latin compound fragments only, capped at 128 UTF-16 code units to bound
+newly admitted measurement work. The terminal literal separator is retained
+on the right fragment, does not count toward the minimum eight content
+graphemes or three per-side units, and cannot be mistaken for a new cut.
+Ordinary/modest-size wrapping, manual/fixed-size, non-Latin compounds,
+unsupported hyphen placement and page collision/placement remain unchanged.
+A discretionary ASCII hyphen may be shown only at the chosen existing
+letter/grapheme (and applicable existing romanized-name) boundary.
+No storage/source translation changes; no claim of a general linguistic
+mora parser or globally optimal line breaking.
+
+Independent bounded checker `node verification/balloon-contour/check-compound-names.mjs`,
+also imported by the existing formal CI entrypoint: 648 worlds varying
+literal known eligible cut sets, glyph/compound separator advances and
+widths. 138 valid splits, 281 refused overwide worlds, 229 ordinary cases.
+Every world checks ordinary/manual no-insertion; the oracle exhausts
+admissible single-cut positions and independently checks width, literal
+glyph/punctuation/Unicode separator preservation and inserted line-boundary
+placement. Known-answer destination-band and unmatched separator controls.
+128/129-unit exact cap controls.
+Five unique real source mutants (old disabled fallback, wrong content
+length, lost literal terminal separator, unscoped non-Latin fallback,
+removed work cap) x LF/CRLF rejected (10 executions). Existing 29 layout/216 reservation/100
+partition/576 placement worlds and their prior mutation controls still
+pass. Finite metrics and fixed strings do not prove arbitrary fonts,
+Unicode inputs, unbounded text, or all exact floating point cases.
+
+Native Windows Node 24.22.3 and Chrome 159.0.8154.113, explicit offline Arial:
+`CHROME_BINARY=<existing chrome> node verification/balloon-contour/partial-page-browser.mjs --compound-names`.
+An isolated clean checkout of exact parent code with only the new harness
+overlay was compared against candidate using the same synthetic 320x260 page
+and same safe partial frame (80,34,81,152). Exact parent-to-candidate font:
+mixed-case 12 to 20 px, uppercase literal two hyphens with period 13 to 23
+px, typographic U+2010 separator and period 12 to 20 px. Display reconstruction
+removing only first-line discretionary hyphen equals literal input; no
+stored region/text changed. DOM size/line spacing 1x/.5x agrees with Canvas,
+PNG ink equals unclipped independent reference, no frame/ellipse/peer
+overlap or clipping. Fixed (24), already-readable (23), long Cyrillic (11)
+are identical native negative controls; oversized both orders unchanged.
+The ordinary native partial and multi-page lanes were rerun and exactly
+match previous v4 result digests. Versioned `compound-name-native-receipt.json`
+contains source blobs, actual parent and candidate observations, digest-bound
+prior result replay. No real manga, private project, font downloads, API,
+deployment or version change. Exact hosted CI and independent review required.
+
+Final exact-source targeted command: `node --test test/translation-display.test.js test/balloon-contour-layout.test.js test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js test/balloon-multi-page-visual.test.js` (46/46 PASS). Full hosted Ubuntu/Windows CI is required; targeted current Windows checks do not relabel the earlier local baseline-matching full-suite timeout as a PASS.

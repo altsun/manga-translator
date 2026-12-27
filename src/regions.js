@@ -388,6 +388,9 @@ export function applyTransform(text, transform) {
 
 // ASCII and typographic hyphens between letters are soft break points.
 const COMPOUND_BREAK = /(?<=[\p{L}\p{M}][-‐])(?=\p{L})/u;
+// New compound-fragment fallback is scoped to Latin names only.
+const LATIN_COMPOUND_FRAGMENT = /^[\p{Script=Latin}\p{M}\p{P}]+$/u;
+const MAX_COMPOUND_FRAGMENT_LENGTH = 128; // Bound newly admitted boxed and contour measurement work.
 export const AUTO_FIT_HYPHEN_RATIO = 0.8;
 const AUTO_HYPHEN_MIN_GRAPHEMES = 8;
 const AUTO_HYPHEN_MIN_SIDE = 3;
@@ -448,11 +451,16 @@ function japaneseMoraCuts(units) {
 // Insert one automatic hyphen at the most balanced legal letter boundary.
 // The caller only enables this when auto-fit would otherwise shrink below the
 // readable ratio, so fixed-size text and modest auto-fit reductions stay intact.
-function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth) {
-  if (/[-‐]/u.test(token)) return null;
+function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth, compoundEnd = false) {
+  // Only a fragment cut at an existing compound separator may carry it.
+  // The separator remains in the right half; no other existing hyphen is
+  // admitted, and the terminal separator does not count as a letter side.
+  if (compoundEnd && !/[-‐]$/u.test(token)) return null;
+  if (/[-‐]/u.test(compoundEnd ? token.slice(0, -1) : token)) return null;
   const units = graphemeUnits(token);
-  if (units.length < AUTO_HYPHEN_MIN_GRAPHEMES ||
-      units.length < AUTO_HYPHEN_MIN_SIDE * 2) return null;
+  const contentLength = units.length - (compoundEnd ? 1 : 0);
+  if (contentLength < AUTO_HYPHEN_MIN_GRAPHEMES ||
+      contentLength < AUTO_HYPHEN_MIN_SIDE * 2) return null;
   const firstLetter = units.findIndex((unit) => LETTER_START.test(unit));
   const lastLetter = units.findLastIndex((unit) => LETTER_START.test(unit));
   const core = firstLetter >= 0 && lastLetter >= firstLetter
@@ -464,11 +472,11 @@ function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth) {
     for (const cut of mora) {
       const absolute = firstLetter + cut;
       if (absolute >= AUTO_HYPHEN_MIN_SIDE &&
-          units.length - absolute >= AUTO_HYPHEN_MIN_SIDE) candidates.push(absolute);
+          contentLength - absolute >= AUTO_HYPHEN_MIN_SIDE) candidates.push(absolute);
     }
     if (!candidates.length) return null;
   } else {
-    for (let cut = AUTO_HYPHEN_MIN_SIDE; cut <= units.length - AUTO_HYPHEN_MIN_SIDE; cut++) {
+    for (let cut = AUTO_HYPHEN_MIN_SIDE; cut <= contentLength - AUTO_HYPHEN_MIN_SIDE; cut++) {
       candidates.push(cut);
     }
   }
@@ -482,7 +490,7 @@ function autoHyphenateToken(ctx, token, maxWidth, nextWidth = maxWidth) {
     if (leftW > maxWidth || rightW > nextWidth) continue;
     const score = {
       widthDelta: Math.abs(leftW - rightW),
-      centerDelta: Math.abs(cut - units.length / 2),
+      centerDelta: Math.abs(cut - contentLength / 2),
       cut,
       parts: [left, right],
     };
@@ -512,7 +520,7 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false, bounds
     if (bounds && lines.length > bounds.maxLines) throw CONTOUR_WRAP_ABORT;
   };
   const fits = (text) => ctx.measureText(text).width <= widthAt(lines.length);
-  const place = (part, hyphenate = false) => {
+  const place = (part, hyphenate = false, compoundEnd = false) => {
     if (line && !fits(line + part)) push();
     if (!line && hyphenate && !fits(part)) {
       let hyphenWork = 1;
@@ -523,7 +531,7 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false, bounds
       }
       if (hyphenWork > 0) {
         const parts = autoHyphenateToken(
-          ctx, part, widthAt(lines.length), widthAt(lines.length + 1),
+          ctx, part, widthAt(lines.length), widthAt(lines.length + 1), compoundEnd,
         );
         if (parts) {
           line = parts[0];
@@ -553,11 +561,13 @@ export function wrapText(ctx, tokens, maxWidth, allowHyphenation = false, bounds
         continue;
       }
     }
-    // Existing hyphens are always soft break points. A word without one is
-    // only hyphenated when fitText explicitly enables the readable-size
-    // fallback; ordinary and fixed-size wraps still keep names indivisible.
+    // Existing hyphens are always soft break points. Only the severe-shrink
+    // fallback may additionally split an oversized compound fragment, using
+    // the same letter/grapheme boundaries and preserving the literal separator.
     const parts = tok.split(COMPOUND_BREAK);
-    if (parts.length > 1) for (const part of parts) place(part);
+    if (parts.length > 1) for (const [index, part] of parts.entries())
+      place(part, allowHyphenation && part.length <= MAX_COMPOUND_FRAGMENT_LENGTH &&
+        LATIN_COMPOUND_FRAGMENT.test(part), index < parts.length - 1);
     else place(tok, allowHyphenation);
   }
   push();
