@@ -1,4 +1,4 @@
-// Output is a fixed literal vocabulary. Error messages, external responses,
+// Output uses fixed literal vocabulary and bounded public HTTP metadata. Error messages, external responses,
 // causes, stacks, environment, credentials, URLs and child stdout/stderr
 // never enter a publication diagnostic.
 export const phases=Object.freeze([
@@ -18,6 +18,14 @@ export const bridgePhases=Object.freeze([
   'PRIOR_ATTESTATION','CANDIDATE_TRANSPORT','CANDIDATE_ATTESTATION','MATERIALIZATION'
 ]);
 const tags=new WeakMap();
+function validPublicHttp(http,category) {
+  if(!http||typeof http!=='object'||Array.isArray(http)||Object.keys(http).sort().join(',')!=='at,inventoryIndex,origin,status'||
+     typeof http.at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(http.at)||
+     !Number.isFinite(Date.parse(http.at))||new Date(http.at).toISOString()!==http.at||
+     !Number.isInteger(http.inventoryIndex)||http.inventoryIndex<0||http.inventoryIndex>=127||
+     !['canonical','immutable'].includes(http.origin)||!Number.isInteger(http.status)||http.status<100||http.status>599)return false;
+  return category===(http.status>=500?'HTTP_5XX':http.status>=400?'HTTP_4XX':'HTTP_OTHER');
+}
 export function fixedError(category,bridgePhase) {
   const e=new Error('Release observation refused');
   tags.set(e,{category:categories.includes(category)?category:'INTERNAL',
@@ -37,11 +45,15 @@ export function childDiagnostic(stderr) {
     if(Buffer.byteLength(stderr)>256)return null;
     const s=typeof stderr==='string'?stderr:stderr.toString('utf8');
     const o=JSON.parse(s);
-    if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).sort().join(',')!=='category,phase,schema'||
-       o.schema!=='manga-release-diagnostic-v1'||!bridgePhases.includes(o.phase)||!categories.includes(o.category))return null;
-    const exact=JSON.stringify({category:o.category,phase:o.phase,schema:o.schema});
+    if(!o||typeof o!=='object'||Array.isArray(o)||!bridgePhases.includes(o.phase)||!categories.includes(o.category))return null;
+    const v2=o.schema==='manga-release-diagnostic-v2';
+    if(v2 ? Object.keys(o).sort().join(',')!=='category,http,phase,schema'||o.phase!=='PRIOR_PUBLIC_BYTES'||!validPublicHttp(o.http,o.category)
+          : Object.keys(o).sort().join(',')!=='category,phase,schema'||o.schema!=='manga-release-diagnostic-v1')return null;
+    const exact=JSON.stringify({category:o.category,...(v2?{http:{at:o.http.at,inventoryIndex:o.http.inventoryIndex,origin:o.http.origin,status:o.http.status}}:{}),phase:o.phase,schema:o.schema});
     if(s!==exact&&s!==exact+'\n')return null;
-    return fixedError(o.category,o.phase);
+    const error=fixedError(o.category,o.phase);
+    if(v2)tags.set(error,{category:o.category,bridgePhase:o.phase,http:{at:o.http.at,inventoryIndex:o.http.inventoryIndex,origin:o.http.origin,status:o.http.status}});
+    return error;
   }catch{return null;}
 }
 export function createDiagnostic() {
@@ -54,7 +66,8 @@ export function createDiagnostic() {
     hold(error) {
       const tagged=error&&typeof error==='object'?tags.get(error):undefined;
       return {result:'hold',phase,category:tagged?.category??fallback,
-        ...(tagged?.bridgePhase?{bridgePhase:tagged.bridgePhase}:{})};
+        ...(tagged?.bridgePhase?{bridgePhase:tagged.bridgePhase}:{}),
+        ...(phase==='PRIOR_BRIDGE'&&tagged?.http?{http:{...tagged.http}}:{})};
     }
   };
 }
