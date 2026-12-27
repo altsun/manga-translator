@@ -309,3 +309,69 @@ no usable existing cache was present, the approved install failed with DNS
 Exact signed PR review and ordinary hosted CI must provide the remaining
 unit/formal/build results. Actual hosted diagnostic and provider acceptance
 remain NOT RUN; this change does not authorize another release attempt.
+
+### Prior public HTTP refusal correlation (0.14.113)
+
+**Risk L4, observation only.** Exact source
+`3c953a855f64e231fc36d1d981cd2c19740ab176` in
+[run 52032294133](https://github.com/altsun/manga-translator/actions/runs/52032294133)
+passed build and attestation. Publisher job 160882632337 refused at
+`PRIOR_BRIDGE / PRIOR_PUBLIC_BYTES / HTTP_4XX` at approximately 00:38:56 UTC,
+27 December 2026, before upload. Its old receipt gives neither exact HTTP
+status nor failing origin/path. A separate, later authorized MSI read
+observed 403 at the canonical root; this is a different vantage, not proof
+of the hosted status, a specific Cloudflare rule, or the cause. The
+successful hosted version/build-info reads do not establish the complete
+prior inventory. No new live request was made for this change.
+
+The existing prior reconstruction enumerates up to 128 total members,
+including the local-only `_headers`, and reads each of the at most 127
+sorted public paths at canonical then immutable origin. Its unchanged
+reader is now wrapped for correlation only. An actual HTTP error retains
+its exact status (100–599), fixed origin label, zero-based sorted public
+inventory index (0–126, root is 0), and UTC millisecond observation time
+after the failure. No arbitrary path, host, URL, error message, header,
+body, credential or CF-Ray is retained in the diagnostic. The Ray ID is
+deliberately omitted from potentially public GitHub job logs; only an
+owner-authorized private correlation channel could retain a validated
+Ray ID. The v2 bridge receipt is accepted only with exact canonical keys,
+valid time, origin, index and matching HTTP class, inside the
+`PRIOR_PUBLIC_BYTES` phase. It is carried only by a `PRIOR_BRIDGE` HOLD;
+all v1 receipts remain compatible. Missing/malformed correlation reduces
+to the existing generic refusal. The original error is rethrown without
+retry, substitute route, identity change or admission change. No release
+version, workflow, provider permission, deploy or rollback flow changes.
+
+Run from root, without network or package installation:
+
+    node --test test/release-auto-publisher-diagnostics.test.js
+    python3 -B verification/release-auto-publisher/check-public-http-diagnostics.py
+    python3 -B -O verification/release-auto-publisher/check-public-http-diagnostics.py
+
+On Node 24.24.0 / Python 3.12.16: eight targeted tests passed. The actual
+reconstruction loop was exercised with a separately enumerated six-call
+fixture order and 36 fault locations/status combinations; each failure
+stopped at the exact call, never reached attestation, and produced the
+expected bounded receipt. Two actual public-reader fake-opener controls
+(403 and 404) preserve the original exception, one-call behavior, and
+failure. Seven omission controls plus maximum-index and stale/error/phase
+controls establish nonvacuity. Three Python guard mutants are killed in
+both normal and optimized mode. The independent JS receipt oracle covers
+1,176 bounded worlds, nine syntax/time/shape negatives, parent-phase
+omission, and five targeted guard mutants across LF/CRLF (10 killed).
+Existing 308-world diagnostic matrix and ten mutation executions also
+remain green. All fixtures are synthetic; no real credentials, response
+headers, public requests, provider queries or attestation/deployment calls.
+This checks correlation, not provider cause, live policy, or overall release
+success. Hosted diagnosis is **NOT RUN**. A separate owner-approved,
+credential-free single diagnostic using the same reader and exact prior
+inventory, stopping at first failure, would distinguish status/origin/index
+without another release allocation. Correlate an exact time/path with
+available owner-only events or support; absent/sampled events and a status
+code alone cannot identify the policy. No retry to work around denial.
+
+The full existing targeted release/admission suite also passed **42/42**;
+both generated workflow checks matched, and the unchanged uploader checker
+passed 136 lock entries, 64 bounded worlds, five negative lock and two link
+controls. Full local unit/formal/build **NOT RUN**; no dependency download
+or new hosted CI/diagnostic was requested or performed by this check.
