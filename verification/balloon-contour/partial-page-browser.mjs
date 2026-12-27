@@ -12,6 +12,7 @@ import { readReceipt } from "./multi-page-receipt-reader.mjs";
 const chrome = process.env.CHROME_BINARY;
 if (!chrome) throw Error("Set CHROME_BINARY to an existing Chrome executable");
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const compoundNames = process.argv.includes("--compound-names");
 const fixture = `
 (async () => {
   const {defaultStyle,fontString,pageTranslationPlacement,regionSize,regionAngleDeg}=await import('/src/regions.js');
@@ -44,7 +45,7 @@ const fixture = `
     for(let i=0;i<out.length;i++)out[i]=data[4*i]>120&&data[4*i+1]<100&&data[4*i+2]<100?1:0;return out;};
   const points=m=>{const out=[];for(let i=0;i<m.length;i++)if(m[i])out.push([i%W,Math.floor(i/W)]);return out;};
   const inside=(x,y,b)=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h;
-  const rows=[
+  const standardRows=[
     {name:'partial-side',r:target,p:kept,partial:true},
     {name:'partial-top',r:short,p:top,partial:true},
     {name:'partial-vietnamese',r:vietnamese,p:viPeer,partial:true},
@@ -52,8 +53,22 @@ const fixture = `
     {name:'manual-size',r:{...target,style:{...target.style,manualStyleKeys:['size']}},p:kept,partial:false},
     {name:'unknown-fixed',r:target,p:fixed,partial:false},
   ];
+  const compoundName={...target,x:100,y:100,w:30,h:20,bubble:{x:60,y:20,w:110,h:180},
+    style:{...target.style,family:'Arial, sans-serif',autoUppercase:false,textTransform:'none'}};
+  const namePeer={...kept,x:68,y:40,w:12,h:115};
+  const roomyName={...compoundName,x:40,y:90,w:230,h:60,bubble:{x:25,y:45,w:270,h:140}};
+  const distantNamePeer={...kept,x:300,y:230,w:10,h:10};
+  const nameRows=[
+    {name:'compound-mixed',r:{...compoundName,text:'Miyakonojou-san'},p:namePeer,partial:true,cuts:[4,6,8]},
+    {name:'compound-uppercase',r:{...compoundName,text:'MIYAKONO-JOU-SAN.'},p:namePeer,partial:true,cuts:[4]},
+    {name:'compound-typographic',r:{...compoundName,text:'Miyakonojou‐san.'},p:namePeer,partial:true,cuts:[4,6,8]},
+    {name:'compound-fixed',r:{...roomyName,text:'Miyakonojou-san',style:{...roomyName.style,autoFit:false,size:24}},p:distantNamePeer,partial:false,cuts:[]},
+    {name:'compound-roomy',r:{...roomyName,text:'Miyakonojou-san'},p:distantNamePeer,partial:false,cuts:[]},
+    {name:'compound-nonlatin',r:{...compoundName,text:'Приветствие-мир.'},p:namePeer,partial:true,cuts:[]},
+  ];
+  const rows=${compoundNames ? "nameRows" : "standardRows"};
   const output=[];
-  for(const {name,r,p,partial} of rows){
+  for(const {name,r,p,partial,cuts} of rows){
     const page={width:W,height:H,regions:[r,p]},before=JSON.stringify(page.regions);
     const base=computeLayout(r,24,{...page,regions:[r,fixed===p?{...fixed,id:'other-fixed'}:fixed]});
     const layout=computeLayout(r,24,page);
@@ -64,6 +79,12 @@ const fixture = `
       check(document.fonts.check('700 24px Arial',r.text),name+': explicit offline fallback unavailable');
       const normalize=value=>value.replace(/\\s+/g,' ').trim();
       check(normalize(layout.lines.join(' '))===normalize(r.text),name+': Vietnamese text/diacritics changed');
+    }
+    if(cuts){
+      check(document.fonts.check('700 24px Arial',r.text),name+': explicit offline fallback unavailable');
+      const joined=layout.lines.join('');
+      check([r.text,...cuts.map(c=>r.text.slice(0,c)+'-'+r.text.slice(c))].includes(joined),
+        name+': unexpected letter, case, punctuation or separator change');
     }
     const frame=layout.frame??{x:r.x,y:r.y,w:r.w,h:r.h};
     const dom=[];
@@ -115,7 +136,7 @@ const fixture = `
     }
     check(JSON.stringify(page.regions)===before,name+': stored geometry/text mutated');
     output.push({name,baseline:base.size,size:layout.size,frame:layout.frame??null,lines:layout.lines.length,ink:ink.length,dom,
-      ...(name==='partial-vietnamese'?{fontFamily:r.style.family,translation:layout.lines}: {})});
+      ...(name==='partial-vietnamese'||cuts?{fontFamily:r.style.family,translation:layout.lines}: {})});
   }
   // Exact reviewer oversized/off-page geometry, real Canvas in both orders.
   // Both retain source frames because a scaled full reservation cannot prove
@@ -191,7 +212,7 @@ try{
   assert.equal(receipt.ok,true,JSON.stringify(receipt));
   assert.equal(receipt.output.length,6);
   assert.equal(receipt.oversized.length,2);
-  console.log(JSON.stringify({result:"native-synthetic-partial-balloon",...receipt}));
+  console.log(JSON.stringify({result:compoundNames?"native-synthetic-compound-name":"native-synthetic-partial-balloon",...receipt}));
 }finally{
   if(browser&&browser.exitCode===null){browser.kill();await Promise.race([once(browser,"exit"),new Promise(resolve=>setTimeout(resolve,2000))]);}
   server.closeAllConnections();server.close();

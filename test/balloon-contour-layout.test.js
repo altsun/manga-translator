@@ -110,3 +110,18 @@ test("wrapping checks the destination band before skipping splitting", () => {
   const out = wrapText(ctx, ["xx", " ", "abcdefghij"], (index) => widths[index] ?? 0, true);
   assert.deepEqual(out, ["xx", "abcdefg-", "hij"]);
 });
+
+
+test("long hyphenated Latin names grow safely within detected balloon",()=>{
+  for(const [text,minimum] of [["Miyakonojou-san",16],["MIYAKONO-JOU-SAN.",18]]){
+    const region=balloon({id:"name",x:100,y:100,w:30,h:20,bubble:{x:75,y:45,w:80,h:130},text,
+      style:{...defaultStyle(24),autoFit:true,autoUppercase:false,textTransform:"none"}});
+    const page={width:300,height:300,regions:[region]};
+    const before=structuredClone(page);
+    const out=computeLayout(region,24,page);
+    assert.ok(out.frame&&out.size>=minimum&&!out.overflow);
+    assert.equal(out.lines[0].at(-1),"-");
+    assert.equal(out.lines[0].slice(0,-1)+out.lines.slice(1).join(""),text);
+    assert.deepEqual(page,before);
+  }
+});

@@ -252,3 +252,33 @@ test("transport follow-up native result digests bind historical v3 without dupli
     assert.equal(v4.lanes[key].resultSha256,createHash('sha256').update(JSON.stringify(v3[key].result)).digest('hex'));
   }
 });
+
+
+test("compound-name native receipt preserves exact text, improvements and prior negative controls",()=>{
+  const r=JSON.parse(readFileSync(new URL('../verification/balloon-contour/compound-name-native-receipt.json',import.meta.url),'utf8'));
+  const prior=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v4.json',import.meta.url),'utf8'));
+  assert.equal(r.base,'ae5cac110a3a62849d817e43457fb2599c64b69d');
+  assert.notEqual(r.baselineRegionsBlob,r.sourceBlobs['src/regions.js']);
+  for(const lane of ['baseline','candidate']){
+    assert.equal(r.lanes[lane].exit,0);
+    assert.equal(r.lanes[lane].resultSha256,createHash('sha256').update(JSON.stringify(r.lanes[lane].result)).digest('hex'));
+  }
+  for(const lane of ['partial','multi']){
+    assert.equal(r.lanes[lane].exit,0);
+    assert.equal(r.lanes[lane].resultSha256,prior.lanes[lane].resultSha256);
+  }
+  const a=r.lanes.baseline.result.output,b=r.lanes.candidate.result.output;
+  assert.deepEqual(a.map(x=>x.size),[12,13,12,24,23,11]);
+  assert.deepEqual(b.map(x=>x.size),[20,23,20,24,23,11]);
+  const literal=['Miyakonojou-san','MIYAKONO-JOU-SAN.','Miyakonojou\u2010san.'];
+  for(let i=0;i<3;i++){
+    assert.equal(a[i].translation.join(''),literal[i]);
+    assert.equal(b[i].translation[0].at(-1),'-');
+    assert.equal(b[i].translation[0].slice(0,-1)+b[i].translation.slice(1).join(''),literal[i]);
+    assert.deepEqual(b[i].frame,a[i].frame);
+    assert.deepEqual(b[i].dom.map(x=>x.font),[b[i].size,b[i].size/2]);
+    assert.ok(b[i].ink>a[i].ink);
+  }
+  assert.deepEqual(b.slice(3),a.slice(3));
+  assert.deepEqual(r.lanes.candidate.result.oversized,r.lanes.baseline.result.oversized);
+});

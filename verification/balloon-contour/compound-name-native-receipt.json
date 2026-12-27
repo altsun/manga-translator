@@ -1,0 +1,492 @@
+{
+  "schema": 1,
+  "scope": "synthetic native compound-name auto-fit; exact parent with same candidate harness against old source, actual candidate, retained previous partial and multi-page regressions",
+  "base": "ae5cac110a3a62849d817e43457fb2599c64b69d",
+  "node": "v24.22.3",
+  "chrome": "159.0.8154.113",
+  "baselineRegionsBlob": "d9230abc1c90041673bfa81edbb0b0a7543991a5",
+  "sourceBlobs": {
+    "src/render.js": "130eb1e8dbdb771010cc9c5a5a26cf03bf4035aa",
+    "src/regions.js": "3d6802c3761deb1dceaf7e334172ba87b48ea855",
+    "src/main.js": "e2a40671d009f48bef2f8814d1f7a4c5acbc417d",
+    "verification/balloon-contour/partial-page-browser.mjs": "dffda4b76b75c4a1379e5f40de34e1427197c7a0",
+    "verification/balloon-contour/multi-page-browser.mjs": "34e02880054c2f6e7fec7e6a9a3e94c69e46cf9d",
+    "verification/balloon-contour/multi-page-fixture-browser.mjs": "588986690fe62fc2c020b280e92cbdf7b69bfd0b",
+    "verification/balloon-contour/multi-page-oracle.mjs": "d3a8706c451d78fe1b5d9ac29c8e14f3283f1ef0",
+    "verification/balloon-contour/multi-page-partial-fixtures.mjs": "e92bf06f8563e4033af1568c11c876e47836d473",
+    "verification/balloon-contour/multi-page-fixtures.mjs": "c23169c1d9bb6df25659b22d043adc8660b5de31",
+    "verification/balloon-contour/multi-page-receipt-reader.mjs": "efb21ce6f4833c8c6e10d749a0786399ffb505b6"
+  },
+  "lanes": {
+    "baseline": {
+      "exit": 0,
+      "resultSha256": "977d65227e5fbe9b2e05ba7f2af87840ee7ea698d16dae35539a32ede8849ab9",
+      "result": {
+        "result": "native-synthetic-compound-name",
+        "ok": true,
+        "output": [
+          {
+            "name": "compound-mixed",
+            "baseline": 7,
+            "size": 12,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 2,
+            "ink": 343,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 12,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 6,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou-",
+              "san"
+            ]
+          },
+          {
+            "name": "compound-uppercase",
+            "baseline": 7,
+            "size": 13,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 2,
+            "ink": 505,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 13,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 6.5,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "MIYAKONO-",
+              "JOU-SAN."
+            ]
+          },
+          {
+            "name": "compound-typographic",
+            "baseline": 7,
+            "size": 12,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 2,
+            "ink": 330,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 12,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 6,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou‐",
+              "san."
+            ]
+          },
+          {
+            "name": "compound-fixed",
+            "baseline": 24,
+            "size": 24,
+            "frame": null,
+            "lines": 1,
+            "ink": 1319,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 24,
+                "width": 230,
+                "height": 60
+              },
+              {
+                "scale": 0.5,
+                "font": 12,
+                "width": 115,
+                "height": 30
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou-san"
+            ]
+          },
+          {
+            "name": "compound-roomy",
+            "baseline": 23,
+            "size": 23,
+            "frame": null,
+            "lines": 2,
+            "ink": 1164,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 23,
+                "width": 230,
+                "height": 60
+              },
+              {
+                "scale": 0.5,
+                "font": 11.5,
+                "width": 115,
+                "height": 30
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou-",
+              "san"
+            ]
+          },
+          {
+            "name": "compound-nonlatin",
+            "baseline": 7,
+            "size": 11,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 2,
+            "ink": 291,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 11,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 5.5,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Приветствие-",
+              "мир."
+            ]
+          }
+        ],
+        "oversized": [
+          {
+            "order": [
+              "oversized-a",
+              "oversized-b"
+            ],
+            "sizes": [
+              7,
+              7
+            ],
+            "frames": [
+              null,
+              null
+            ],
+            "ink": [
+              94,
+              95
+            ]
+          },
+          {
+            "order": [
+              "oversized-b",
+              "oversized-a"
+            ],
+            "sizes": [
+              7,
+              7
+            ],
+            "frames": [
+              null,
+              null
+            ],
+            "ink": [
+              94,
+              95
+            ]
+          }
+        ]
+      }
+    },
+    "candidate": {
+      "exit": 0,
+      "resultSha256": "5633b67c4c18847a8143439d98f4a3fd115e79edc1eb1e4a90a88b6e83754c02",
+      "result": {
+        "result": "native-synthetic-compound-name",
+        "ok": true,
+        "output": [
+          {
+            "name": "compound-mixed",
+            "baseline": 7,
+            "size": 20,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 3,
+            "ink": 957,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 20,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 10,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyako-",
+              "nojou-",
+              "san"
+            ]
+          },
+          {
+            "name": "compound-uppercase",
+            "baseline": 7,
+            "size": 23,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 4,
+            "ink": 1699,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 23,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 11.5,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "MIYA-",
+              "KONO-",
+              "JOU-",
+              "SAN."
+            ]
+          },
+          {
+            "name": "compound-typographic",
+            "baseline": 7,
+            "size": 20,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 3,
+            "ink": 962,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 20,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 10,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyako-",
+              "nojou‐",
+              "san."
+            ]
+          },
+          {
+            "name": "compound-fixed",
+            "baseline": 24,
+            "size": 24,
+            "frame": null,
+            "lines": 1,
+            "ink": 1319,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 24,
+                "width": 230,
+                "height": 60
+              },
+              {
+                "scale": 0.5,
+                "font": 12,
+                "width": 115,
+                "height": 30
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou-san"
+            ]
+          },
+          {
+            "name": "compound-roomy",
+            "baseline": 23,
+            "size": 23,
+            "frame": null,
+            "lines": 2,
+            "ink": 1164,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 23,
+                "width": 230,
+                "height": 60
+              },
+              {
+                "scale": 0.5,
+                "font": 11.5,
+                "width": 115,
+                "height": 30
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Miyakonojou-",
+              "san"
+            ]
+          },
+          {
+            "name": "compound-nonlatin",
+            "baseline": 7,
+            "size": 11,
+            "frame": {
+              "x": 80,
+              "y": 34,
+              "w": 81,
+              "h": 152
+            },
+            "lines": 2,
+            "ink": 291,
+            "dom": [
+              {
+                "scale": 1,
+                "font": 11,
+                "width": 81,
+                "height": 152
+              },
+              {
+                "scale": 0.5,
+                "font": 5.5,
+                "width": 40.5,
+                "height": 76
+              }
+            ],
+            "fontFamily": "Arial, sans-serif",
+            "translation": [
+              "Приветствие-",
+              "мир."
+            ]
+          }
+        ],
+        "oversized": [
+          {
+            "order": [
+              "oversized-a",
+              "oversized-b"
+            ],
+            "sizes": [
+              7,
+              7
+            ],
+            "frames": [
+              null,
+              null
+            ],
+            "ink": [
+              94,
+              95
+            ]
+          },
+          {
+            "order": [
+              "oversized-b",
+              "oversized-a"
+            ],
+            "sizes": [
+              7,
+              7
+            ],
+            "frames": [
+              null,
+              null
+            ],
+            "ink": [
+              94,
+              95
+            ]
+          }
+        ]
+      }
+    },
+    "partial": {
+      "exit": 0,
+      "resultSha256": "62e63a618dcb786522ebfff3dea2bf6d555f1f93477c9fcc3e43a78951e7ef41"
+    },
+    "multi": {
+      "exit": 0,
+      "resultSha256": "002f9ffac6a8b2ba68fe1e54350a3e6c590fff4f812c7667290d24ec6c547775"
+    }
+  }
+}

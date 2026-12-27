@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./check-compound-names.mjs";
 import { defaultStyle, fitText, pageTranslationPlacement } from "../../src/regions.js";
 import { balloonLayoutBox } from "../../src/reconstruct-cleanup.js";
 
