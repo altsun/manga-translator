@@ -8,3 +8,11 @@
 - Batch merged code or test changes. Prepare the next release only after CI passes on the exact `fork-main` candidate. Use a separate `chore(release): bump version to X.Y.Z` commit. The release commit changes only `package.json`, `package-lock.json` and `src/version.js`; keep all four version fields synchronized.
 - Increase PATCH by default; use MINOR or MAJOR only when explicitly planned. Do not bypass branch protection, force-push, release with stale evidence or infer deployed state from the version number.
 - Follow [the artifact-first release runbook](docs/release-version.md). The reviewed version-only release commit is routine release intent; automatic publication remains disabled until the separately approved one-time repository flag and restricted production environment are configured. Keep Cloudflare Git production auto-deploy off; publish only the exact attested artifact after both main CI lanes pass. Unknown provider or rollback evidence must fail closed.
+
+## Shared verification and independent reviewer rule
+
+Read and follow [the shared verification and independent reviewer policy](.agents/rules/shared/verification.md).
+
+Pinned source: [Agent Ops canonical rule](https://github.com/altsun/agent-ops/blob/cf45125c85b0ed0639bea990ed99b67ebdc015d8/catalog/rules/core/verification.md).
+
+Apply this guidance to the fork-owned `fork-main` branch. Preserve the existing version-only release rule, exact artifact provenance and historical receipts; guidance-only changes do not grant release or deployment authority.
