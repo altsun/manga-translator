@@ -1,0 +1,1188 @@
+{
+  "base": "3c953a855f64e231fc36d1d981cd2c19740ab176",
+  "baseTree": "791ff85a1a4e04708cdb010c9cb8cd55d3b7a89a",
+  "nativeEvaluatedTree": "6f0e46a1f8d47e56b60715f06af7539efc8786b8",
+  "risk": "L2 layout-only synthetic visual verification; production bytes unchanged",
+  "native": {
+    "os": "Windows",
+    "chrome": "159.0.8154.113",
+    "node": "24.22.3",
+    "exit": 0,
+    "physicalSourceSha256": {
+      "src/main.js": "32d3d69973f2935b3f9ca7c58a2113558141fee0f6f424e661d96512c93267f7",
+      "src/render.js": "9c5a6934e510886a59b0e2484b2a44f29cd343595b4f420dbcb974362404c956",
+      "src/regions.js": "2539e1c0df39e3fa2b345b7363d19ea955947445ad8b10fae9fb0acb069caad6",
+      "src/page-policy.js": "dea6a5f763cc49aded1cc9af9c84f33057e176656b57e78881710b2695c2bb36",
+      "verification/balloon-contour/multi-page-fixtures.mjs": "c9d21831a35c6646d4c8ce3693b5e8818937a36bf2e1b3ff6962deff61d11391",
+      "verification/balloon-contour/multi-page-oracle.mjs": "0cf69ff151c8d750029790354d80a32b6506d6f2a10cd700e4bf5488ce92bdd3",
+      "verification/balloon-contour/multi-page-fixture-browser.mjs": "b16c1a05a4ad8564ca8d7f929ee316e01cfa45bf4d2e0146260d0287b1165865",
+      "verification/balloon-contour/multi-page-browser.mjs": "aed13f1b2b25cf7758d502969a0463090adfa8982ff8a54ca7574377eae1eeb2",
+      "test/balloon-multi-page-visual.test.js": "20ec381e5105fe02d46f6c33e23a3774a966a2919ae6d6f404ca6622842b0448"
+    },
+    "rawReceiptSha256": "75746042076701c0494cd1c7555790c324e00eec46f228a60f72c44464018a3c",
+    "rawRedirectedFileSha256": "54d614583daf222602997ab376e0365c9b36a980c14aac6d4e5891a8a79a36d3",
+    "firstCapture": "First native runner exited0, but PowerShell text capture corrupted Vietnamese UTF-8 in the saved receipt; not counted as transferable acceptance. Same fixture/tree repeated with binary stdout redirection, strict UTF-8 verified, valid receipt and identical seven pixel hashes.",
+    "isolation": "disposable Chrome profile, loopback-only fixture server, background network disabled and hostname resolver excludes nonloopback names; no OS network-namespace claim",
+    "result": {
+      "result": "native-synthetic-multi-page",
+      "counts": {
+        "pages": 5,
+        "visits": 7,
+        "expanded": 8,
+        "visible": 18,
+        "suppressed": 1
+      },
+      "receipt": {
+        "ok": true,
+        "output": [
+          {
+            "name": "portrait-first",
+            "native": [
+              360,
+              620
+            ],
+            "unchanged": true,
+            "pixelSha": "81c1106d58784b0c6117a363ed1edb26fa7f958fb24f14c25389331ab8234ba1",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  45.28797912597656,
+                  59.567962646484375
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 821,
+                  "minX": 36,
+                  "minY": 85,
+                  "maxX": 93,
+                  "maxY": 134,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    187,
+                    224,
+                    70,
+                    152
+                  ],
+                  "size": 15,
+                  "clip": true,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    187,
+                    224,
+                    70,
+                    152
+                  ],
+                  "size": 15,
+                  "lh": 18,
+                  "total": 90,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ],
+                  "lineWidths": [
+                    66,
+                    66,
+                    66,
+                    66,
+                    66
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 66,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ],
+                  "lineWidths": [
+                    51.15752013367067,
+                    54.60167707257665,
+                    55.374449791904254,
+                    52.780868837328235,
+                    47.90335943007242
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  52.22996520996094,
+                  59.16996765136719,
+                  63.8299560546875,
+                  46.41998291015625,
+                  63.354949951171875
+                ],
+                "transformed": "CẬU ĐI VỚI TÔI MỘT LÁT ĐƯỢC KHÔNG?",
+                "ink": {
+                  "n": 1194,
+                  "minX": 191,
+                  "minY": 254,
+                  "maxX": 253,
+                  "maxY": 339,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "c",
+                "color": "#00c000",
+                "preview": {
+                  "frame": [
+                    22,
+                    420,
+                    190,
+                    130
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "CHÀO CẬU."
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 28.799999999999997,
+                  "lines": [
+                    "CHÀO CẬU."
+                  ],
+                  "lineWidths": [
+                    147.8702346191159
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  129.79994201660156
+                ],
+                "transformed": "CHÀO CẬU.",
+                "ink": {
+                  "n": 943,
+                  "minX": 53,
+                  "minY": 470,
+                  "maxX": 180,
+                  "maxY": 496,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "mixed-first",
+            "native": [
+              640,
+              360
+            ],
+            "unchanged": true,
+            "pixelSha": "7ac36f102ccdc30b04729d5ccf15a17be59631b73818661f21ae297bd5e56a23",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    24,
+                    98,
+                    88,
+                    32
+                  ],
+                  "size": 13,
+                  "clip": true,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  62.74595642089844
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 248,
+                  "minX": 38,
+                  "minY": 105,
+                  "maxX": 97,
+                  "maxY": 117,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    24,
+                    138,
+                    88,
+                    32
+                  ],
+                  "size": 11,
+                  "clip": true,
+                  "lines": [
+                    "TÊN TIN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 13.2,
+                  "lines": [
+                    "TÊN TIN!!"
+                  ],
+                  "lineWidths": [
+                    50.75468388699639
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  50.98094177246094
+                ],
+                "transformed": "TÊN TIN!!",
+                "ink": {
+                  "n": 138,
+                  "minX": 43,
+                  "minY": 147,
+                  "maxX": 91,
+                  "maxY": 156,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "c",
+                "color": "#00c000",
+                "preview": {
+                  "frame": [
+                    367,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "CHÀO",
+                    "CẬU!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    367,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "CHÀO",
+                    "CẬU!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 13.2,
+                  "lines": [
+                    "CHÀO CẬU!"
+                  ],
+                  "lineWidths": [
+                    64.7413007261413
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  66.89598083496094,
+                  55.15997314453125
+                ],
+                "transformed": "CHÀO CẬU!",
+                "ink": {
+                  "n": 979,
+                  "minX": 372,
+                  "minY": 84,
+                  "maxX": 438,
+                  "maxY": 139,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "local-blocker",
+            "native": [
+              320,
+              460
+            ],
+            "unchanged": true,
+            "pixelSha": "174549858132a4fe38baec4429a0d70c3d126d6ca8588c11f55e8ac03cec8a9d",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  45.28797912597656,
+                  59.567962646484375
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 821,
+                  "minX": 36,
+                  "minY": 85,
+                  "maxX": 93,
+                  "maxY": 134,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    185,
+                    269,
+                    78,
+                    110
+                  ],
+                  "size": 11,
+                  "clip": true,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 66,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ],
+                  "lineWidths": [
+                    51.15752013367067,
+                    54.60167707257665,
+                    55.374449791904254,
+                    52.780868837328235,
+                    47.90335943007242
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  38.90196228027344,
+                  44.25794982910156,
+                  47.94194030761719,
+                  34.70796203613281,
+                  47.32695007324219
+                ],
+                "transformed": "CẬU ĐI VỚI TÔI MỘT LÁT ĐƯỢC KHÔNG?",
+                "ink": {
+                  "n": 660,
+                  "minX": 201,
+                  "minY": 291,
+                  "maxX": 246,
+                  "maxY": 353,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "c",
+                "color": "#00c000",
+                "preview": null,
+                "layout": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    ""
+                  ],
+                  "lineWidths": null,
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  0
+                ],
+                "transformed": "",
+                "ink": {
+                  "n": 0,
+                  "minX": 320,
+                  "minY": 460,
+                  "maxX": -1,
+                  "maxY": -1,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "edge-manual",
+            "native": [
+              320,
+              360
+            ],
+            "unchanged": true,
+            "pixelSha": "0371fe312faac98cae5d25e91487075002a2f33deb382da1835239bfe05eb384",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    11,
+                    19,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    11,
+                    19,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  45.28797912597656,
+                  59.567962646484375
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 821,
+                  "minX": 20,
+                  "minY": 69,
+                  "maxX": 77,
+                  "maxY": 118,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    190,
+                    82,
+                    88,
+                    32
+                  ],
+                  "size": 15,
+                  "clip": true,
+                  "lines": [
+                    "CHÀO CẬU!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 15,
+                  "lh": 18,
+                  "total": 18,
+                  "lines": [
+                    "CHÀO CẬU!"
+                  ],
+                  "lineWidths": null,
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  82.2999267578125
+                ],
+                "transformed": "CHÀO CẬU!",
+                "ink": {
+                  "n": 338,
+                  "minX": 193,
+                  "minY": 88,
+                  "maxX": 273,
+                  "maxY": 104,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "fixed-peer",
+            "native": [
+              480,
+              360
+            ],
+            "unchanged": true,
+            "pixelSha": "6a65fee972442740572d70c08813bf54245b56af00cebe5f742185e1f2822237",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    24,
+                    98,
+                    88,
+                    32
+                  ],
+                  "size": 13,
+                  "clip": true,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  62.74595642089844
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 248,
+                  "minX": 38,
+                  "minY": 105,
+                  "maxX": 97,
+                  "maxY": 117,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    300,
+                    60,
+                    100,
+                    50
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "OK"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 28.799999999999997,
+                  "lines": [
+                    "OK"
+                  ],
+                  "lineWidths": null,
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  34.98399353027344
+                ],
+                "transformed": "OK",
+                "ink": {
+                  "n": 258,
+                  "minX": 334,
+                  "minY": 75,
+                  "maxX": 366,
+                  "maxY": 91,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "mixed-reversed",
+            "native": [
+              640,
+              360
+            ],
+            "unchanged": true,
+            "pixelSha": "7ac36f102ccdc30b04729d5ccf15a17be59631b73818661f21ae297bd5e56a23",
+            "regions": [
+              {
+                "id": "c",
+                "color": "#00c000",
+                "preview": {
+                  "frame": [
+                    367,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "CHÀO",
+                    "CẬU!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    367,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "CHÀO",
+                    "CẬU!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 13.2,
+                  "lines": [
+                    "CHÀO CẬU!"
+                  ],
+                  "lineWidths": [
+                    64.7413007261413
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  66.89598083496094,
+                  55.15997314453125
+                ],
+                "transformed": "CHÀO CẬU!",
+                "ink": {
+                  "n": 979,
+                  "minX": 372,
+                  "minY": 84,
+                  "maxX": 438,
+                  "maxY": 139,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    24,
+                    138,
+                    88,
+                    32
+                  ],
+                  "size": 11,
+                  "clip": true,
+                  "lines": [
+                    "TÊN TIN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 13.2,
+                  "lines": [
+                    "TÊN TIN!!"
+                  ],
+                  "lineWidths": [
+                    50.75468388699639
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  50.98094177246094
+                ],
+                "transformed": "TÊN TIN!!",
+                "ink": {
+                  "n": 138,
+                  "minX": 43,
+                  "minY": 147,
+                  "maxX": 91,
+                  "maxY": 156,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    24,
+                    98,
+                    88,
+                    32
+                  ],
+                  "size": 13,
+                  "clip": true,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  62.74595642089844
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 248,
+                  "minX": 38,
+                  "minY": 105,
+                  "maxX": 97,
+                  "maxY": 117,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "portrait-revisited",
+            "native": [
+              360,
+              620
+            ],
+            "unchanged": true,
+            "pixelSha": "81c1106d58784b0c6117a363ed1edb26fa7f958fb24f14c25389331ab8234ba1",
+            "regions": [
+              {
+                "id": "a",
+                "color": "#e00000",
+                "preview": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    27,
+                    35,
+                    77,
+                    158
+                  ],
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 57.599999999999994,
+                  "lines": [
+                    "TÊN",
+                    "TEN!!"
+                  ],
+                  "lineWidths": [
+                    73,
+                    73
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 13,
+                  "lh": 15.6,
+                  "total": 15.6,
+                  "lines": [
+                    "TÊN TEN!!"
+                  ],
+                  "lineWidths": [
+                    64.63842444593058
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  45.28797912597656,
+                  59.567962646484375
+                ],
+                "transformed": "TÊN TEN!!",
+                "ink": {
+                  "n": 821,
+                  "minX": 36,
+                  "minY": 85,
+                  "maxX": 93,
+                  "maxY": 134,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "b",
+                "color": "#0000e0",
+                "preview": {
+                  "frame": [
+                    187,
+                    224,
+                    70,
+                    152
+                  ],
+                  "size": 15,
+                  "clip": true,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ]
+                },
+                "layout": {
+                  "frame": [
+                    187,
+                    224,
+                    70,
+                    152
+                  ],
+                  "size": 15,
+                  "lh": 18,
+                  "total": 90,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ],
+                  "lineWidths": [
+                    66,
+                    66,
+                    66,
+                    66,
+                    66
+                  ],
+                  "overflow": false
+                },
+                "legacy": {
+                  "frame": null,
+                  "size": 11,
+                  "lh": 13.2,
+                  "total": 66,
+                  "lines": [
+                    "CẬU ĐI",
+                    "VỚI TÔI",
+                    "MỘT LÁT",
+                    "ĐƯỢC",
+                    "KHÔNG?"
+                  ],
+                  "lineWidths": [
+                    51.15752013367067,
+                    54.60167707257665,
+                    55.374449791904254,
+                    52.780868837328235,
+                    47.90335943007242
+                  ],
+                  "overflow": false
+                },
+                "glyphWidths": [
+                  52.22996520996094,
+                  59.16996765136719,
+                  63.8299560546875,
+                  46.41998291015625,
+                  63.354949951171875
+                ],
+                "transformed": "CẬU ĐI VỚI TÔI MỘT LÁT ĐƯỢC KHÔNG?",
+                "ink": {
+                  "n": 1194,
+                  "minX": 191,
+                  "minY": 254,
+                  "maxX": 253,
+                  "maxY": 339,
+                  "outside": 0,
+                  "peer": 0
+                }
+              },
+              {
+                "id": "c",
+                "color": "#00c000",
+                "preview": {
+                  "frame": [
+                    22,
+                    420,
+                    190,
+                    130
+                  ],
+                  "size": 24,
+                  "clip": true,
+                  "lines": [
+                    "CHÀO CẬU."
+                  ]
+                },
+                "layout": {
+                  "frame": null,
+                  "size": 24,
+                  "lh": 28.799999999999997,
+                  "total": 28.799999999999997,
+                  "lines": [
+                    "CHÀO CẬU."
+                  ],
+                  "lineWidths": [
+                    147.8702346191159
+                  ],
+                  "overflow": false
+                },
+                "legacy": null,
+                "glyphWidths": [
+                  129.79994201660156
+                ],
+                "transformed": "CHÀO CẬU.",
+                "ink": {
+                  "n": 943,
+                  "minX": 53,
+                  "minY": 470,
+                  "maxX": 180,
+                  "maxY": 496,
+                  "outside": 0,
+                  "peer": 0
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "limits": "Five synthetic page geometries, seven visits. Real exportPageBlob and actual extracted translatedPreview/makePreview function bodies, not full app workflow, erase/OCR/translation, real manga, native browser parity across OS/fonts or production.",
+  "utf8TransportRerun": {
+    "base": "679c4241d4b9f3a173bb65e3029efda96974d062",
+    "baseTree": "e3b6a0c5e2a7fb38d88ed0c5d6e1abc30ed0b581",
+    "nativeEvaluatedTree": "0d2ac6f6c5c786b51401967d5e263d83fd0f13b3",
+    "os": "Windows",
+    "chrome": "159.0.8154.113",
+    "node": "24.22.3",
+    "exit": 0,
+    "physicalSourceSha256": {
+      "src/main.js": "32d3d69973f2935b3f9ca7c58a2113558141fee0f6f424e661d96512c93267f7",
+      "src/render.js": "9c5a6934e510886a59b0e2484b2a44f29cd343595b4f420dbcb974362404c956",
+      "src/regions.js": "2539e1c0df39e3fa2b345b7363d19ea955947445ad8b10fae9fb0acb069caad6",
+      "src/page-policy.js": "dea6a5f763cc49aded1cc9af9c84f33057e176656b57e78881710b2695c2bb36",
+      "verification/balloon-contour/multi-page-fixtures.mjs": "c9d21831a35c6646d4c8ce3693b5e8818937a36bf2e1b3ff6962deff61d11391",
+      "verification/balloon-contour/multi-page-oracle.mjs": "0cf69ff151c8d750029790354d80a32b6506d6f2a10cd700e4bf5488ce92bdd3",
+      "verification/balloon-contour/multi-page-fixture-browser.mjs": "b16c1a05a4ad8564ca8d7f929ee316e01cfa45bf4d2e0146260d0287b1165865",
+      "verification/balloon-contour/multi-page-browser.mjs": "c319e8440513fe7fa2d73246231ada0ba1b3f820ec9e6f3917cc8281d8ba77c2",
+      "test/balloon-multi-page-visual.test.js": "ac46e740ffca11546c7409622119f4cc862497ce616dcea16b4ca38c6946519c",
+      "verification/balloon-contour/multi-page-receipt-reader.mjs": "ca503ddfd0adfb420133a01ab1dc738a73b6af229fa5ec80e91e30c0245c61b1"
+    },
+    "rawReceiptSha256": "75746042076701c0494cd1c7555790c324e00eec46f228a60f72c44464018a3c",
+    "rawRedirectedFileSha256": "54d614583daf222602997ab376e0365c9b36a980c14aac6d4e5891a8a79a36d3",
+    "rawRedirectedBytes": 10777,
+    "sameBinaryReceipt": true,
+    "scope": "Exactly one new bounded native run on corrected receipt reader; redirected output byte-identical to historical native result above. Same isolation as historical run. Old receipt preserved; evaluated tree precedes receipt/README update."
+  }
+}
