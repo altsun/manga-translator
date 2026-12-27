@@ -149,7 +149,7 @@ test("partial multi-page expectations change exactly one historical label",async
 });
 
 // Replay the new native receipt as evidence, not a claim of another live run.
-test("current partial-area receipt preserves native observations and scoped labels",async()=>{
+test("historical initial partial-area receipt preserves native observations and scoped labels",async()=>{
   const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
   const evidence=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt.json',import.meta.url),'utf8'));
   for(const lane of [evidence.partial,evidence.multi]){
@@ -162,4 +162,33 @@ test("current partial-area receipt preserves native observations and scoped labe
   assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
     {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
   assert.throws(()=>validateMultiPageReceipt(evidence.multi.result.receipt),/independent expansion label/);
+});
+
+// Current signed correction receipt: old v1 stays historical, including
+// its original render source identity. Actual new native geometry has both
+// oversized peers in both orders, and ordinary partial improvement persists.
+test("scaled-reservation correction native receipt remains separate and replayable",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const evidence=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v2.json',import.meta.url),'utf8'));
+  assert.equal(evidence.schema,2);
+  for(const lane of [evidence.partial,evidence.multi]){
+    assert.equal(lane.exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(lane.result)).digest('hex'),lane.rawReceiptSha256);
+  }
+  assert.deepEqual(evidence.partial.result.output.map(r=>[r.name,r.baseline,r.size]),[
+    ['partial-side',8,17],['partial-top',11,23],['partial-vietnamese',7,18],['center-blocked',8,8],['manual-size',8,8],['unknown-fixed',8,8]
+  ]);
+  const vietnamese=evidence.partial.result.output.find(row=>row.name==='partial-vietnamese');
+  assert.equal(vietnamese.fontFamily,'Arial, sans-serif');
+  assert.equal(vietnamese.translation.join(' '),'Cậu vẫn ở đấy chứ? Tớ sẽ đợi ở cửa dưới!');
+  assert.deepEqual(vietnamese.dom.map(row=>row.font),[18,9]);
+  const oversized=evidence.partial.result.oversized;
+  assert.deepEqual(oversized.map(r=>r.order),[['oversized-a','oversized-b'],['oversized-b','oversized-a']]);
+  for(const row of oversized){
+    assert.deepEqual(row.frames,[null,null]);assert.deepEqual(row.sizes,[7,7]);
+    assert.ok(row.ink.every(n=>n>0));
+  }
+  assert.deepEqual(oversized[0].ink,oversized[1].ink);
+  assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
 });

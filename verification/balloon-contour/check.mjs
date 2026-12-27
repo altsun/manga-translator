@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { defaultStyle, fitText } from "../../src/regions.js";
+import { defaultStyle, fitText, pageTranslationPlacement } from "../../src/regions.js";
 import { balloonLayoutBox } from "../../src/reconstruct-cleanup.js";
 
 const widths = new Map([["m", 0.9], ["w", 0.85], ["i", 0.3], ["l", 0.35], [" ", 0.28],
   ["\u0301", 0], ["\u0300", 0], ["\u0303", 0], ["\u0323", 0]]);
+let uniformMetrics = false;
 const metrics = () => ({
   font: "",
   measureText(text) {
     const size = Number(this.font.match(/(\d+)px/)[1]);
-    const width = [...text].reduce((sum, char) => sum + (widths.get(char) ?? 0.56), 0) * size;
+    const width = [...text].reduce((sum, char) => sum + (uniformMetrics ? 0.56 : widths.get(char) ?? 0.56), 0) * size;
     return { width };
   },
 });
@@ -407,6 +408,48 @@ try {
   assert.deepEqual(partialBalloonFrames(inset,anchor,sourceArea,[{x:NaN,y:0,w:1,h:1}]),[]);
   assert.deepEqual(partialBalloonFrames(inset,anchor,sourceArea,Array(129).fill(obstacles[0])),[]);
 
+  // Reviewer counterexample: imported finite off-page/oversized bubble. The
+  // unplaced inset extends beyond the scaled full reservation of each peer.
+  // A partial must never escape that reservation, even if its own clear test
+  // passes. The old implementation chose overlapping partial frames here.
+  const makeOversized=(id,x)=>({id,cls:"text_bubble",shape:"rect",x,y:40,w:40,h:20,
+    bubble:{x:-160,y:0,w:620,h:360},text:"READ EACH WORD IN THE BOX",
+    style:{...defaultStyle(24),autoFit:true}});
+  const oversizedA=makeOversized("oversized-a",20),oversizedB=makeOversized("oversized-b",230);
+  function oversizedWitness(implementation, requireRefusal=true) {
+    const previous=uniformMetrics;uniformMetrics=true;
+    try {
+      const out=[];
+      for(const regions of [[oversizedA,oversizedB],[oversizedB,oversizedA]]) {
+        const p={width:300,height:300,regions};
+        const left=implementation(oversizedA,24,p),right=implementation(oversizedB,24,p);
+        if(requireRefusal){
+          assert.deepEqual(left,legacyLayout(oversizedA),"scaled full reservation must refuse partial");
+          assert.deepEqual(right,legacyLayout(oversizedB),"scaled full reservation must refuse partial");
+        }
+        out.push([left,right]);
+      }
+      assert.deepEqual(out[0],out[1],"oversized refusal/order witness");
+      return out[0];
+    } finally {uniformMetrics=previous;}
+  }
+  oversizedWitness(computeLayout);
+  // Independent containment oracle over finite integer full frames: only an
+  // entirely in-page rectangle can keep both unit scale and raw center.
+  // Unchanged placement => raw inset equals placed reservation; every subset
+  // (including any admitted partial) is consequently inside the reservation.
+  let placementWorlds=0,placementSafe=0,placementRefused=0;
+  for(const w of [40,100,300,520])for(const h of [40,100,300,520])
+  for(const x of [-110,-1,0,20,260,300])for(const y of [-110,-1,0,20,260,300]){
+    const raw={x,y,w,h,cls:"text_bubble",shape:"rect",rot:0};
+    const p=pageTranslationPlacement(raw,{width:300,height:300});
+    const unchanged=!!p&&p.scale===1&&p.x===x+w/2&&p.y===y+h/2;
+    const inside=x>=0&&y>=0&&x+w<=300&&y+h<=300;
+    assert.equal(unchanged,inside,"unchanged placement equivalent to raw page containment");
+    placementWorlds++;if(inside)placementSafe++;else placementRefused++;
+  }
+  assert.ok(placementSafe&&placementRefused,"scaled/clamped and unchanged placements reachable");
+
   // Mutate actual reservation admission and free-area fallback, not the oracle.
   const renderUrl = new URL("../../src/render.js", import.meta.url);
   const lf = source => source.replaceAll("\r\n", "\n");
@@ -440,6 +483,10 @@ try {
     }],
     ["cx: region.bubble.x + region.bubble.w / 2 - (candidateFrame.x + candidateFrame.w / 2),",
       "cx: 0,",changed=>comparePage(changed.computeLayout,[offsetRegion,side],sideBoxes,undefined,false,offsetRegion)],
+    [`if (!outer || outer.scale !== 1 ||
+        outer.x !== frame.x + frame.w / 2 || outer.y !== frame.y + frame.h / 2) return baseline;`,"",changed=>{
+      oversizedWitness(changed.computeLayout);
+    }],
     ["if (!overlaps(box, obstacle)) { next.push(box); continue; }",
       "if (true) { next.push(box); continue; }",changed=>{
         assert.ok(changed.partialBalloonFrames(inset,anchor,sourceArea,[obstacles[8]]).length===0,"partition rejects full obstacle");
@@ -448,8 +495,13 @@ try {
   for(const [form,source] of sourceVariants)for(const [old,replacement,witness] of mutations){
     const changed=await mutant(source,form,old,replacement);
     assert.throws(()=>witness(changed),assert.AssertionError,"mutant must fail an actual contract");
+    if(old.startsWith("if (!outer || outer.scale")) {
+      const [left,right]=oversizedWitness(changed.computeLayout,false);
+      assert.ok(left.frame&&right.frame&&cellConflict(left.frame,right.frame),"guard removal reproduces actual overlapping partials");
+      assert.ok(left.size>legacyLayout(oversizedA).size&&right.size>legacyLayout(oversizedB).size,"collision witness has actual expansion");
+    }
   }
-  console.log(`PASS: ${pageWorlds} reservation worlds (${admitted} full, ${partial} partial, ${blocked} refused); ${partitionWorlds} independent partition worlds (${possibleWorlds} feasible/${refusedWorlds} refused); ${mutations.length} actual mutants x LF/CRLF.`);
+  console.log(`PASS: ${pageWorlds} reservation worlds (${admitted} full, ${partial} partial, ${blocked} refused); ${partitionWorlds} independent partition worlds (${possibleWorlds} feasible/${refusedWorlds} refused), ${placementWorlds} placement worlds (${placementSafe} unchanged/${placementRefused} refused); ${mutations.length} actual mutants x LF/CRLF.`);
   console.log(`PASS: ${cases} balloon layout cases (${expanded} expanded; font sizes ` +
     `${[...sizes].sort((a, b) => a - b).join(", ")} px), legacy parity, frame/contour oracles, ` +
     "readable-size controls and negative controls rejected.");

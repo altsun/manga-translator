@@ -409,3 +409,57 @@ No real manga/project, paid API, provider, production, deployment, release
 or general font/browser equivalence claim. The actual detected geometry on
 the user's private page was not replayed. The new proof demonstrates a
 bounded safe improvement, not globally maximal font size.
+
+
+### Reviewer correction: scaled or clamped full reservation
+
+An independent reviewer demonstrated a reachable counterexample at initial
+PR #86 HEAD `1ac7845c26e10addfa6fb05188ef09a79b58d344`: on a 300×300 page,
+two source rectangles (20,40,40,20) and (230,40,40,20) with the same finite
+off-page bubble (-160,0,620,360) independently formed overlapping partial
+frames above the *scaled* full peer reservation. The importer admits finite
+off-page geometry; this was a real contract failure in the initial revision,
+not a hypothetical impossible state.
+
+Partial admission now additionally requires that page placement of the
+hypothetical **full** inset is unchanged: unit scale and original center.
+Otherwise it returns the legacy fit; the existing full-clear path is not
+changed. For this axis-aligned eligibility domain, unchanged placement
+means the raw inset is exactly the full peer reservation (fractional
+roundoff may conservatively refuse). A page-contained partial is a subset of
+that same inset and thus cannot escape another region's reservation.
+Final reservation overlap remains checked. This does not add new
+off-page/scaled expansion behavior.
+
+Follow-up checks:
+
+- The exact reviewer's two-region synthetic metrics and text are replayed in
+  both orders. Removing the actual guard reproduces two overlapping expanded
+  frames; the corrected implementation preserves the exact legacy fits.
+- Independent finite page-containment oracle: 576 integer placement worlds
+  (36 admitted unchanged / 540 refused scale or clamp). Original
+  29 layout, 216 reservation and 100 partition worlds pass; nine actual
+  render mutants × LF/CRLF (18 executions) rejected. All gates retained.
+- Native Windows Chrome 159.0.8154.113 / Node 24.22.3: exact 300×300
+  oversized geometry in both orders retains 7 px legacy source frames,
+  visible colored ink counts 94/95, no ink outside its source/peer area,
+  DOM/Canvas size agreement and exact repeated pixels. Ordinary partial
+  side/top improvements **8→17 / 11→23 px** and multi-page follow-up
+  **11→14 px** still pass; 9 expanded / 18 visible / 1 suppressed.
+  `partial-area-native-receipt-v2.json` records these new actual observations,
+  source blobs and digests; `partial-area-native-receipt.json` stays
+  byte-identical historical initial-HEAD evidence, not current approval.
+- Receipt replay checks both lanes and the oversized order/refusal witness,
+  but is not another native execution. Real detector accuracy, actual
+  private manga, arbitrary font/platform equivalence and release are outside
+  scope. Ordinary exact-head free hosted CI and fresh reviewer verdict
+  remain necessary; no change to CI, workflow, version or any gate.
+
+Follow-up local `npm run verify:formal`, `npm run verify:pages`, static
+`npm run build` all exit 0 on the corrected source. Scoped unit/replay
+suite 21/21 PASS. The initial local full-unit baseline-matching timeout
+remains explicitly NOT PASS; earlier exact hosted CI belongs to the initial
+blocked HEAD, not this correction. New exact hosted CI is required.
+
+Additional Vietnamese native synthetic acceptance (same corrected source):
+new invented two-line sentence `Cậu vẫn ở đấy chứ?\nTớ sẽ đợi ở cửa dưới!` with explicit locally available Arial fallback (Windows font file confirmed; no Be Vietnam Pro download or certification) improved **7→18 px**, six wrapped lines preserving all accents/punctuation, Canvas PNG equals the unclipped reference mask, no outside/peer/ellipse ink and unchanged source geometry. DOM 1×/0.5× font 18/9 px with matching line spacing/frames. The v2 native receipt records this additional case; unchanged multi-page results reuse their exact corrected-source run.

@@ -32,6 +32,9 @@ const fixture = `
     text:'',style:{...defaultStyle(24),keep:true}};
   const short={...target,x:180,y:100,w:70,h:26,bubble:{x:170,y:30,w:100,h:180},text:'HELLO THERE!'};
   const top={...kept,x:185,y:44,w:10,h:10};
+  const vietnamese={...target,bubble:{x:50,y:20,w:130,h:200},text:'Cậu vẫn ở đấy chứ?\\nTớ sẽ đợi ở cửa dưới!',
+    style:{...target.style,family:'Arial, sans-serif',autoUppercase:false,textTransform:'none'}};
+  const viPeer={...kept,x:61,y:37,w:20,h:140};
   const fixed={id:'fixed',cls:'text_free',shape:'rect',x:285,y:225,w:10,h:10,text:'x',
     style:{...defaultStyle(7),autoFit:false}};
   const canvas=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -43,6 +46,7 @@ const fixture = `
   const rows=[
     {name:'partial-side',r:target,p:kept,partial:true},
     {name:'partial-top',r:short,p:top,partial:true},
+    {name:'partial-vietnamese',r:vietnamese,p:viPeer,partial:true},
     {name:'center-blocked',r:target,p:{...kept,x:105,y:100,w:10,h:10},partial:false},
     {name:'manual-size',r:{...target,style:{...target.style,manualStyleKeys:['size']}},p:kept,partial:false},
     {name:'unknown-fixed',r:target,p:fixed,partial:false},
@@ -55,6 +59,11 @@ const fixture = `
     check(Boolean(layout.frame)===partial,name+': unexpected expansion');
     check(!partial||layout.size>base.size,name+': font did not grow');
     check(layout.size>=base.size,name+': font reduced');
+    if(name==='partial-vietnamese'){
+      check(document.fonts.check('700 24px Arial',r.text),name+': explicit offline fallback unavailable');
+      const normalize=value=>value.replace(/\\s+/g,' ').trim();
+      check(normalize(layout.lines.join(' '))===normalize(r.text),name+': Vietnamese text/diacritics changed');
+    }
     const frame=layout.frame??{x:r.x,y:r.y,w:r.w,h:r.h};
     const dom=[];
     for(const scale of [1,0.5]){
@@ -104,9 +113,48 @@ const fixture = `
       check(JSON.stringify(revisit)===JSON.stringify(layout),name+': resize/revisit drift');
     }
     check(JSON.stringify(page.regions)===before,name+': stored geometry/text mutated');
-    output.push({name,baseline:base.size,size:layout.size,frame:layout.frame??null,lines:layout.lines.length,ink:ink.length,dom});
+    output.push({name,baseline:base.size,size:layout.size,frame:layout.frame??null,lines:layout.lines.length,ink:ink.length,dom,
+      ...(name==='partial-vietnamese'?{fontFamily:r.style.family,translation:layout.lines}: {})});
   }
-  await fetch('/receipt',{method:'POST',body:JSON.stringify({ok:true,output})});
+  // Exact reviewer oversized/off-page geometry, real Canvas in both orders.
+  // Both retain source frames because a scaled full reservation cannot prove
+  // that an unplaced partial is reserved. No colored ink may enter a peer.
+  const makeOversized=(id,x,color)=>({id,cls:'text_bubble',shape:'rect',x,y:40,w:40,h:20,
+    bubble:{x:-160,y:0,w:620,h:360},text:'READ EACH WORD IN THE BOX',
+    style:{...defaultStyle(24),autoFit:true,color}});
+  const a=makeOversized('oversized-a',20,'#e00000'),b=makeOversized('oversized-b',230,'#0000e0');
+  const oversized=[];let priorPixels;
+  for(const regions of [[a,b],[b,a]]){
+    const page={width:300,height:300,regions},before=JSON.stringify(regions);
+    const fits=[a,b].map(r=>computeLayout(r,24,page));
+    check(fits.every(l=>!l.frame),'oversized placement must refuse partial');
+    for(const [index,r] of [a,b].entries()){
+      const pv=preview(r,1,page);
+      check(parseFloat(pv.style.left)===r.x&&parseFloat(pv.style.top)===r.y&&
+        parseFloat(pv.style.width)===r.w&&parseFloat(pv.style.height)===r.h,
+        'oversized DOM must retain source frame');
+      check(parseFloat(pv.style.fontSize)===fits[index].size,'oversized DOM/Canvas size parity');
+    }
+    const source=document.createElement('canvas');source.width=source.height=300;
+    const ctx=source.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,300,300);
+    const blob=await exportPageBlob(source,regions,{preferredSize:24,skipErase:true});
+    const bitmap=await createImageBitmap(blob),result=document.createElement('canvas');
+    check(bitmap.width===300&&bitmap.height===300,'oversized export size');
+    result.width=result.height=300;result.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
+    const pixels=result.getContext('2d').getImageData(0,0,300,300).data,ink=[0,0];
+    for(let y=0;y<300;y++)for(let x=0;x<300;x++){
+      const i=(y*300+x)*4,r=pixels[i],g=pixels[i+1],blue=pixels[i+2];
+      const k=r>120&&g<100&&blue<100?0:blue>120&&r<100&&g<100?1:-1;
+      if(k<0)continue;ink[k]++;
+      check(inside(x,y,[a,b][k]),'oversized colored ink outside source frame');
+    }
+    check(ink.every(n=>n>0),'oversized visible ink witness');
+    if(priorPixels)check(pixels.every((v,i)=>v===priorPixels[i]),'oversized order changed actual pixels');
+    priorPixels=pixels;
+    check(JSON.stringify(regions)===before,'oversized stored geometry changed');
+    oversized.push({order:regions.map(r=>r.id),sizes:fits.map(l=>l.size),frames:fits.map(l=>l.frame??null),ink});
+  }
+  await fetch('/receipt',{method:'POST',body:JSON.stringify({ok:true,output,oversized})});
 })().catch(e=>fetch('/receipt',{method:'POST',body:JSON.stringify({ok:false,error:String(e.stack||e)})}));
 `;
 let resolveReceipt,delivered=false;
@@ -139,7 +187,8 @@ try{
   const receipt=await Promise.race([received,once(browser,"exit").then(([code])=>{throw Error("Chrome exited before receipt: "+code);}),
     new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Native partial-area receipt timeout")),60000);})]).finally(()=>clearTimeout(timer));
   assert.equal(receipt.ok,true,JSON.stringify(receipt));
-  assert.equal(receipt.output.length,5);
+  assert.equal(receipt.output.length,6);
+  assert.equal(receipt.oversized.length,2);
   console.log(JSON.stringify({result:"native-synthetic-partial-balloon",...receipt}));
 }finally{
   if(browser&&browser.exitCode===null){browser.kill();await Promise.race([once(browser,"exit"),new Promise(resolve=>setTimeout(resolve,2000))]);}

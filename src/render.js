@@ -254,9 +254,13 @@ export function computeLayout(region, preferredSize, page, titles) {
   const fullClear = !page || expansionClear(region, frame, page, reservations);
   let frames = fullClear ? [frame] : [];
   if (!fullClear && page) {
-    // Partial frames are not moved or scaled by page placement: otherwise
-    // the original bubble contour and the reserved pixels would no longer
-    // describe the actual render location.
+    // Peers reserve this region's page-placed full frame. A raw partial
+    // inset could escape that reservation if the hypothetical full frame
+    // is itself clamped or scaled (e.g. an oversized imported bubble).
+    // Refuse partials in that case; the unchanged full-clear path remains.
+    const outer = pageTranslationPlacement(layoutFrameRegion(region, { frame }), page);
+    if (!outer || outer.scale !== 1 ||
+        outer.x !== frame.x + frame.w / 2 || outer.y !== frame.y + frame.h / 2) return baseline;
     const inset = { x: Math.max(0, frame.x), y: Math.max(0, frame.y),
       w: Math.min(page.width, frame.x + frame.w) - Math.max(0, frame.x),
       h: Math.min(page.height, frame.y + frame.h) - Math.max(0, frame.y) };
