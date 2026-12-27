@@ -78,7 +78,14 @@ for(const [label,source] of [["LF",canonical],["CRLF",canonical.replaceAll("\n",
     assert.equal(clean.split(old).length,2,"unique non-vacuous actual source mutation");
     const code=clean.replace(old,replacement).replace(/from "(\.\/[^"]+)"/g,
       (_,specifier)=>`from "${new URL(specifier,url)}"`);
-    const changed=await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}#${label}`);
+    const execution=label==="CRLF"?code.replaceAll("\n","\r\n"):code;
+    assert.equal(execution.replaceAll("\r\n","\n"),code,"canonical mutant identity");
+    if(label==="CRLF"){
+      assert.notEqual(execution,code,"CRLF execution bytes must differ from LF");
+      assert.ok(execution.includes("\r\n")&&!execution.replaceAll("\r\n","").includes("\n"),
+        "all actual execution line endings are CRLF");
+    }else assert.ok(execution.includes("\n")&&!execution.includes("\r"),"actual LF execution bytes");
+    const changed=await import(`data:text/javascript;base64,${Buffer.from(execution).toString("base64")}#${label}`);
     assert.throws(()=>verify(changed.wrapText),assert.AssertionError,"actual mutant must violate finite oracle");
   }
 }

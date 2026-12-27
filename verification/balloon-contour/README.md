@@ -601,3 +601,5 @@ prior result replay. No real manga, private project, font downloads, API,
 deployment or version change. Exact hosted CI and independent review required.
 
 Final exact-source targeted command: `node --test test/translation-display.test.js test/balloon-contour-layout.test.js test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js test/balloon-multi-page-visual.test.js` (46/46 PASS). Full hosted Ubuntu/Windows CI is required; targeted current Windows checks do not relabel the earlier local baseline-matching full-suite timeout as a PASS.
+
+Independent review of initial e4605f5 found a mutation transport gap: both labelled executions were normalized to LF. This proof-only correction restores the actual CRLF bytes after canonical mutation and import rewriting, asserts canonical equality, distinct LF/CRLF bytes and no stray line endings, then imports those exact bytes. All five mutants are rejected under both actual forms (10 executions), 648 worlds and prior contour checks pass. Native application/harness source and receipt are unchanged, so exact source-bound native evidence is reused; no second native run is needed.
