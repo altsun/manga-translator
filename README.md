@@ -2,6 +2,8 @@
 
 🇬🇧 English · [🇻🇳 Tiếng Việt](./README.vi.md)
 
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).
+
 A manga/comic translator that runs **entirely in your browser**: it detects speech bubbles / text boxes, runs OCR, erases the original text with AI (inpainting), translates, lets you typeset the translation, and exports images. Your images never leave your machine (unless you enable Gemini translation).
 
 ## Interface
