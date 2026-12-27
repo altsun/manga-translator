@@ -12,7 +12,7 @@ const origin='https://manga-translator-altsun.pages.dev';
 const need=(x,m)=>{if(!x)throw Error(m);};
 async function stamp(path,transport) {
   const url=origin+'/'+path,signal=AbortSignal.timeout(8000);
-  const r=await transport(url,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',signal});
+  const r=await transport(url,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',headers:{'User-Agent':'MangaTranslator-ReleaseVerifier/1.0'},signal});
   need(r?.status===200&&r.url===url&&!r.redirected&&r.body,'Public stamp unavailable');
   const reader=r.body.getReader(),chunks=[];let n=0;
   try{

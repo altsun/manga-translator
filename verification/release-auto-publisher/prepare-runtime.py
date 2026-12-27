@@ -73,6 +73,10 @@ def gh_invoker(env,expected_binary_sha):
             return subprocess.CompletedProcess(args,process.returncode,data,b"")
     return invoke
 
+# Cloudflare Pages recommends a truthful application identity instead of
+# the library default. This is not a browser identity or alternate route.
+PUBLIC_READER_USER_AGENT="MangaTranslator-ReleaseVerifier/1.0"
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise ValueError("Public asset redirected")
@@ -87,7 +91,7 @@ def public_reader(origin,name,limit):
     target=origin+("/" if name=="index.html" else "/"+name)
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
                                       urllib.request.HTTPSHandler(context=ssl.create_default_context()))
-    request=urllib.request.Request(target,method="GET",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"})
+    request=urllib.request.Request(target,method="GET",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache","User-Agent":PUBLIC_READER_USER_AGENT})
     with opener.open(request,timeout=8) as response:
         need(response.status==200 and response.geturl()==target,"Public asset observation failed")
         length=response.headers.get("Content-Length")

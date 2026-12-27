@@ -7,7 +7,7 @@ const origin='https://manga-translator-altsun.pages.dev', source='1'.repeat(40);
 function transport(mode='positive'){
   let count=0;
   return async(url,init)=>{
-    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');assert.ok(!init.headers);
+    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');assert.deepEqual(init.headers,{'User-Agent':'MangaTranslator-ReleaseVerifier/1.0'});
     count++;
     const isSource=url===origin+'/src/build-info.js';
     assert.ok(isSource||url===origin+'/src/version.js');
