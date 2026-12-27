@@ -89,3 +89,48 @@ test('versioned native receipt replays exact measured pixels without claiming a 
   assert.deepEqual(validateMultiPageReceipt(evidence.native.result.receipt),evidence.native.result.counts);
   assert.deepEqual(evidence.native.result.counts,{pages:5,visits:7,expanded:8,visible:18,suppressed:1});
 });
+
+// Literal transport oracle: the expected JSON is independent of chunking.
+const readerUrl=new URL('../verification/balloon-contour/multi-page-receipt-reader.mjs',import.meta.url);
+const {readReceipt}=await import(readerUrl);
+const transportText='TÊN Ắ 😀';
+const transportBytes=Buffer.from(JSON.stringify({text:transportText}));
+async function transportCases(reader){
+  let accepted=0;
+  for(let i=0;i<=transportBytes.length;i++){
+    assert.deepEqual(await reader([transportBytes.subarray(0,i),transportBytes.subarray(i)]),
+      {status:204,receipt:{text:transportText}});
+    accepted++;
+  }
+  assert.deepEqual(await reader([...transportBytes].map(b=>Buffer.from([b]))),
+    {status:204,receipt:{text:transportText}});
+  // Byte-exact boundary, independently constructed valid JSON.
+  const boundary=Buffer.from('"'+ 'Ê'.repeat(65535)+'"');
+  assert.equal(boundary.length,131072);
+  assert.deepEqual(await reader([boundary]),{status:204,receipt:'Ê'.repeat(65535)});
+  assert.deepEqual(await reader([boundary,Buffer.from(' ')]),{status:413});
+  assert.deepEqual(await reader([Buffer.from([0x22,0xc3,0x22])]),{status:404});
+  assert.deepEqual(await reader([Buffer.from('{')]),{status:404});
+  return accepted;
+}
+test('receipt decoding preserves literal multibyte text at every split and keeps byte/failure guards',async()=>{
+  assert.equal(await transportCases(readReceipt),transportBytes.length+1);
+});
+test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()=>{
+  const source=readFileSync(readerUrl,'utf8').replaceAll('\r\n','\n');
+  const mutants=[
+    ["new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(buffers,size))","buffers.map(b=>b.toString()).join('')"],
+    ["fatal:true","fatal:false"],
+    ["if(size>131072)","if(size>131073)"],
+    ["if(size>131072)","if(buffers.map(b=>b.toString()).join('').length+chunk.toString().length>131072)"]
+  ];
+  for(const [old,replacement] of mutants){
+    assert.equal(source.split(old).length,2,'exact mutation target');
+    const changed=source.replace(old,replacement);
+    assert.notEqual(changed,source);
+    for(const crlf of [false,true]){
+      const mutant=await import('data:text/javascript;base64,'+Buffer.from(crlf?changed.replaceAll('\n','\r\n'):changed).toString('base64'));
+      await assert.rejects(transportCases(mutant.readReceipt));
+    }
+  }
+});

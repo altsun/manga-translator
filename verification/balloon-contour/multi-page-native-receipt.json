@@ -1158,5 +1158,31 @@
       }
     }
   },
-  "limits": "Five synthetic page geometries, seven visits. Real exportPageBlob and actual extracted translatedPreview/makePreview function bodies, not full app workflow, erase/OCR/translation, real manga, native browser parity across OS/fonts or production."
+  "limits": "Five synthetic page geometries, seven visits. Real exportPageBlob and actual extracted translatedPreview/makePreview function bodies, not full app workflow, erase/OCR/translation, real manga, native browser parity across OS/fonts or production.",
+  "utf8TransportRerun": {
+    "base": "679c4241d4b9f3a173bb65e3029efda96974d062",
+    "baseTree": "e3b6a0c5e2a7fb38d88ed0c5d6e1abc30ed0b581",
+    "nativeEvaluatedTree": "0d2ac6f6c5c786b51401967d5e263d83fd0f13b3",
+    "os": "Windows",
+    "chrome": "159.0.8154.113",
+    "node": "24.22.3",
+    "exit": 0,
+    "physicalSourceSha256": {
+      "src/main.js": "32d3d69973f2935b3f9ca7c58a2113558141fee0f6f424e661d96512c93267f7",
+      "src/render.js": "9c5a6934e510886a59b0e2484b2a44f29cd343595b4f420dbcb974362404c956",
+      "src/regions.js": "2539e1c0df39e3fa2b345b7363d19ea955947445ad8b10fae9fb0acb069caad6",
+      "src/page-policy.js": "dea6a5f763cc49aded1cc9af9c84f33057e176656b57e78881710b2695c2bb36",
+      "verification/balloon-contour/multi-page-fixtures.mjs": "c9d21831a35c6646d4c8ce3693b5e8818937a36bf2e1b3ff6962deff61d11391",
+      "verification/balloon-contour/multi-page-oracle.mjs": "0cf69ff151c8d750029790354d80a32b6506d6f2a10cd700e4bf5488ce92bdd3",
+      "verification/balloon-contour/multi-page-fixture-browser.mjs": "b16c1a05a4ad8564ca8d7f929ee316e01cfa45bf4d2e0146260d0287b1165865",
+      "verification/balloon-contour/multi-page-browser.mjs": "c319e8440513fe7fa2d73246231ada0ba1b3f820ec9e6f3917cc8281d8ba77c2",
+      "test/balloon-multi-page-visual.test.js": "ac46e740ffca11546c7409622119f4cc862497ce616dcea16b4ca38c6946519c",
+      "verification/balloon-contour/multi-page-receipt-reader.mjs": "ca503ddfd0adfb420133a01ab1dc738a73b6af229fa5ec80e91e30c0245c61b1"
+    },
+    "rawReceiptSha256": "75746042076701c0494cd1c7555790c324e00eec46f228a60f72c44464018a3c",
+    "rawRedirectedFileSha256": "54d614583daf222602997ab376e0365c9b36a980c14aac6d4e5891a8a79a36d3",
+    "rawRedirectedBytes": 10777,
+    "sameBinaryReceipt": true,
+    "scope": "Exactly one new bounded native run on corrected receipt reader; redirected output byte-identical to historical native result above. Same isolation as historical run. Old receipt preserved; evaluated tree precedes receipt/README update."
+  }
 }

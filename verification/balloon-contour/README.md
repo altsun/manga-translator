@@ -278,3 +278,32 @@ in LF and CRLF (16 executions) are killed. The old real production guard
 mutants remain in `check.mjs`; no duplicate native mutation or unrelated
 source change is needed. No claim of general real-manga accuracy,
 every font/browser/OS, erase/translation, archive or deployment.
+
+### Receipt transport correction (Codex inline 5063769132)
+
+The former loop coerced each HTTP Buffer independently to a string, so splitting
+a UTF-8 sequence across request chunks could corrupt valid Vietnamese text.
+The fixture-only reader now collects bounded bytes (131072 maximum), decodes
+once with a fatal UTF-8 decoder, and parses JSON before delivery. The 413 byte
+limit and 404 invalid-input refusal preserve the failure path; no receipt is
+delivered on either refusal. The independent literal test checks every
+two-chunk boundary of a JSON receipt containing TÊN, Ắ and a supplementary
+Unicode character, plus one-byte chunks, exact byte limit, one byte over,
+malformed UTF-8 and invalid JSON. Four mutants (per-chunk decoding, nonfatal
+decode, off-by-one and character-count admission) are killed in LF and CRLF
+(eight executions); each changes exactly one target and fails the same oracle.
+These are synthetic stream partitions, not claims about network packet timing.
+
+One additional native run was performed after integrating the diagnostics
+base, using exact candidate tree
+`0d2ac6f6c5c786b51401967d5e263d83fd0f13b3` atop PR HEAD
+`679c4241d4b9f3a173bb65e3029efda96974d062`, with existing Windows Chrome
+159.0.8154.113 and Node 24.22.3, binary stdout capture, and unchanged
+isolation. Native exit 0; five pages/seven visits, 18 visible, eight expanded,
+one suppressed. The complete 10777-byte redirected receipt was byte-identical
+to the historical file, SHA256
+`54d614583daf222602997ab376e0365c9b36a980c14aac6d4e5891a8a79a36d3`
+(including all seven pixel digests). The versioned receipt preserves the
+original run and appends the corrected run's exact source byte hashes.
+The test suite passed 5/5 on the corrected Windows tree. No production
+source or dependencies changed; no real manga, release or deploy.

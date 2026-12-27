@@ -8,6 +8,7 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {readReceipt} from './multi-page-receipt-reader.mjs';
 import {validateMultiPageReceipt} from './multi-page-oracle.mjs';
 const chrome=process.env.CHROME_BINARY;
 if(!chrome)throw Error('Set CHROME_BINARY to an already available Chrome executable');
@@ -20,8 +21,9 @@ const server=createServer(async(req,res)=>{
   try{
     const path=new URL(req.url,'http://127.0.0.1').pathname;
     if(path==='/receipt'&&req.method==='POST'&&!delivered){
-      let body='';for await(const chunk of req){body+=chunk;if(body.length>131072)return res.writeHead(413).end();}
-      const receipt=JSON.parse(body);delivered=true;resolveReceipt(receipt);return res.writeHead(204).end();
+      const parsed=await readReceipt(req);
+      if(parsed.status!==204)return res.writeHead(parsed.status).end();
+      delivered=true;resolveReceipt(parsed.receipt);return res.writeHead(204).end();
     }
     if(req.method!=='GET')return res.writeHead(405).end();
     if(path==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
