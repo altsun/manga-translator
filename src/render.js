@@ -264,8 +264,18 @@ export function computeLayout(region, preferredSize, page, titles) {
     const inset = { x: Math.max(0, frame.x), y: Math.max(0, frame.y),
       w: Math.min(page.width, frame.x + frame.w) - Math.max(0, frame.x),
       h: Math.min(page.height, frame.y + frame.h) - Math.max(0, frame.y) };
+    const reserved = placedFrameBounds(region, frame, outer);
+    if (!finiteFrame(reserved)) return baseline;
     frames = partialBalloonFrames(inset, { x: region.x + width / 2, y: region.y + height / 2 },
-      width * height, reservations).filter(box => expansionClear(region, box, page, reservations));
+      width * height, reservations).filter(box => {
+        const actual = placedFrameBounds(region, box,
+          pageTranslationPlacement(layoutFrameRegion(region, { frame: box }), page));
+        // Floating-point cancellation can move an edge even at unit scale.
+        // Compare exactly the same placed bounds representation peers reserve.
+        return finiteFrame(actual) && actual.x >= reserved.x && actual.y >= reserved.y &&
+          actual.x + actual.w <= reserved.x + reserved.w && actual.y + actual.h <= reserved.y + reserved.h &&
+          expansionClear(region, box, page, reservations);
+      });
   }
   let best = baseline;
   for (const candidateFrame of frames.slice(0, MAX_PARTIAL_FITS)) {

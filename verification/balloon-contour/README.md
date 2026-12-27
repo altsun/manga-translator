@@ -413,6 +413,9 @@ bounded safe improvement, not globally maximal font size.
 
 ### Reviewer correction: scaled or clamped full reservation
 
+Historical v2 proof description; superseded for strict floating-point
+containment by the v3 correction below.
+
 An independent reviewer demonstrated a reachable counterexample at initial
 PR #86 HEAD `1ac7845c26e10addfa6fb05188ef09a79b58d344`: on a 300×300 page,
 two source rectangles (20,40,40,20) and (230,40,40,20) with the same finite
@@ -463,3 +466,52 @@ blocked HEAD, not this correction. New exact hosted CI is required.
 
 Additional Vietnamese native synthetic acceptance (same corrected source):
 new invented two-line sentence `Cậu vẫn ở đấy chứ?\nTớ sẽ đợi ở cửa dưới!` with explicit locally available Arial fallback (Windows font file confirmed; no Be Vietnam Pro download or certification) improved **7→18 px**, six wrapped lines preserving all accents/punctuation, Canvas PNG equals the unclipped reference mask, no outside/peer/ellipse ink and unchanged source geometry. DOM 1×/0.5× font 18/9 px with matching line spacing/frames. The v2 native receipt records this additional case; unchanged multi-page results reuse their exact corrected-source run.
+
+
+### Reviewer correction: exact fractional placed bounds
+
+At signed HEAD `a4fad3b4b1278d01e048aa81b71bf6dd0c5793d5`, independent
+review identified a narrower IEEE-754 issue: the center/unit-scale condition
+above is insufficient to prove exact edge containment when distinct frame
+widths reconstruct their left edge. For a 300x300 page, synthetic source
+(1,30,8,8), bubble (-9.9,0,120,150), text ABC DEF and kept obstacle
+(20.1,0,100,150), the previous source admitted a 9 px partial with actual
+left edge 0.09999999999999964 versus full placed left edge
+0.10000000000000142. This is a strict bound violation of approximately
+1.78e-15 px, not evidence of a visible pixel collision.
+
+Partial admission now checks the actual page-placed candidate against the
+actual full reservation using the same finite bounds representation as
+peers (all four inclusive edges, no tolerance); the final peer-overlap
+test is unchanged. The original scale/center guard is retained as
+conservative defense in depth. The exact reviewer witness in both orders
+keeps the legacy fit. Removing the new check admits the frozen 9 px
+fractional escape; removing only the old scale guard no longer opens the
+oversized witness, while removing both still reproduces the severe original
+overlap. Thus the old scale-only mutation is now a defense-in-depth positive
+control, not counted as a killed mutant.
+
+`node verification/balloon-contour/check.mjs`: 29 layout, 216 reservation,
+100 independent partition, 576 integer placement worlds; nine single-site
+mutants plus one combined-guard mutant x LF/CRLF (20 rejected executions),
+and two scale-only defense-in-depth controls. The exact fractional
+known-answer witness complements but does not turn the integer enumeration
+into an exhaustive floating-point proof.
+
+Native v3 receipt records both actual offline Windows Chrome lanes on this
+corrected source; v1 and v2 are historical, unchanged bytes. Ordinary
+side/top/Vietnamese improvements 8 to 17, 11 to 23, 7 to 18 px, prior
+multi-page improvement 11 to 14 px, oversized refusal/order, actual Canvas
+and DOM checks remain required. The fractional witness uses deterministic
+synthetic text metrics; no claim of visual defect or native fractional
+measurement. No arbitrary platform/font, real manga, production, release,
+or overall security claim.
+
+Local corrected-source execution: both native lane result digests are
+identical to v2 (partial 62e63a618dcb786522ebfff3dea2bf6d555f1f93477c9fcc3e43a78951e7ef41;
+multi 002f9ffac6a8b2ba68fe1e54350a3e6c590fff4f812c7667290d24ec6c547775).
+Targeted balloon/replay suite 28/28 passed; full `npm run verify:formal`,
+`npm run verify:pages` and `npm run build` exited 0. Prior exact v2 hosted
+Ubuntu and Windows CI both passed; exact v3 hosted CI is required.
+The earlier baseline-equivalent local full-unit timeout is not relabeled
+as PASS. No change to workflow/dependencies/version/release.

@@ -434,10 +434,31 @@ try {
     } finally {uniformMetrics=previous;}
   }
   oversizedWitness(computeLayout);
+  // Exact IEEE-754 counterexample from independent review of a4fad3b.
+  // The raw inset is page-contained, but distinct widths cancel differently.
+  const fractional={id:"fractional",cls:"text_bubble",shape:"rect",x:1,y:30,w:8,h:8,
+    bubble:{x:-9.9,y:0,w:120,h:150},text:"ABC DEF",style:{...defaultStyle(24),autoFit:true}};
+  const obstacle={id:"fractional-keep",cls:"text_free",shape:"rect",x:20.1,y:0,w:100,h:150,
+    text:"",style:{...defaultStyle(24),keep:true}};
+  function fractionalWitness(implementation, requireRefusal=true){
+    const previous=uniformMetrics;uniformMetrics=true;
+    try{
+      const result=[];
+      for(const regions of [[fractional,obstacle],[obstacle,fractional]]){
+        const page={width:300,height:300,regions};
+        const actual=implementation(fractional,24,page);
+        if(requireRefusal) assert.deepEqual(actual,legacyLayout(fractional),"fractional placed escape must refuse");
+        result.push(actual);
+      }
+      assert.deepEqual(result[0],result[1],"fractional refusal/order witness");
+      return result[0];
+    }finally{uniformMetrics=previous;}
+  }
+  fractionalWitness(computeLayout);
   // Independent containment oracle over finite integer full frames: only an
   // entirely in-page rectangle can keep both unit scale and raw center.
-  // Unchanged placement => raw inset equals placed reservation; every subset
-  // (including any admitted partial) is consequently inside the reservation.
+  // On this integer domain unchanged placement agrees with page containment.
+  // Fractional bounds additionally need exact placed-edge admission.
   let placementWorlds=0,placementSafe=0,placementRefused=0;
   for(const w of [40,100,300,520])for(const h of [40,100,300,520])
   for(const x of [-110,-1,0,20,260,300])for(const y of [-110,-1,0,20,260,300]){
@@ -468,6 +489,11 @@ try {
         pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return null;`;
   assert.equal(sourceVariants.get("CRLF").includes(potentialTarget), false,
     "negative control: raw LF-only multiline matching misses CRLF");
+  const scaleGuard = `if (!outer || outer.scale !== 1 ||
+        outer.x !== frame.x + frame.w / 2 || outer.y !== frame.y + frame.h / 2) return baseline;`;
+  const exactGuard = `return finiteFrame(actual) && actual.x >= reserved.x && actual.y >= reserved.y &&
+          actual.x + actual.w <= reserved.x + reserved.w && actual.y + actual.h <= reserved.y + reserved.h &&
+          expansionClear(region, box, page, reservations);`;
   const mutations = [
     ["return finiteFrame(candidate) && reservations.every(box => !overlaps(candidate, box));",
       "return finiteFrame(candidate);", changed=>comparePage(changed.computeLayout,[strip,shared],sharedBoxes)],
@@ -483,10 +509,8 @@ try {
     }],
     ["cx: region.bubble.x + region.bubble.w / 2 - (candidateFrame.x + candidateFrame.w / 2),",
       "cx: 0,",changed=>comparePage(changed.computeLayout,[offsetRegion,side],sideBoxes,undefined,false,offsetRegion)],
-    [`if (!outer || outer.scale !== 1 ||
-        outer.x !== frame.x + frame.w / 2 || outer.y !== frame.y + frame.h / 2) return baseline;`,"",changed=>{
-      oversizedWitness(changed.computeLayout);
-    }],
+    [exactGuard,
+      "return expansionClear(region, box, page, reservations);",changed=>fractionalWitness(changed.computeLayout)],
     ["if (!overlaps(box, obstacle)) { next.push(box); continue; }",
       "if (true) { next.push(box); continue; }",changed=>{
         assert.ok(changed.partialBalloonFrames(inset,anchor,sourceArea,[obstacles[8]]).length===0,"partition rejects full obstacle");
@@ -495,13 +519,37 @@ try {
   for(const [form,source] of sourceVariants)for(const [old,replacement,witness] of mutations){
     const changed=await mutant(source,form,old,replacement);
     assert.throws(()=>witness(changed),assert.AssertionError,"mutant must fail an actual contract");
-    if(old.startsWith("if (!outer || outer.scale")) {
-      const [left,right]=oversizedWitness(changed.computeLayout,false);
-      assert.ok(left.frame&&right.frame&&cellConflict(left.frame,right.frame),"guard removal reproduces actual overlapping partials");
-      assert.ok(left.size>legacyLayout(oversizedA).size&&right.size>legacyLayout(oversizedB).size,"collision witness has actual expansion");
+    if(old.startsWith("return finiteFrame(actual) && actual.x")) {
+      const candidate=fractionalWitness(changed.computeLayout,false);
+      assert.ok(candidate.frame&&candidate.size===9,"fractional mutant actually expands");
+      // Independently frozen exact placed edges (not a tolerance/pixel claim).
+      const page={width:300,height:300};
+      const partialPlacement=pageTranslationPlacement({...fractional,...candidate.frame},page);
+      const fullFrame=safeFrame(fractional);
+      const fullPlacement=pageTranslationPlacement({...fractional,...fullFrame},page);
+      const left=partialPlacement.x-partialPlacement.scale*candidate.frame.w/2;
+      const full=fullPlacement.x-fullPlacement.scale*fullFrame.w/2;
+      assert.equal(left,0.09999999999999964);
+      assert.equal(full,0.10000000000000142);
+      assert.ok(left<full,"fractional mutant escapes exact placed reservation");
     }
   }
-  console.log(`PASS: ${pageWorlds} reservation worlds (${admitted} full, ${partial} partial, ${blocked} refused); ${partitionWorlds} independent partition worlds (${possibleWorlds} feasible/${refusedWorlds} refused), ${placementWorlds} placement worlds (${placementSafe} unchanged/${placementRefused} refused); ${mutations.length} actual mutants x LF/CRLF.`);
+  // Exact bounds guard independently blocks the old scaled escape. The
+  // previous scale-only mutation is now covered by this positive control,
+  // and combined removal must still reproduce the original bad behavior.
+  for(const [form,source] of sourceVariants){
+    const scaleOnly=await mutant(source,form+"-scale-only",scaleGuard,"");
+    oversizedWitness(scaleOnly.computeLayout);
+    const canonical=lf(source);
+    assert.equal(canonical.split(exactGuard).length,2);
+    const both=await mutant(canonical.replace(exactGuard,"return expansionClear(region, box, page, reservations);"),
+      form+"-both",scaleGuard,"");
+    assert.throws(()=>oversizedWitness(both.computeLayout),assert.AssertionError);
+    const [left,right]=oversizedWitness(both.computeLayout,false);
+    assert.ok(left.frame&&right.frame&&cellConflict(left.frame,right.frame),"guard removal reproduces actual overlapping partials");
+    assert.ok(left.size>legacyLayout(oversizedA).size&&right.size>legacyLayout(oversizedB).size,"collision witness has actual expansion");
+  }
+  console.log(`PASS: ${pageWorlds} reservation worlds (${admitted} full, ${partial} partial, ${blocked} refused); ${partitionWorlds} independent partition worlds (${possibleWorlds} feasible/${refusedWorlds} refused), ${placementWorlds} placement worlds (${placementSafe} unchanged/${placementRefused} refused); ${mutations.length} single-site mutants and one combined guard mutant x LF/CRLF; scale-only defense-in-depth control.`);
   console.log(`PASS: ${cases} balloon layout cases (${expanded} expanded; font sizes ` +
     `${[...sizes].sort((a, b) => a - b).join(", ")} px), legacy parity, frame/contour oracles, ` +
     "readable-size controls and negative controls rejected.");

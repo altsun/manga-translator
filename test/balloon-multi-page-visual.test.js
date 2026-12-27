@@ -192,3 +192,21 @@ test("scaled-reservation correction native receipt remains separate and replayab
   assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
     {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
 });
+
+
+// Exact newer source identity, native observations remain identical to v2;
+// replay is not another browser run.
+test("exact placed bounds correction native receipt remains separate",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const v2=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v2.json',import.meta.url),'utf8'));
+  const v3=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v3.json',import.meta.url),'utf8'));
+  assert.equal(v3.schema,3);
+  assert.notEqual(v3.sourceBlobs['src/render.js'],v2.sourceBlobs['src/render.js']);
+  for(const key of ['partial','multi']){
+    assert.equal(v3[key].exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(v3[key].result)).digest('hex'),v3[key].rawReceiptSha256);
+    assert.deepEqual(v3[key].result,v2[key].result);
+  }
+  assert.deepEqual(validateMultiPageReceipt(v3.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+});
