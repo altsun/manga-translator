@@ -191,3 +191,90 @@ See the `verifier_line_endings_followup` field in the versioned receipt.
 No production source, browser harness, dependency or version changed; the
 previous native PNG/DOM receipt retains its original evaluated tree and
 source hashes rather than claiming an additional browser execution.
+
+### Expanded multi-page native visual acceptance
+
+Risk L2 (test-only layout/rendering regression; production source and version
+metadata unchanged). The previous native witness covered a shared two-strip
+page and a disjoint two-strip page, both at 1600×400. The expanded acceptance
+uses five independently labeled **generated** pages and seven visits without
+real manga or a project archive:
+
+| Synthetic page | Native dimension | Expected property |
+| --- | --- | --- |
+| Portrait disjoint | 360×620 | short strip and narrow tall bubble expand; already readable text does not |
+| Landscape mixed shared | 640×360 | two shared strips retain separate legacy clips while another balloon expands |
+| Portrait page-local blocker | 320×460 | reused region ID can expand on another page; kept/untranslated peer reserves another candidate |
+| Small page edge/manual style | 320×360 | near-edge expansion remains bounded; left-aligned translation keeps legacy frame |
+| Fixed-size peer | 480×360 | conservative fixed-size peer guard preserves legacy fit |
+
+The landscape page is rendered again with region order reversed, and the
+portrait page is revisited after four other pages. The fixture IDs intentionally
+repeat across pages. Independent literal frame/expansion labels are frozen
+and are not computed from the renderer. The Node oracle checks native image
+dimensions, complete region census, DOM clip/frame/line/size parity, original
+stored geometry/style/text byte identity, visible color-separated pixel ownership,
+zero ink outside independent clips or in a peer clip, strict expanded clip
+clearance, independent ellipse-band chords and real font bounding boxes.
+Expanded font improvement is additionally witnessed relative to the same
+renderer forced down its legacy path by a synthetic kept reservation; that
+relative comparison is not an independent font-size theorem. The existing
+216 reservation worlds and contour oracle remain complementary independent
+geometry evidence. Actual pixel digests must repeat exactly after order
+reversal and interleaved page revisit.
+
+Reproduce:
+
+```sh
+node --test test/balloon-multi-page-visual.test.js
+node verification/balloon-contour/check.mjs
+node --test test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js
+```
+
+For the actual existing Windows Chrome witness, no driver or download:
+
+```powershell
+$env:CHROME_BINARY = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+node verification/balloon-contour/multi-page-browser.mjs
+```
+
+The native runner serves only the synthetic modules and local application
+source over a bounded loopback transport, uses a disposable browser profile,
+disables background networking and excludes non-loopback host resolution.
+It does not launch the application, access an archive, perform erase/OCR or
+translation, or call any model/provider. It executes the real
+`exportPageBlob` PNG path and actual extracted `translatedPreview` and
+`makePreview` bodies, as in the previous native receipt. This is not an
+OS-level network namespace guarantee or full app end-to-end acceptance.
+
+Actual Windows Chrome **159.0.8154.113**, Node **24.22.3**, isolated
+candidate tree `6f0e46a1f8d47e56b60715f06af7539efc8786b8` based on
+`3c953a855f64e231fc36d1d981cd2c19740ab176`: exit 0, five pages/seven
+visits, 18 visible translations, eight expanded, one kept/untranslated
+suppressed. Every visible colored ink sample stays within its own
+independent clip, with zero peer-clip or outside pixels; actual expanded
+glyph bounds satisfy every ellipse band. Native tall narrow readability
+improved 11→15 px, short strips 13→24 px, the separate landscape balloon
+11→24 px. Shared strips retain 13/11 px, and fixed-size peer page retains
+13/24 px. Reordered and revisited pages have exactly repeated pixel
+digests. Native font sizes differ from earlier proportional-metric 13→18
+numbers; that is expected because fonts and the fixture geometry differ.
+No new behavioral regression was observed in this bounded fixture set.
+
+The versioned [native receipt](multi-page-native-receipt.json) binds the
+evaluated tree, exact physical Windows source/test bytes, browser and Node
+versions, measured per-region glyph/pixel evidence, and original compact
+receipt SHA256
+`75746042076701c0494cd1c7555790c324e00eec46f228a60f72c44464018a3c`.
+The initial native process exited 0, but the PowerShell stdout text-capture
+receipt corrupted Vietnamese UTF-8 and is not counted as transferable proof.
+The same exact fixture/tree was rerun with binary stdout redirection,
+strict UTF-8 verified, and all seven pixel digests were identical.
+The normal Node test replays that exact measured receipt without pretending
+a new browser run occurred. An independent synthetic positive receipt
+validates the oracle itself; 18 explicit geometry, glyph, suppression,
+identity and ordering corruptions are refused, eight actual oracle mutants
+in LF and CRLF (16 executions) are killed. The old real production guard
+mutants remain in `check.mjs`; no duplicate native mutation or unrelated
+source change is needed. No claim of general real-manga accuracy,
+every font/browser/OS, erase/translation, archive or deployment.
