@@ -2,6 +2,8 @@
 
 [🇬🇧 English](./README.md) · 🇻🇳 Tiếng Việt
 
+Chào mừng bạn đóng góp! Xem [hướng dẫn đóng góp (tiếng Anh)](CONTRIBUTING.md) và [lộ trình](ROADMAP.md).
+
 Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự phát hiện bong bóng/ô chữ, OCR, xoá chữ bằng AI (inpainting), dịch, gõ lại bản dịch và xuất ảnh. Ảnh không rời khỏi máy bạn (trừ khi bạn bật dịch bằng Gemini).
 
 ## Giao diện
