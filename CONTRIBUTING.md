@@ -6,7 +6,7 @@ You do not need an assignment, an AI tool subscription, or a paid model/API
 to contribute. See the [roadmap](ROADMAP.md) for priorities and known limits.
 
 This is the [altsun fork](https://github.com/altsun/manga-translator) of
-[Vu Huynh's Manga Translator](https://github.com/vukidrock/manga-translator),
+the original Manga Translator by Vu Huynh,
 licensed under [MIT](LICENSE). Keep the upstream copyright/license notice
 and identify separately licensed code, fonts, models or other material.
 Do not assume a software license also licenses manga images or datasets.
@@ -20,12 +20,13 @@ Do not assume a software license also licenses manga images or datasets.
    approach and acceptance criteria before implementing it. No mandatory
    issue assignment or claim process.
 2. Fork on GitHub, clone your fork, and branch from this project's current
-   `fork-main` (not the upstream-sync `main` branch):
+   `fork-main` (not the upstream-sync `main` branch). Replace
+   `YOUR_FORK_URL` with the clone URL copied from your GitHub fork:
 
    ```sh
-   git clone https://github.com/YOUR_HANDLE/manga-translator.git
+   git clone YOUR_FORK_URL manga-translator
    cd manga-translator
-   git remote add upstream https://github.com/altsun/manga-translator.git
+   git remote add upstream https://github.com/altsun/manga-translator
    git fetch upstream fork-main
    git switch -c fix/short-description upstream/fork-main
    ```
