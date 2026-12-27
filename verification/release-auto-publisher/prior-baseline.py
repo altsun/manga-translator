@@ -45,7 +45,7 @@ class Source:
             env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "LC_ALL": "C", "GIT_CONFIG_GLOBAL": str(empty),
                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
             return subprocess.check_output(["/usr/bin/git", "--no-replace-objects", "--no-optional-locks",
-                "-c", "core.fsmonitor=false", "-C", str(self.root), *args], env=env, timeout=10)
+                "-c", "core.fsmonitor=false", "-C", str(self.root), *args], env=env, timeout=10, stderr=subprocess.DEVNULL)
 
     def blob(self, key):
         size = int(self.git("cat-file", "-s", key))
@@ -141,13 +141,14 @@ def verify_attestation(subject,source,invoke,expected_run=None):
     return digest(before),int(run[1])
 
 
-def reconstruct(source,canonical,immutable,read_asset,observe_current,invoke):
+def reconstruct(source,canonical,immutable,read_asset,observe_current,invoke,mark=lambda *_:None):
     """Use two origins' exact bytes, then require official verifier boundary.
 
     The caller independently authenticates the canonical and immutable provider
     deployment metadata. A changed canonical during observation is refused.
     Test only with fixture adapters; no live adapter enabled.
     """
+    mark("SOURCE_INVENTORY","IDENTITY")
     need(oid(source.candidate) and source.source!=source.candidate,"Prior baseline requires distinct descendant")
     need(canonical.get("id")==immutable.get("id") and canonical.get("sha")==source.source and
         immutable.get("sha")==source.source and canonical.get("status")==immutable.get("status")=="success" and
@@ -156,6 +157,7 @@ def reconstruct(source,canonical,immutable,read_asset,observe_current,invoke):
         re.fullmatch(r"https://[a-f0-9]+\.manga-translator-altsun\.pages\.dev",immutable.get("url","")) is not None,
         "Wrong immutable baseline origin")
     version,committed,vendor=source.inventory()
+    mark("PRIOR_PUBLIC_BYTES","ASSET_TRANSPORT")
     rows={"_headers":committed["_headers"]}
     paths=sorted(set(committed)|set(vendor))
     total=len(rows["_headers"])
@@ -175,6 +177,7 @@ def reconstruct(source,canonical,immutable,read_asset,observe_current,invoke):
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"manga-static.tar"
         with path.open("xb") as f: f.write(subject)
+        mark("PRIOR_ATTESTATION","ATTESTATION")
         verified,run_id=verify_attestation(path,source.source,invoke)
     if observe_current is not None:
         need(observe_current()==canonical,"Canonical changed during baseline verification")

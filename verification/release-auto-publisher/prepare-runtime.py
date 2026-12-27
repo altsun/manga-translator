@@ -97,12 +97,41 @@ def public_reader(origin,name,limit):
             "cross-origin-opener-policy":response.headers.get("Cross-Origin-Opener-Policy"),
             "cross-origin-embedder-policy":response.headers.get("Cross-Origin-Embedder-Policy")}}
 
-def main():
+# Fixed bridge phase/category vocabulary mirrored by diagnostics.mjs. No
+# exception string, stack, response, path, argument, env or subprocess output
+# is included. Unknown/untrusted values reduce to a fixed internal category.
+BRIDGE_PHASES=frozenset(("HOSTED_CONTEXT","REQUEST","GH_TOOLCHAIN","SOURCE_INVENTORY",
+    "PRIOR_PUBLIC_BYTES","PRIOR_ATTESTATION","CANDIDATE_TRANSPORT","CANDIDATE_ATTESTATION","MATERIALIZATION"))
+CATEGORIES=frozenset(("IDENTITY","REQUEST","HTTP_4XX","HTTP_5XX","HTTP_OTHER","MALFORMED_RESPONSE",
+    "PROVIDER_REJECTED","MISSING_SET_NONEMPTY","ASSET_TRANSPORT","TOOLCHAIN","ATTESTATION","MATERIALIZATION","INTERNAL"))
+
+class BridgeDiagnostic:
+    def __init__(self):
+        self.phase="HOSTED_CONTEXT";self.category="IDENTITY"
+    def mark(self,phase,category="INTERNAL"):
+        self.phase=phase if phase in BRIDGE_PHASES else "HOSTED_CONTEXT"
+        self.category=category if phase in BRIDGE_PHASES and category in CATEGORIES else "INTERNAL"
+    def hold(self,error):
+        category=self.category
+        if isinstance(error,urllib.error.HTTPError):
+            code=error.code
+            category="HTTP_4XX" if type(code) is int and 400<=code<500 else "HTTP_5XX" if type(code) is int and 500<=code<600 else "HTTP_OTHER"
+        elif isinstance(error,(urllib.error.URLError,TimeoutError)):
+            category="REQUEST"
+        elif isinstance(error,json.JSONDecodeError):
+            category="MALFORMED_RESPONSE"
+        return {"schema":"manga-release-diagnostic-v1","phase":self.phase,"category":category}
+
+def main(diagnostic):
     # No actual invocation in this repository; this entrypoint deliberately
     # refuses outside the exact reviewed hosted job context.
+    diagnostic.mark("HOSTED_CONTEXT","IDENTITY")
     env=os.environ;run=hosted(env)
+    diagnostic.mark("REQUEST","MALFORMED_RESPONSE")
     from argparse import ArgumentParser
-    parser=ArgumentParser()
+    class QuietParser(ArgumentParser):
+        def error(self,_message):raise ValueError("Invalid fixed bridge arguments")
+    parser=QuietParser(add_help=False)
     parser.add_argument("--mode",choices=("candidate","prior"),required=True)
     parser.add_argument("--request",type=Path,required=True)
     parser.add_argument("--binary-sha",required=True)
@@ -111,26 +140,36 @@ def main():
     request_path=args.request.resolve()
     need(request_path.is_relative_to(runner),"Preparation request outside runner scratch")
     request=json.loads(read_bounded(request_path,512*1024))
+    diagnostic.mark("GH_TOOLCHAIN","TOOLCHAIN")
     invoke=gh_invoker(env,args.binary_sha)
+    diagnostic.mark("SOURCE_INVENTORY","IDENTITY")
     source=prior.Source(Path.cwd(),env["GITHUB_SHA"])
     need(source.tree==request["sourceTree"] and request["runId"]==run,"Exact current run handoff differs")
     if args.mode=="candidate":
+        diagnostic.mark("CANDIDATE_TRANSPORT","ASSET_TRANSPORT")
         stage=Path(request["stage"]).resolve()
         zip_path=Path(request["transportPath"]).resolve()
         need(stage.is_relative_to(runner) and zip_path.is_relative_to(runner),"Candidate material outside runner scratch")
         receipt=prepare.prepare_candidate(source,run,request["sourceTree"],request["version"],
-            read_bounded(zip_path,34*1024*1024),request["transportSha"],request["subjectSha"],stage,invoke)
+            read_bounded(zip_path,34*1024*1024),request["transportSha"],request["subjectSha"],stage,invoke,diagnostic.mark)
     else:
+        diagnostic.mark("SOURCE_INVENTORY","IDENTITY")
         previous=prior.Source(Path.cwd(),request["baselineSha"],env["GITHUB_SHA"])
-        receipt=prior.reconstruct(previous,request["canonical"],request["immutable"],public_reader,None,invoke)
+        receipt=prior.reconstruct(previous,request["canonical"],request["immutable"],public_reader,None,invoke,diagnostic.mark)
         need(receipt["version"]==request["baselineVersion"],"Proposed baseline version differs")
         # Provider canonical recheck is performed in the token-bearing JS
         # boundary; this subprocess has no Cloudflare token and cannot fake it.
         need(receipt["providerRecheckRequired"] is True,"Unexpected provider authority")
     print(json.dumps(receipt,sort_keys=True))
 
+def run_bridge(run=main,emit=lambda text:print(text,file=sys.stderr)):
+    diagnostic=BridgeDiagnostic()
+    try:
+        run(diagnostic)
+        return True
+    except Exception as error:
+        emit(json.dumps(diagnostic.hold(error),separators=(",",":"),sort_keys=True))
+        return False
+
 if __name__=="__main__":
-    try:main()
-    except Exception:
-        print("Hosted preparation refused; no publication authority.",file=sys.stderr)
-        sys.exit(1)
+    sys.exit(0 if run_bridge() else 1)

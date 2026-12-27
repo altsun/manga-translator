@@ -1,6 +1,7 @@
 // Fixed Pages protocol, shared by offline controls and the reviewed hosted transport.
 // No credential acquisition or process spawn here.
 import { servedDigest } from './controller.mjs';
+import { fixedError } from './diagnostics.mjs';
 const need=(x,m)=>{if(!x) throw Error(m);};
 const uuid=x=>typeof x==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(x);
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/u.test(x);
@@ -21,8 +22,9 @@ export function pagesProtocol(transport) {
   }
   async function json(method,url) {
     const r=await call(method,url,2*1024*1024);
-    const o=JSON.parse(r.bytes.toString('utf8'));
-    need(o.success===true&&Array.isArray(o.errors)&&o.errors.length===0,'Provider response failed');
+    let o;try{o=JSON.parse(r.bytes.toString('utf8'));}catch{throw fixedError('MALFORMED_RESPONSE');}
+    if(o?.success===false)throw fixedError('PROVIDER_REJECTED');
+    if(o?.success!==true||!Array.isArray(o.errors)||o.errors.length!==0)throw fixedError('MALFORMED_RESPONSE');
     return o;
   }
   function deployment(d) {
