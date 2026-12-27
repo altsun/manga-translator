@@ -375,3 +375,69 @@ both generated workflow checks matched, and the unchanged uploader checker
 passed 136 lock entries, 64 bounded worlds, five negative lock and two link
 controls. Full local unit/formal/build **NOT RUN**; no dependency download
 or new hosted CI/diagnostic was requested or performed by this check.
+
+### Truthful public release-verifier application identity
+
+**Risk L4.** The one separately owner-approved credential-free hosted
+diagnostic [run 52035897626, job 160893127217](https://github.com/altsun/manga-translator/actions/runs/52035897626/job/160893127217)
+at the exact reviewed #82 source reported HTTP 403 at canonical public
+inventory index 0 (root), UTC 2026-12-27T01:08:01.810Z. It stopped on that
+first read; the earlier independent MSI observation also reported HTTP 403
+at the canonical root. Neither captured an error body or CF-Ray. The
+previous automatic .113 failure stopped at prior public bytes before upload.
+
+Cloudflare's primary-source [Pages known issues: Browser Integrity Check](https://developers.cloudflare.com/pages/platform/known-issues/#browser-integrity-check-on-pages)
+(updated 22 December 2026) specifically documents HTTP 403 for the default
+Python urllib user agent on its managed Pages zone; its supported client
+configuration is a descriptive application identifier, not a browser
+identity. [Error 1010 documentation](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/)
+confirms that Pages-managed BIC cannot be disabled and may not appear in the
+owner zone's event logs. These facts are strongly consistent with the
+observed refusal; the exact provider error subcode or matched policy event
+is **unverified** because the body and Ray ID were deliberately not retained.
+
+The release verifier now identifies itself truthfully with the fixed
+`MangaTranslator-ReleaseVerifier/1.0` User-Agent on its existing three
+public-reader boundaries: Python prior public-byte reconstruction, Node
+canonical build/version stamp, and Node's public candidate, prior recheck
+and rollback byte transport. This is one stable application identity, not
+browser impersonation, rotation, retry, alternate route, challenge solving
+or a policy change. The provider API request branch, its authenticated
+headers, and all other endpoints remain unchanged. Public access remains
+credential-free; Python retains the no-proxy and no-redirect handlers and
+the existing encoding/cache settings, Node retains the no-redirect and
+omit-credentials settings. Exact origin/path/method, status, response
+identity, bounds, byte and header requirements, attestation, rollback,
+single-invocation and fail-closed admission are not changed. A 403 or 404
+still refuses after one request and does not authorize publication.
+
+Run from repository root (synthetic transport only):
+
+    node --test test/release-auto-reader-identity.test.js test/release-auto-transport.test.js test/release-auto-workflow.test.js
+    python3 -B verification/release-auto-publisher/check-public-reader-identity.py
+    python3 -B -O verification/release-auto-publisher/check-public-reader-identity.py
+    node --test test/release-auto-*.test.js test/release-live-admission.test.js
+    node verification/release-auto-publisher/generate-candidate.mjs --check
+    node verification/release-attestation-workflow/generate-live-workflow.mjs --check
+    node verification/release-auto-publisher/uploader/check.mjs
+
+On Node 24.24.0 / Python 3.12.16: six Python paired host/path positive
+witnesses, two actual-reader mocked HTTP refusal witnesses, ten
+destination negatives, one redirect negative, and three actual Python
+mutants killed (omitted identity, wrong identity, extra credential);
+normal and optimized receipts match. The independent literal header
+oracle exercises the actual opener boundary; there is no network call.
+Node's actual transport and stamp checks cover six public requests and
+four exact stamp requests, four first-call 403/404 refusals, rejection of
+foreign destinations before the mock fetcher, exact unchanged provider
+header branch, and three actual JS mutants in LF/CRLF (six killed).
+The full scoped release/admission suite passed 45/45; the separately
+strengthened foreign-destination actual transport check also passed 2/2.
+Both generated workflow checks remain exact; the unchanged uploader
+checker passed 136 lock entries, 64 bounded worlds, five negative lock and
+two link controls. Full unit/formal/build **NOT RUN** in this isolated
+environment, no package download. Hosted/live acceptance **NOT RUN** for
+the change: the original single diagnostic authorization is consumed.
+No new diagnostic/release allocation, production request, deploy, secret
+or configuration change was performed by this patch; live validation and
+a new dedicated release require their own authorization and gates.

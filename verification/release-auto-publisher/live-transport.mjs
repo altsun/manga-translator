@@ -17,7 +17,7 @@ export function makePagesTransport(token,fetcher=fetch) {
   return {kind:'reviewed-live-pages-transport',async request({method,url,maxBytes,redirect,timeoutMs,credentialClass}) {
     const kind=requestClass(method,url);
     need(kind!==null&&kind===credentialClass&&redirect==='error'&&timeoutMs===15000&&Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=(kind==='none'?8:2)*1024*1024,'IDENTITY');
-    const headers=kind==='none'?{Accept:'*/*'}:{Accept:'application/json',Authorization:'Bearer '+token};
+    const headers=kind==='none'?{Accept:'*/*','User-Agent':'MangaTranslator-ReleaseVerifier/1.0'}:{Accept:'application/json',Authorization:'Bearer '+token};
     try {
       const signal=AbortSignal.timeout(timeoutMs),r=await fetcher(url,{method,headers,redirect:'error',cache:'no-store',credentials:'omit',signal});
       need(r&&Number.isInteger(r.status),'MALFORMED_RESPONSE');

@@ -13,12 +13,17 @@ test('allowlist fixed endpoint, method, and credential separation with independe
   const transport=makePagesTransport(token,async(url,opts)=>{calls.push({url,opts});const r=new Response('OK',{headers:{'Content-Type':'application/json'}});Object.defineProperty(r,'url',{value:url});return r;});
   for(const [url,method,kind] of expected)await transport.request({method,url,maxBytes:64,redirect:'error',timeoutMs:15000,credentialClass:kind});
   assert.equal(calls.length,5);for(const [i,{opts}] of calls.entries())assert.equal(Object.hasOwn(opts.headers,'Authorization'),expected[i][2]==='pages-account-edit');
+  assert.deepEqual(calls[4].opts.headers,{Accept:'*/*','User-Agent':'MangaTranslator-ReleaseVerifier/1.0'});
+  for(const {opts} of calls.slice(0,4))assert.deepEqual(opts.headers,{Accept:'application/json',Authorization:'Bearer '+token});
+  assert.equal(calls[4].opts.credentials,'omit');
+  for(const [url,method] of reject)await assert.rejects(transport.request({method,url,maxBytes:64,redirect:'error',timeoutMs:15000,credentialClass:'none'}));
+  assert.equal(calls.length,5);
   assert.equal(calls[4].opts.redirect,'error');
   await assert.rejects(transport.request({method:'GET',url:publicUrl,maxBytes:64,redirect:'error',timeoutMs:15000,credentialClass:'pages-account-edit'}));assert.equal(calls.length,5);
 });
 test('redirect, response identity, status and byte limit fail closed without retry',async()=>{
   const normal={method:'GET',url:publicUrl,maxBytes:2,redirect:'error',timeoutMs:15000,credentialClass:'none'};
-  for(const [body,status,url,redirected] of [['too long',200,publicUrl,false],['OK',302,publicUrl,false],['OK',200,publicUrl+'?x',false],['OK',200,publicUrl,true]]){
+  for(const [body,status,url,redirected] of [['too long',200,publicUrl,false],['OK',302,publicUrl,false],['OK',403,publicUrl,false],['OK',200,publicUrl+'?x',false],['OK',200,publicUrl,true]]){
     let calls=0;const t=makePagesTransport('fixture-private-token-123456789',async()=>{calls++;let r=new Response(body,{status});Object.defineProperty(r,'url',{value:url});Object.defineProperty(r,'redirected',{value:redirected});return r;});await assert.rejects(t.request(normal));assert.equal(calls,1);
   }
 });
