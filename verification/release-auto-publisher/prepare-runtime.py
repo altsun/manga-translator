@@ -6,6 +6,7 @@ using the exact pinned official executable, stages only exact candidate bytes,
 and emits normalized receipts. No application execution.
 """
 import hashlib
+from datetime import datetime, timezone
 import importlib.util
 import json
 import os
@@ -108,9 +109,34 @@ CATEGORIES=frozenset(("IDENTITY","REQUEST","HTTP_4XX","HTTP_5XX","HTTP_OTHER","M
 class BridgeDiagnostic:
     def __init__(self):
         self.phase="HOSTED_CONTEXT";self.category="IDENTITY"
+        self.public_http=None
     def mark(self,phase,category="INTERNAL"):
+        self.public_http=None
         self.phase=phase if phase in BRIDGE_PHASES else "HOSTED_CONTEXT"
         self.category=category if phase in BRIDGE_PHASES and category in CATEGORIES else "INTERNAL"
+    def correlate_public_reader(self, reader, clock=lambda: datetime.now(timezone.utc)):
+        # The existing reconstruct() reads each sorted public path once at
+        # canonical then immutable origin (maximum 127 public members).
+        # Correlation is observation-only; never retry, read error bodies or
+        # headers, or change the reader's exception/admission behavior.
+        calls=0
+        def observed(origin,name,limit):
+            nonlocal calls
+            ordinal=calls;calls+=1
+            try:
+                return reader(origin,name,limit)
+            except urllib.error.HTTPError as error:
+                try:
+                    label="canonical" if origin==prior.ORIGIN else "immutable" if re.fullmatch(r"https://[a-f0-9]+\.manga-translator-altsun\.pages\.dev",origin) else None
+                    if self.phase=="PRIOR_PUBLIC_BYTES" and ordinal<254 and label==("canonical" if ordinal%2==0 else "immutable") and type(error.code) is int and 100<=error.code<=599:
+                        instant=clock()
+                        if isinstance(instant,datetime) and instant.utcoffset()==timezone.utc.utcoffset(None):
+                            stamp=instant.isoformat(timespec="milliseconds").replace("+00:00","Z")
+                            self.public_http=(error,{"at":stamp,"inventoryIndex":ordinal//2,"origin":label,"status":error.code})
+                except Exception:
+                    pass  # Diagnostic failure cannot replace the original refusal.
+                raise
+        return observed
     def hold(self,error):
         category=self.category
         if isinstance(error,urllib.error.HTTPError):
@@ -120,7 +146,10 @@ class BridgeDiagnostic:
             category="REQUEST"
         elif isinstance(error,json.JSONDecodeError):
             category="MALFORMED_RESPONSE"
-        return {"schema":"manga-release-diagnostic-v1","phase":self.phase,"category":category}
+        receipt={"schema":"manga-release-diagnostic-v1","phase":self.phase,"category":category}
+        if self.public_http is not None and self.public_http[0] is error and self.phase=="PRIOR_PUBLIC_BYTES":
+            receipt.update(schema="manga-release-diagnostic-v2",http=self.public_http[1])
+        return receipt
 
 def main(diagnostic):
     # No actual invocation in this repository; this entrypoint deliberately
@@ -155,7 +184,7 @@ def main(diagnostic):
     else:
         diagnostic.mark("SOURCE_INVENTORY","IDENTITY")
         previous=prior.Source(Path.cwd(),request["baselineSha"],env["GITHUB_SHA"])
-        receipt=prior.reconstruct(previous,request["canonical"],request["immutable"],public_reader,None,invoke,diagnostic.mark)
+        receipt=prior.reconstruct(previous,request["canonical"],request["immutable"],diagnostic.correlate_public_reader(public_reader),None,invoke,diagnostic.mark)
         need(receipt["version"]==request["baselineVersion"],"Proposed baseline version differs")
         # Provider canonical recheck is performed in the token-bearing JS
         # boundary; this subprocess has no Cloudflare token and cannot fake it.

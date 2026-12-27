@@ -151,3 +151,66 @@ test('actual diagnostic sanitizer bounded enum matrix and guard mutations, LF/CR
   assert.equal(mutants,10);
   console.log(JSON.stringify({diagnosticWorlds:worlds,mutationExecutions:mutants,killed:10,survivors:0}));
 });
+
+test('prior HTTP correlation strict canonical receipt; exact status, origin, bounded index and UTC only',async()=>{
+  const at='2026-12-27T00:38:56.123Z';
+  const receipt=(http,category,phase='PRIOR_PUBLIC_BYTES')=>JSON.stringify({category,http,phase,schema:'manga-release-diagnostic-v2'});
+  const d=createDiagnostic();d.mark('PRIOR_BRIDGE','ATTESTATION');
+  let worlds=0;
+  // Independent literal classification and domain, with valid and invalid edges.
+  for(const status of [99,100,302,399,400,403,404,429,499,500,503,599,600,'403'])
+    for(const origin of ['canonical','immutable',canary])
+      for(const inventoryIndex of [-1,0,1,126,127,1.5,'0'])
+        for(const category of ['HTTP_OTHER','HTTP_4XX','HTTP_5XX','REQUEST']){
+          const http={at,inventoryIndex,origin,status};
+          const parsed=childDiagnostic(receipt(http,category)+'\n');
+          const validStatus=[100,302,399,400,403,404,429,499,500,503,599].includes(status);
+          const expectedCategory=[100,302,399].includes(status)?'HTTP_OTHER':[400,403,404,429,499].includes(status)?'HTTP_4XX':'HTTP_5XX';
+          const good=validStatus&&['canonical','immutable'].includes(origin)&&[0,1,126].includes(inventoryIndex)&&category===expectedCategory;
+          assert.equal(!!parsed,good);
+          if(good)assert.deepEqual(d.hold(parsed),{result:'hold',phase:'PRIOR_BRIDGE',category,bridgePhase:'PRIOR_PUBLIC_BYTES',http});
+          worlds++;
+        }
+  const valid={at,inventoryIndex:0,origin:'canonical',status:403};
+  const raw=receipt(valid,'HTTP_4XX');
+  for(const bad of [
+    receipt({...valid,at:'2026-02-30T00:00:00.000Z'},'HTTP_4XX'),receipt({...valid,at:canary},'HTTP_4XX'),
+    receipt({...valid,rayId:canary},'HTTP_4XX'),receipt(valid,'HTTP_4XX','CANDIDATE_ATTESTATION'),
+    raw.replace('"status":403','"status":403,"status":403'),raw+'\n'+canary,
+    raw.replace('"origin":"canonical"','"origin":"https://fixture.invalid/"'),raw.replace('diagnostic-v2','diagnostic-v1'),
+    raw.replace('"inventoryIndex":0','"inventoryIndex":0.0')]){
+    assert.equal(childDiagnostic(bad),null);
+  }
+  d.mark('CANDIDATE_BRIDGE','ATTESTATION');assert.ok(!('http' in d.hold(childDiagnostic(raw))));
+  // Guard mutations are nonvacuous: each independent invalid receipt becomes
+  // admitted by exactly the targeted weakened guard.
+  const {readFileSync}=await import('node:fs');
+  const source=readFileSync(new URL('../verification/release-auto-publisher/diagnostics.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  const mutants=[
+    ["http.inventoryIndex>=127","http.inventoryIndex>=128",receipt({...valid,inventoryIndex:127},'HTTP_4XX')],
+    ["!['canonical','immutable'].includes(http.origin)","false",receipt({...valid,origin:canary},'HTTP_4XX')],
+    ["o.phase!=='PRIOR_PUBLIC_BYTES'","false",receipt(valid,'HTTP_4XX','CANDIDATE_ATTESTATION')],
+    ["return category===(http.status>=500?'HTTP_5XX':http.status>=400?'HTTP_4XX':'HTTP_OTHER');","return true;",receipt(valid,'HTTP_5XX')],
+    ["new Date(http.at).toISOString()!==http.at","false",receipt({...valid,at:'2026-02-30T00:00:00.000Z'},'HTTP_4XX')],
+  ];
+  let killed=0;
+  for(const [from,to,bad] of mutants){
+    assert.equal(source.split(from).length,2);assert.equal(childDiagnostic(bad),null);
+    for(const crlf of [false,true]){
+      const changed=source.replace(from,to);
+      const mod=await import('data:text/javascript;base64,'+Buffer.from(crlf?changed.replaceAll('\n','\r\n'):changed).toString('base64'));
+      assert.ok(mod.childDiagnostic(bad));killed++;
+    }
+  }
+  assert.equal(worlds,1176);assert.equal(killed,10);
+  console.log(JSON.stringify({publicHttpWorlds:worlds,mutantsKilled:killed}));
+});
+test('actual prior reconstruction correlation and fail-closed reader, offline normal/-O',
+  {skip:process.platform!=='linux'?'Linux hosted Python bridge':false,timeout:30000},()=>{
+    const script=fileURLToPath(new URL('../verification/release-auto-publisher/check-public-http-diagnostics.py',import.meta.url));
+    const env={PATH:process.env.PATH??'',PYTHONDONTWRITEBYTECODE:'1'};
+    const normal=execFileSync('python3',['-B',script],{env,encoding:'utf8',timeout:10000});
+    const optimized=execFileSync('python3',['-B','-O',script],{env,encoding:'utf8',timeout:10000});
+    assert.equal(normal,optimized);
+    assert.deepEqual(JSON.parse(normal),{actualReaderControls:2,maxIndexAndStaleControls:3,negativeControls:7,pythonMutantsKilled:3,reconstructWorlds:36});
+});
