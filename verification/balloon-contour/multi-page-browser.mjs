@@ -10,11 +10,13 @@ import {dirname,join,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readReceipt} from './multi-page-receipt-reader.mjs';
 import {validateMultiPageReceipt} from './multi-page-oracle.mjs';
+import {pages as partialPages} from './multi-page-partial-fixtures.mjs';
 const chrome=process.env.CHROME_BINARY;
 if(!chrome)throw Error('Set CHROME_BINARY to an already available Chrome executable');
 const fixtureDir=dirname(fileURLToPath(import.meta.url)),repo=resolve(fixtureDir,'../..');
 const sourceFiles=new Map([['/fixture.mjs',join(fixtureDir,'multi-page-fixture-browser.mjs')],
-  ['/multi-page-fixtures.mjs',join(fixtureDir,'multi-page-fixtures.mjs')]]);
+  ['/multi-page-fixtures.mjs',join(fixtureDir,'multi-page-fixtures.mjs')],
+  ['/multi-page-partial-fixtures.mjs',join(fixtureDir,'multi-page-partial-fixtures.mjs')]]);
 let resolveReceipt,delivered=false;
 const received=new Promise(resolve=>{resolveReceipt=resolve;});
 const server=createServer(async(req,res)=>{
@@ -45,7 +47,7 @@ try{
   const receipt=await Promise.race([received,once(browser,'exit').then(([code])=>{throw Error('Chrome exited before explicit receipt: '+code);}),
     new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Native multi-page receipt timeout')),60000);})]).finally(()=>clearTimeout(timer));
   assert.equal(receipt.ok,true,JSON.stringify(receipt));
-  const counts=validateMultiPageReceipt(receipt);
+  const counts=validateMultiPageReceipt(receipt,partialPages);
   console.log(JSON.stringify({result:'native-synthetic-multi-page',counts,receipt}));
 }finally{
   if(browser&&browser.exitCode===null){browser.kill();await Promise.race([once(browser,'exit'),new Promise(resolve=>setTimeout(resolve,2000))]);}

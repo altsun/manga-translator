@@ -307,3 +307,105 @@ to the historical file, SHA256
 original run and appends the corrected run's exact source byte hashes.
 The test suite passed 5/5 on the corrected Windows tree. No production
 source or dependencies changed; no real manga, release or deploy.
+
+
+## Collision-constrained partial expansion (L3 follow-up)
+
+The historical full-frame reservation receipt and #81 frozen fixture/receipt
+remain historical evidence, not current approval of every layout. A small
+bounded peer reservation used to reject the *entire* detected balloon even
+when a large trustworthy interior was still available. This change keeps the
+existing full-frame path and tries a safe partial frame only after it is
+blocked. It does not change source geometry, cleanup masks, stored typography,
+manual placement/size, archive data or application version. L3 is appropriate
+because the projected layout affects preview/export legibility and collision
+integrity; this is not an L4 storage/data-recovery change.
+
+### Specification and bounds
+
+The trusted outer rectangle is the detected bubble's existing inset frame
+(clipped to page bounds for partial search). Every reservation uses the same
+source, placed writing/table fragment and possible full-expansion rectangles
+as the earlier policy. Unbounded fixed-size text, missing geometry/placement
+or invalid page membership refuse expansion; manual/rotated/outlined/non-
+centered and kept regions retain the previous gates. No source image or
+detector geometry is changed. Possible peer frames reserve space regardless
+of evaluation order, so no order-dependent winner can overwrite a peer.
+
+For an axis-aligned obstacle intersecting a candidate, any clear axis-aligned
+subrectangle must be wholly left, right, above or below that obstacle.
+Splitting into these four side rectangles preserves every feasible anchored
+subrectangle as a subset of at least one survivor. Inductively each candidate
+is inside the original inset and avoids all already-processed reservations;
+discarding contained rectangles retains a containing survivor. Candidates
+must contain the original source center, exceed original source area, and be
+at least 16 px in both dimensions. Sorted geometry and deduplication make
+selection reproducible independent of peer order. The bounded search refuses
+on malformed geometry, over 128 reservations, or over 24 surviving frames;
+tries at most 8 fits, not an unbounded optimizer. Final placement independently
+rechecks reservation overlap. A candidate cannot reduce the baseline font
+size, exceed preferred size, or overflow; partial total line height must fit
+within the frame. For a shifted rectangle, the ellipse center remains the
+detected balloon's actual center (not the new frame center), retaining
+per-line chord and 4 px horizontal clearance. No valid improvement means the
+exact baseline layout remains. The geometric argument is about rectangles and
+detected ellipse assumptions, not proof of real bubble recognition or all fonts.
+
+### Reproduction / actual evidence
+
+```sh
+node verification/balloon-contour/check.mjs
+node --test test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js test/balloon-multi-page-visual.test.js
+# CHROME_BINARY must point to an already available Chrome executable.
+node verification/balloon-contour/partial-page-browser.mjs
+node verification/balloon-contour/shared-page-browser.mjs
+node verification/balloon-contour/multi-page-browser.mjs
+npm run verify:formal
+npm run verify:pages
+npm run build
+```
+
+- Independent cell occupancy oracle: 216 reservation worlds, 162 clear full
+  expansions and 54 safe partial expansions. The separate brute-force grid
+  partition oracle enumerates all anchored rectangles in 100 worlds: 64
+  feasible, 36 refused; both outcomes reachable, order reversed, invalid
+  reservations and over-budget cases rejected. Shared full reservation,
+  source/placed/rotated/table fragments, unbounded fixed-size peers, manual
+  overrides, center-blocked area and off-center ellipse witnesses retained.
+  Eight targeted actual-render mutations, each against LF and CRLF (16
+  executions), rejected. Original 29 layout worlds (14 expanded) remain PASS.
+- Windows MSI, pinned Node 24.22.3 / Chrome 159.0.8154.113: five synthetic
+  native cases, including side reservation **8→17 px**, top reservation
+  **11→23 px** and center-blocked/manual/fixed cases retaining 8 px. Native
+  Canvas/export and DOM at scales 1 and 0.5 agree; the actual PNG red-ink mask
+  equals an independent unclipped Canvas reference, no outside-frame,
+  ellipse or kept-peer ink for the expanded cases. Moving the reservation
+  restores full fit and revisiting restores the exact layout. Actual warning
+  path clears after safe expansion and reappears when the center is blocked.
+- Historical shared/disjoint native fixture remains PASS. The current
+  multi-page browser reuses #81 pages via the independently derived
+  `multi-page-partial-fixtures.mjs` overlay: only portrait-local-blocker
+  region b changes from legacy [185,269,78,110] to [187,263,70,133]. Its
+  font improves **11→14 px**, over 5 pages/7 visits: 18 visible, 9 expanded,
+  1 suppressed, no outside/peer ink, preserved original region data,
+  identical reverse/revisit pixel digests. Historical expected labels and
+  `multi-page-native-receipt.json` are unchanged; the original oracle mode
+  still replays them and explicitly rejects presenting the old label as
+  current acceptance. `partial-area-native-receipt.json` records both
+  actual native outputs, source blob identities and receipt digests; replay
+  is not a new native execution.
+- Full `verify:formal`, `verify:pages` and offline static build PASS on
+  candidate code. Full local unit run initially 337 tests (332 passed,
+  4 skipped, one unrelated release-version Git verifier timed out at its
+  unchanged 45s limit). Isolated release-version retry also timed out;
+  the exact clean parent `ebf88977549413e79215f4921528c4698d9e7c3e` reproduced
+  the same timeout/exit 1. This is **NOT PASS** for the full local suite.
+  No timeout/CI/release gate change; exact hosted Ubuntu/Windows CI is
+  required. Scoped regressions and historical receipt replay passed.
+  WSL Ubuntu was available but no existing Linux Node toolchain or cached
+  Node 24 image was found; WSL test NOT RUN, no new download.
+
+No real manga/project, paid API, provider, production, deployment, release
+or general font/browser equivalence claim. The actual detected geometry on
+the user's private page was not replayed. The new proof demonstrates a
+bounded safe improvement, not globally maximal font size.

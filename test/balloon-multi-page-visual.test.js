@@ -134,3 +134,32 @@ test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()
     }
   }
 });
+
+// The #81 frozen labels and receipt remain historical. The current overlay
+// intentionally changes only the independently derived local-blocker frame.
+test("partial multi-page expectations change exactly one historical label",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const expected=structuredClone(pages);
+  const changed=expected[2].expected.find(r=>r.id==='b');
+  changed.frame=[187,263,70,133];changed.expanded=true;
+  assert.deepEqual(current,expected);
+  const historical=JSON.parse(readFileSync(new URL('../verification/balloon-contour/multi-page-native-receipt.json',import.meta.url),'utf8'));
+  assert.throws(()=>validateMultiPageReceipt(historical.native.result.receipt,current),/independent expansion label/);
+  assert.equal(validateMultiPageReceipt(historical.native.result.receipt).expanded,8);
+});
+
+// Replay the new native receipt as evidence, not a claim of another live run.
+test("current partial-area receipt preserves native observations and scoped labels",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const evidence=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt.json',import.meta.url),'utf8'));
+  for(const lane of [evidence.partial,evidence.multi]){
+    assert.equal(lane.exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(lane.result)).digest('hex'),lane.rawReceiptSha256);
+  }
+  assert.deepEqual(evidence.partial.result.output.map(r=>[r.name,r.baseline,r.size]),[
+    ['partial-side',8,17],['partial-top',11,23],['center-blocked',8,8],['manual-size',8,8],['unknown-fixed',8,8]
+  ]);
+  assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+  assert.throws(()=>validateMultiPageReceipt(evidence.multi.result.receipt),/independent expansion label/);
+});

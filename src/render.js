@@ -151,35 +151,81 @@ function overlaps(a, b) {
     a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-// A page-wide conservative reservation: another region's source, placed
-// writing frame (including table fragments), or possible balloon expansion
-// may claim these pixels. Refuse both potential expansions on overlap rather
-// than selecting an order-dependent winner. Kept/untranslated source boxes
-// also reserve space; unbounded fixed-size Canvas text disables expansion.
-function expansionClear(region, frame, page, titles) {
-  if (!Array.isArray(page.regions) || !page.regions.includes(region)) return false;
-  const projected = layoutFrameRegion(region, { frame });
-  const candidate = placedFrameBounds(region, frame, pageTranslationPlacement(projected, page));
-  if (!finiteFrame(candidate)) return false;
-  const conflicts = box => !finiteFrame(box) || overlaps(candidate, box);
+// A page-wide conservative reservation: source, placed writing frame (including
+// table fragments), and possible balloon expansion all reserve their pixels.
+// Kept/untranslated source boxes still reserve space; unknown/unbounded fixed-
+// size Canvas text disables expansion, even when its stored box is distant.
+function expansionReservations(region, page, titles) {
+  if (!Array.isArray(page.regions) || !page.regions.includes(region)) return null;
+  const boxes = [];
+  const add = box => finiteFrame(box) && (boxes.push(box), true);
   for (const other of page.regions) {
     if (other === region) continue;
-    if (conflicts(regionBounds(other))) return false;
+    if (!add(regionBounds(other))) return null;
     if (other.style?.keep || !other.text) continue;
-    if (!other.style?.autoFit) return false;
+    if (!other.style?.autoFit) return null;
     const title = titles?.get(other);
     const parts = title?.fragments ?? (title ? [title] : []);
     if (parts.length) {
-      if (parts.some(part => conflicts(placedFrameBounds(other, part, part.placement)))) return false;
+      if (parts.some(part => !add(placedFrameBounds(other, part, part.placement)))) return null;
     } else {
-      if (conflicts(placedFrameBounds(other, regionSize(other), pageTranslationPlacement(other, page)))) return false;
+      if (!add(placedFrameBounds(other, regionSize(other), pageTranslationPlacement(other, page)))) return null;
       const size = regionSize(other);
       const possible = balloonExpansionFrame(other, size.w, size.h);
-      if (possible && conflicts(placedFrameBounds(other, possible,
-        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return false;
+      if (possible && !add(placedFrameBounds(other, possible,
+        pageTranslationPlacement(layoutFrameRegion(other, { frame: possible }), page)))) return null;
     }
   }
-  return true;
+  return boxes;
+}
+
+function expansionClear(region, frame, page, reservations) {
+  const projected = layoutFrameRegion(region, { frame });
+  const candidate = placedFrameBounds(region, frame, pageTranslationPlacement(projected, page));
+  return finiteFrame(candidate) && reservations.every(box => !overlaps(candidate, box));
+}
+
+// Bounded partition of the trusted inset rectangle around the original source
+// center. Every emitted rectangle is a subset of the inset and disjoint from
+// every reservation. On an unknown box or exhausted search, refuse partial
+// expansion. Sorting makes the result independent of page-region order.
+const MAX_PARTIAL_RESERVATIONS = 128;
+const MAX_PARTIAL_FRAMES = 24;
+const MAX_PARTIAL_FITS = 8;
+export function partialBalloonFrames(inset, anchor, sourceArea, reservations) {
+  if (!finiteFrame(inset) || !anchor || ![anchor.x, anchor.y, sourceArea].every(Number.isFinite) ||
+      sourceArea <= 0 || !Array.isArray(reservations) ||
+      reservations.length > MAX_PARTIAL_RESERVATIONS || reservations.some(box => !finiteFrame(box))) return [];
+  const containsAnchor = box => anchor.x >= box.x && anchor.x <= box.x + box.w &&
+    anchor.y >= box.y && anchor.y <= box.y + box.h;
+  const usable = box => finiteFrame(box) && box.w >= 16 && box.h >= 16 &&
+    box.w * box.h > sourceArea && containsAnchor(box);
+  if (!usable(inset)) return [];
+  const compare = (a, b) => a.x - b.x || a.y - b.y || a.w - b.w || a.h - b.h;
+  const blocked = reservations.filter(box => overlaps(inset, box)).sort(compare);
+  let frames = [inset];
+  for (const obstacle of blocked) {
+    const next = [];
+    for (const box of frames) {
+      if (!overlaps(box, obstacle)) { next.push(box); continue; }
+      // Any clear axis-aligned rectangle must be entirely on at least one
+      // of these four sides. The clipped sides may overlap each other.
+      next.push(
+        { ...box, w: obstacle.x - box.x },
+        { ...box, x: obstacle.x + obstacle.w, w: box.x + box.w - obstacle.x - obstacle.w },
+        { ...box, h: obstacle.y - box.y },
+        { ...box, y: obstacle.y + obstacle.h, h: box.y + box.h - obstacle.y - obstacle.h },
+      );
+    }
+    frames = [...new Map(next.filter(usable).map(box =>
+      [[box.x, box.y, box.w, box.h].join(","), box])).values()];
+    // A containing clear rectangle also represents its contained candidates.
+    frames = frames.filter((box, i) => !frames.some((other, j) => i !== j &&
+      other.x <= box.x && other.y <= box.y &&
+      other.x + other.w >= box.x + box.w && other.y + other.h >= box.y + box.h));
+    if (frames.length > MAX_PARTIAL_FRAMES || !frames.length) return [];
+  }
+  return frames.sort((a, b) => b.w * b.h - a.w * a.h || compare(a, b));
 }
 
 export function computeLayout(region, preferredSize, page, titles) {
@@ -202,20 +248,37 @@ export function computeLayout(region, preferredSize, page, titles) {
   const readable = Math.max(7, Math.ceil(Math.min(preferred, 160) * AUTO_FIT_HYPHEN_RATIO));
   if (!baseline.overflow && baseline.size >= readable) return baseline;
   const frame = balloonExpansionFrame(region, width, height);
-  if (!frame || (page && !expansionClear(region, frame, page, titles))) return baseline;
+  if (!frame) return baseline;
+  const reservations = page ? expansionReservations(region, page, titles) : [];
+  if (!reservations) return baseline;
+  const fullClear = !page || expansionClear(region, frame, page, reservations);
+  let frames = fullClear ? [frame] : [];
+  if (!fullClear && page) {
+    // Partial frames are not moved or scaled by page placement: otherwise
+    // the original bubble contour and the reserved pixels would no longer
+    // describe the actual render location.
+    const inset = { x: Math.max(0, frame.x), y: Math.max(0, frame.y),
+      w: Math.min(page.width, frame.x + frame.w) - Math.max(0, frame.x),
+      h: Math.min(page.height, frame.y + frame.h) - Math.max(0, frame.y) };
+    frames = partialBalloonFrames(inset, { x: region.x + width / 2, y: region.y + height / 2 },
+      width * height, reservations).filter(box => expansionClear(region, box, page, reservations));
+  }
   let best = baseline;
-  const consider = (candidate) => {
-    if (!candidate || candidate.overflow) return;
+  for (const candidateFrame of frames.slice(0, MAX_PARTIAL_FITS)) {
+    // The full ellipse remains centered on the detected bubble, not on the
+    // clipped frame. An off-center free rectangle must retain that offset.
+    const candidate = fitText(ctx, text, candidateFrame.w, candidateFrame.h, style, {
+      rx: region.bubble.w / 2, ry: region.bubble.h / 2,
+      cx: region.bubble.x + region.bubble.w / 2 - (candidateFrame.x + candidateFrame.w / 2),
+      cy: region.bubble.y + region.bubble.h / 2 - (candidateFrame.y + candidateFrame.h / 2),
+      frameH: candidateFrame.h,
+    });
+    if (!candidate || candidate.overflow || candidate.size < baseline.size ||
+        (!fullClear && candidate.total > candidateFrame.h + 1e-6)) continue;
     if (!best.overflow && (candidate.size < best.size ||
-        (candidate.size === best.size && candidate.lines.length >= best.lines.length))) return;
-    best = { ...candidate, frame };
-  };
-  // Reuse the detected bubble's full ellipse inside the inset frame. The
-  // contour keeps its own 4px horizontal glyph clearance per line, so this
-  // gains space without letting text enter the rounded balloon outline.
-  consider(fitText(ctx, text, frame.w, frame.h, style, {
-    rx: region.bubble.w / 2, ry: region.bubble.h / 2, cx: 0, cy: 0, frameH: frame.h,
-  }));
+        (candidate.size === best.size && candidate.lines.length >= best.lines.length))) continue;
+    best = { ...candidate, frame: candidateFrame };
+  }
   return best;
 }
 
