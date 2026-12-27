@@ -1,0 +1,33 @@
+{
+  "schema": 4,
+  "scope": "native synthetic receipt transport follow-up; actual observations exactly match historical v3",
+  "base": "1acd061b3b125baeba9c997cce4d289bb0cc66d5",
+  "node": "v24.22.3",
+  "chrome": "159.0.8154.113",
+  "previous": {
+    "path": "verification/balloon-contour/partial-area-native-receipt-v3.json",
+    "sha256": "2538a5477e30863546adeb7ac1ce5c3d2e54674feac6cd037ece3a289faad7bb"
+  },
+  "sourceBlobs": {
+    "src/render.js": "130eb1e8dbdb771010cc9c5a5a26cf03bf4035aa",
+    "src/regions.js": "d9230abc1c90041673bfa81edbb0b0a7543991a5",
+    "src/main.js": "e2a40671d009f48bef2f8814d1f7a4c5acbc417d",
+    "verification/balloon-contour/partial-page-browser.mjs": "1168f98ebda4999bf386bf7b6f23e69712296df9",
+    "verification/balloon-contour/multi-page-browser.mjs": "34e02880054c2f6e7fec7e6a9a3e94c69e46cf9d",
+    "verification/balloon-contour/multi-page-fixture-browser.mjs": "588986690fe62fc2c020b280e92cbdf7b69bfd0b",
+    "verification/balloon-contour/multi-page-oracle.mjs": "d3a8706c451d78fe1b5d9ac29c8e14f3283f1ef0",
+    "verification/balloon-contour/multi-page-partial-fixtures.mjs": "e92bf06f8563e4033af1568c11c876e47836d473",
+    "verification/balloon-contour/multi-page-fixtures.mjs": "c23169c1d9bb6df25659b22d043adc8660b5de31",
+    "verification/balloon-contour/multi-page-receipt-reader.mjs": "efb21ce6f4833c8c6e10d749a0786399ffb505b6"
+  },
+  "lanes": {
+    "partial": {
+      "exit": 0,
+      "resultSha256": "62e63a618dcb786522ebfff3dea2bf6d555f1f93477c9fcc3e43a78951e7ef41"
+    },
+    "multi": {
+      "exit": 0,
+      "resultSha256": "002f9ffac6a8b2ba68fe1e54350a3e6c590fff4f812c7667290d24ec6c547775"
+    }
+  }
+}

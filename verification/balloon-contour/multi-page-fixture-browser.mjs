@@ -1,4 +1,4 @@
-import {pages,sequence} from './multi-page-fixtures.mjs';
+import {pages,sequence} from './multi-page-partial-fixtures.mjs';
 const {defaultStyle,fontString,regionTextTransform,applyTransform,pageTranslationPlacement,regionSize,regionAngleDeg}=await import('/src/regions.js');
 const {computeLayout,layoutFrameRegion,exportPageBlob}=await import('/src/render.js');
 const {keepOriginalEnabled}=await import('/src/page-policy.js');

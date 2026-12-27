@@ -307,3 +307,242 @@ to the historical file, SHA256
 original run and appends the corrected run's exact source byte hashes.
 The test suite passed 5/5 on the corrected Windows tree. No production
 source or dependencies changed; no real manga, release or deploy.
+
+
+## Collision-constrained partial expansion (L3 follow-up)
+
+The historical full-frame reservation receipt and #81 frozen fixture/receipt
+remain historical evidence, not current approval of every layout. A small
+bounded peer reservation used to reject the *entire* detected balloon even
+when a large trustworthy interior was still available. This change keeps the
+existing full-frame path and tries a safe partial frame only after it is
+blocked. It does not change source geometry, cleanup masks, stored typography,
+manual placement/size, archive data or application version. L3 is appropriate
+because the projected layout affects preview/export legibility and collision
+integrity; this is not an L4 storage/data-recovery change.
+
+### Specification and bounds
+
+The trusted outer rectangle is the detected bubble's existing inset frame
+(clipped to page bounds for partial search). Every reservation uses the same
+source, placed writing/table fragment and possible full-expansion rectangles
+as the earlier policy. Unbounded fixed-size text, missing geometry/placement
+or invalid page membership refuse expansion; manual/rotated/outlined/non-
+centered and kept regions retain the previous gates. No source image or
+detector geometry is changed. Possible peer frames reserve space regardless
+of evaluation order, so no order-dependent winner can overwrite a peer.
+
+For an axis-aligned obstacle intersecting a candidate, any clear axis-aligned
+subrectangle must be wholly left, right, above or below that obstacle.
+Splitting into these four side rectangles preserves every feasible anchored
+subrectangle as a subset of at least one survivor. Inductively each candidate
+is inside the original inset and avoids all already-processed reservations;
+discarding contained rectangles retains a containing survivor. Candidates
+must contain the original source center, exceed original source area, and be
+at least 16 px in both dimensions. Sorted geometry and deduplication make
+selection reproducible independent of peer order. The bounded search refuses
+on malformed geometry, over 128 reservations, or over 24 surviving frames;
+tries at most 8 fits, not an unbounded optimizer. Final placement independently
+rechecks reservation overlap. A candidate cannot reduce the baseline font
+size, exceed preferred size, or overflow; partial total line height must fit
+within the frame. For a shifted rectangle, the ellipse center remains the
+detected balloon's actual center (not the new frame center), retaining
+per-line chord and 4 px horizontal clearance. No valid improvement means the
+exact baseline layout remains. The geometric argument is about rectangles and
+detected ellipse assumptions, not proof of real bubble recognition or all fonts.
+
+### Reproduction / actual evidence
+
+```sh
+node verification/balloon-contour/check.mjs
+node --test test/balloon-expanded-layout.test.js test/balloon-expansion-preview.test.js test/balloon-multi-page-visual.test.js
+# CHROME_BINARY must point to an already available Chrome executable.
+node verification/balloon-contour/partial-page-browser.mjs
+node verification/balloon-contour/shared-page-browser.mjs
+node verification/balloon-contour/multi-page-browser.mjs
+npm run verify:formal
+npm run verify:pages
+npm run build
+```
+
+- Independent cell occupancy oracle: 216 reservation worlds, 162 clear full
+  expansions and 54 safe partial expansions. The separate brute-force grid
+  partition oracle enumerates all anchored rectangles in 100 worlds: 64
+  feasible, 36 refused; both outcomes reachable, order reversed, invalid
+  reservations and over-budget cases rejected. Shared full reservation,
+  source/placed/rotated/table fragments, unbounded fixed-size peers, manual
+  overrides, center-blocked area and off-center ellipse witnesses retained.
+  Eight targeted actual-render mutations, each against LF and CRLF (16
+  executions), rejected. Original 29 layout worlds (14 expanded) remain PASS.
+- Windows MSI, pinned Node 24.22.3 / Chrome 159.0.8154.113: five synthetic
+  native cases, including side reservation **8→17 px**, top reservation
+  **11→23 px** and center-blocked/manual/fixed cases retaining 8 px. Native
+  Canvas/export and DOM at scales 1 and 0.5 agree; the actual PNG red-ink mask
+  equals an independent unclipped Canvas reference, no outside-frame,
+  ellipse or kept-peer ink for the expanded cases. Moving the reservation
+  restores full fit and revisiting restores the exact layout. Actual warning
+  path clears after safe expansion and reappears when the center is blocked.
+- Historical shared/disjoint native fixture remains PASS. The current
+  multi-page browser reuses #81 pages via the independently derived
+  `multi-page-partial-fixtures.mjs` overlay: only portrait-local-blocker
+  region b changes from legacy [185,269,78,110] to [187,263,70,133]. Its
+  font improves **11→14 px**, over 5 pages/7 visits: 18 visible, 9 expanded,
+  1 suppressed, no outside/peer ink, preserved original region data,
+  identical reverse/revisit pixel digests. Historical expected labels and
+  `multi-page-native-receipt.json` are unchanged; the original oracle mode
+  still replays them and explicitly rejects presenting the old label as
+  current acceptance. `partial-area-native-receipt.json` records both
+  actual native outputs, source blob identities and receipt digests; replay
+  is not a new native execution.
+- Full `verify:formal`, `verify:pages` and offline static build PASS on
+  candidate code. Full local unit run initially 337 tests (332 passed,
+  4 skipped, one unrelated release-version Git verifier timed out at its
+  unchanged 45s limit). Isolated release-version retry also timed out;
+  the exact clean parent `ebf88977549413e79215f4921528c4698d9e7c3e` reproduced
+  the same timeout/exit 1. This is **NOT PASS** for the full local suite.
+  No timeout/CI/release gate change; exact hosted Ubuntu/Windows CI is
+  required. Scoped regressions and historical receipt replay passed.
+  WSL Ubuntu was available but no existing Linux Node toolchain or cached
+  Node 24 image was found; WSL test NOT RUN, no new download.
+
+No real manga/project, paid API, provider, production, deployment, release
+or general font/browser equivalence claim. The actual detected geometry on
+the user's private page was not replayed. The new proof demonstrates a
+bounded safe improvement, not globally maximal font size.
+
+
+### Reviewer correction: scaled or clamped full reservation
+
+Historical v2 proof description; superseded for strict floating-point
+containment by the v3 correction below.
+
+An independent reviewer demonstrated a reachable counterexample at initial
+PR #86 HEAD `1ac7845c26e10addfa6fb05188ef09a79b58d344`: on a 300×300 page,
+two source rectangles (20,40,40,20) and (230,40,40,20) with the same finite
+off-page bubble (-160,0,620,360) independently formed overlapping partial
+frames above the *scaled* full peer reservation. The importer admits finite
+off-page geometry; this was a real contract failure in the initial revision,
+not a hypothetical impossible state.
+
+Partial admission now additionally requires that page placement of the
+hypothetical **full** inset is unchanged: unit scale and original center.
+Otherwise it returns the legacy fit; the existing full-clear path is not
+changed. For this axis-aligned eligibility domain, unchanged placement
+means the raw inset is exactly the full peer reservation (fractional
+roundoff may conservatively refuse). A page-contained partial is a subset of
+that same inset and thus cannot escape another region's reservation.
+Final reservation overlap remains checked. This does not add new
+off-page/scaled expansion behavior.
+
+Follow-up checks:
+
+- The exact reviewer's two-region synthetic metrics and text are replayed in
+  both orders. Removing the actual guard reproduces two overlapping expanded
+  frames; the corrected implementation preserves the exact legacy fits.
+- Independent finite page-containment oracle: 576 integer placement worlds
+  (36 admitted unchanged / 540 refused scale or clamp). Original
+  29 layout, 216 reservation and 100 partition worlds pass; nine actual
+  render mutants × LF/CRLF (18 executions) rejected. All gates retained.
+- Native Windows Chrome 159.0.8154.113 / Node 24.22.3: exact 300×300
+  oversized geometry in both orders retains 7 px legacy source frames,
+  visible colored ink counts 94/95, no ink outside its source/peer area,
+  DOM/Canvas size agreement and exact repeated pixels. Ordinary partial
+  side/top improvements **8→17 / 11→23 px** and multi-page follow-up
+  **11→14 px** still pass; 9 expanded / 18 visible / 1 suppressed.
+  `partial-area-native-receipt-v2.json` records these new actual observations,
+  source blobs and digests; `partial-area-native-receipt.json` stays
+  byte-identical historical initial-HEAD evidence, not current approval.
+- Receipt replay checks both lanes and the oversized order/refusal witness,
+  but is not another native execution. Real detector accuracy, actual
+  private manga, arbitrary font/platform equivalence and release are outside
+  scope. Ordinary exact-head free hosted CI and fresh reviewer verdict
+  remain necessary; no change to CI, workflow, version or any gate.
+
+Follow-up local `npm run verify:formal`, `npm run verify:pages`, static
+`npm run build` all exit 0 on the corrected source. Scoped unit/replay
+suite 21/21 PASS. The initial local full-unit baseline-matching timeout
+remains explicitly NOT PASS; earlier exact hosted CI belongs to the initial
+blocked HEAD, not this correction. New exact hosted CI is required.
+
+Additional Vietnamese native synthetic acceptance (same corrected source):
+new invented two-line sentence `Cậu vẫn ở đấy chứ?\nTớ sẽ đợi ở cửa dưới!` with explicit locally available Arial fallback (Windows font file confirmed; no Be Vietnam Pro download or certification) improved **7→18 px**, six wrapped lines preserving all accents/punctuation, Canvas PNG equals the unclipped reference mask, no outside/peer/ellipse ink and unchanged source geometry. DOM 1×/0.5× font 18/9 px with matching line spacing/frames. The v2 native receipt records this additional case; unchanged multi-page results reuse their exact corrected-source run.
+
+
+### Reviewer correction: exact fractional placed bounds
+
+At signed HEAD `a4fad3b4b1278d01e048aa81b71bf6dd0c5793d5`, independent
+review identified a narrower IEEE-754 issue: the center/unit-scale condition
+above is insufficient to prove exact edge containment when distinct frame
+widths reconstruct their left edge. For a 300x300 page, synthetic source
+(1,30,8,8), bubble (-9.9,0,120,150), text ABC DEF and kept obstacle
+(20.1,0,100,150), the previous source admitted a 9 px partial with actual
+left edge 0.09999999999999964 versus full placed left edge
+0.10000000000000142. This is a strict bound violation of approximately
+1.78e-15 px, not evidence of a visible pixel collision.
+
+Partial admission now checks the actual page-placed candidate against the
+actual full reservation using the same finite bounds representation as
+peers (all four inclusive edges, no tolerance); the final peer-overlap
+test is unchanged. The original scale/center guard is retained as
+conservative defense in depth. The exact reviewer witness in both orders
+keeps the legacy fit. Removing the new check admits the frozen 9 px
+fractional escape; removing only the old scale guard no longer opens the
+oversized witness, while removing both still reproduces the severe original
+overlap. Thus the old scale-only mutation is now a defense-in-depth positive
+control, not counted as a killed mutant.
+
+`node verification/balloon-contour/check.mjs`: 29 layout, 216 reservation,
+100 independent partition, 576 integer placement worlds; nine single-site
+mutants plus one combined-guard mutant x LF/CRLF (20 rejected executions),
+and two scale-only defense-in-depth controls. The exact fractional
+known-answer witness complements but does not turn the integer enumeration
+into an exhaustive floating-point proof.
+
+Native v3 receipt records both actual offline Windows Chrome lanes on this
+corrected source; v1 and v2 are historical, unchanged bytes. Ordinary
+side/top/Vietnamese improvements 8 to 17, 11 to 23, 7 to 18 px, prior
+multi-page improvement 11 to 14 px, oversized refusal/order, actual Canvas
+and DOM checks remain required. The fractional witness uses deterministic
+synthetic text metrics; no claim of visual defect or native fractional
+measurement. No arbitrary platform/font, real manga, production, release,
+or overall security claim.
+
+Local corrected-source execution: both native lane result digests are
+identical to v2 (partial 62e63a618dcb786522ebfff3dea2bf6d555f1f93477c9fcc3e43a78951e7ef41;
+multi 002f9ffac6a8b2ba68fe1e54350a3e6c590fff4f812c7667290d24ec6c547775).
+Targeted balloon/replay suite 28/28 passed; full `npm run verify:formal`,
+`npm run verify:pages` and `npm run build` exited 0. Prior exact v2 hosted
+Ubuntu and Windows CI both passed; exact v3 hosted CI is required.
+The earlier baseline-equivalent local full-unit timeout is not relabeled
+as PASS. No change to workflow/dependencies/version/release.
+
+
+### Receipt transport follow-up (Codex P2)
+
+On exact v3 HEAD `1acd061b3b125baeba9c997cce4d289bb0cc66d5`, the partial
+browser receipt handler decoded each incoming Buffer independently by
+string concatenation. The independent synthetic Vietnamese JSON literal is
+40 bytes: 11 of 41 possible two-chunk splits corrupt text while still
+parsing as JSON. The preexisting multi-page strict reader is now shared by
+both lanes. The partial receiver retains its 65,536 **byte** limit, and
+the multi-page receiver retains its default 131,072-byte limit.
+Decoding is strict UTF-8 once after bounded byte accumulation; invalid UTF-8
+or JSON returns 404, oversize returns 413, and only 204 admits a receipt.
+
+Entry point checks in `node --test test/balloon-multi-page-visual.test.js`
+bind the partial handler to the shared reader and literal cap, exercise all
+41 Vietnamese split positions and the prior multibyte fixtures at both caps
+(including byte-at-a-time, exact limit, limit plus one, invalid UTF-8 and
+invalid JSON controls). The four existing real reader mutants are killed
+under LF and CRLF at both caps (16 executions); the old receiver's 11
+corrupted outcomes are an independently counted negative witness.
+This is synthetic local receipt transport verification, not an app change.
+
+Both offline native Windows Chrome lanes were rerun on this revision;
+actual full result digests match v3 exactly, including the Vietnamese
+7 to 18 px witness. `partial-area-native-receipt-v4.json` binds the prior
+receipt and fresh results/source blobs without duplicating observations.
+Historical v1/v2/v3 receipts unchanged. The 29/216/100/576 layout/geometry
+worlds and mutation controls still pass; targeted test/replay suite 30/30
+passes. No production render, dependency, workflow, release or version
+change; hosted exact-head dual CI and independent review remain required.

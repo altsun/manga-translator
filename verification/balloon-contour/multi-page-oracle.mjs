@@ -3,13 +3,14 @@ import {pages,sequence} from './multi-page-fixtures.mjs';
 const close=(a,b)=>Math.abs(a-b)<=1e-6;
 const normalize=s=>s.replace(/\s+/gu,' ').trim();
 export function ellipseWidths(region,layout,frame) {
-  const [, ,w,h]=frame,rx=region.bubble.w/2,ry=region.bubble.h/2;
+  const [x,y,w,h]=frame,rx=region.bubble.w/2,ry=region.bubble.h/2;
+  const cx=region.bubble.x+rx-(x+w/2),cy=region.bubble.y+ry-(y+h/2);
   // Fixture text is centered vertically. Independent ellipse chord from
   // the outer edge of each line band; no render.js layout helper imported.
   return layout.lines.map((_,i)=>{
     const center=(i-(layout.lines.length-1)/2)*layout.lh;
-    const edge=Math.abs(center)+layout.lh/2;
-    return Math.min(w-4,edge>=ry?0:Math.max(0,2*rx*Math.sqrt(1-(edge/ry)**2)-4));
+    const edge=Math.abs(center-cy)+layout.lh/2;
+    return Math.min(w-4,edge>=ry?0:Math.max(0,2*rx*Math.sqrt(1-(edge/ry)**2)-2*Math.abs(cx)-4));
   });
 }
 function validateRegion(row,expected,region) {
@@ -48,12 +49,12 @@ function validateRegion(row,expected,region) {
     }
   }
 }
-export function validateMultiPageReceipt(receipt) {
+export function validateMultiPageReceipt(receipt,fixturePages=pages) {
   assert.equal(receipt.ok,true,'native fixture completed');
   assert.equal(receipt.output.length,sequence.length,'all page visits retained');
   const byLabel=new Map();let expanded=0,visible=0,suppressed=0;
   for(const [i,visit] of sequence.entries()){
-    const row=receipt.output[i],fixture=pages[visit.page];
+    const row=receipt.output[i],fixture=fixturePages[visit.page];
     assert.equal(row.name,visit.label,'exact page sequence');
     assert.deepEqual(row.native,[fixture.width,fixture.height],'native export dimensions');
     assert.equal(row.unchanged,true,'stored geometry/style/text unchanged');
@@ -70,5 +71,5 @@ export function validateMultiPageReceipt(receipt) {
   }
   assert.equal(byLabel.get('mixed-first').pixelSha,byLabel.get('mixed-reversed').pixelSha,'region order independent actual pixels');
   assert.equal(byLabel.get('portrait-first').pixelSha,byLabel.get('portrait-revisited').pixelSha,'interleaved page revisit actual pixels');
-  return {pages:pages.length,visits:sequence.length,expanded,visible,suppressed};
+  return {pages:fixturePages.length,visits:sequence.length,expanded,visible,suppressed};
 }

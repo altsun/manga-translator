@@ -95,34 +95,56 @@ const readerUrl=new URL('../verification/balloon-contour/multi-page-receipt-read
 const {readReceipt}=await import(readerUrl);
 const transportText='TÊN Ắ 😀';
 const transportBytes=Buffer.from(JSON.stringify({text:transportText}));
-async function transportCases(reader){
+async function transportCases(reader,maxBytes=131072){
+  const read=chunks=>maxBytes===131072?reader(chunks):reader(chunks,maxBytes);
   let accepted=0;
   for(let i=0;i<=transportBytes.length;i++){
-    assert.deepEqual(await reader([transportBytes.subarray(0,i),transportBytes.subarray(i)]),
+    assert.deepEqual(await read([transportBytes.subarray(0,i),transportBytes.subarray(i)]),
       {status:204,receipt:{text:transportText}});
     accepted++;
   }
-  assert.deepEqual(await reader([...transportBytes].map(b=>Buffer.from([b]))),
+  assert.deepEqual(await read([...transportBytes].map(b=>Buffer.from([b]))),
     {status:204,receipt:{text:transportText}});
-  // Byte-exact boundary, independently constructed valid JSON.
-  const boundary=Buffer.from('"'+ 'Ê'.repeat(65535)+'"');
-  assert.equal(boundary.length,131072);
-  assert.deepEqual(await reader([boundary]),{status:204,receipt:'Ê'.repeat(65535)});
-  assert.deepEqual(await reader([boundary,Buffer.from(' ')]),{status:413});
-  assert.deepEqual(await reader([Buffer.from([0x22,0xc3,0x22])]),{status:404});
-  assert.deepEqual(await reader([Buffer.from('{')]),{status:404});
+  // Byte-exact boundary; multibyte payload defeats character-count bounds.
+  const payload='\u00ca'.repeat(maxBytes/2-1);
+  const boundary=Buffer.from('"'+payload+'"');
+  assert.equal(boundary.length,maxBytes);
+  assert.deepEqual(await read([boundary]),{status:204,receipt:payload});
+  assert.deepEqual(await read([boundary,Buffer.from(' ')]),{status:413});
+  assert.deepEqual(await read([Buffer.from([0x22,0xc3,0x22])]),{status:404});
+  assert.deepEqual(await read([Buffer.from('{')]),{status:404});
   return accepted;
 }
 test('receipt decoding preserves literal multibyte text at every split and keeps byte/failure guards',async()=>{
   assert.equal(await transportCases(readReceipt),transportBytes.length+1);
+  assert.equal(await transportCases(readReceipt,65536),transportBytes.length+1);
+});
+test('partial receipt uses shared strict byte reader, old decoder corrupts Vietnamese split text',async()=>{
+  const expected={text:'C\u1eadu v\u1eabn \u1edf \u0111\u1ea5y ch\u1ee9?'};
+  const bytes=Buffer.from(JSON.stringify(expected));
+  assert.equal(bytes.length,40);
+  let corrupt=0;
+  for(let i=0;i<=bytes.length;i++){
+    const chunks=[bytes.subarray(0,i),bytes.subarray(i)];
+    // Frozen former receiver behavior: valid JSON can silently carry bad text.
+    let old='';for(const chunk of chunks)old+=chunk;
+    if(JSON.parse(old).text!==expected.text)corrupt++;
+    assert.deepEqual(await readReceipt(chunks,65536),{status:204,receipt:expected});
+  }
+  assert.equal(corrupt,11);
+  const source=readFileSync(new URL('../verification/balloon-contour/partial-page-browser.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  assert.equal(source.split('import { readReceipt } from "./multi-page-receipt-reader.mjs";').length,2);
+  assert.equal(source.split('const parsed=await readReceipt(req,65536);').length,2);
+  assert.equal(source.split('if(parsed.status!==204)return res.writeHead(parsed.status).end();').length,2);
+  assert.equal(source.split('delivered=true;resolveReceipt(parsed.receipt);return res.writeHead(204).end();').length,2);
 });
 test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()=>{
   const source=readFileSync(readerUrl,'utf8').replaceAll('\r\n','\n');
   const mutants=[
     ["new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(buffers,size))","buffers.map(b=>b.toString()).join('')"],
     ["fatal:true","fatal:false"],
-    ["if(size>131072)","if(size>131073)"],
-    ["if(size>131072)","if(buffers.map(b=>b.toString()).join('').length+chunk.toString().length>131072)"]
+    ["if(size>maxBytes)","if(size>maxBytes+1)"],
+    ["if(size>maxBytes)","if(buffers.map(b=>b.toString()).join('').length+chunk.toString().length>maxBytes)"]
   ];
   for(const [old,replacement] of mutants){
     assert.equal(source.split(old).length,2,'exact mutation target');
@@ -131,6 +153,102 @@ test('receipt reader mutations are nonvacuous and killed in LF and CRLF',async()
     for(const crlf of [false,true]){
       const mutant=await import('data:text/javascript;base64,'+Buffer.from(crlf?changed.replaceAll('\n','\r\n'):changed).toString('base64'));
       await assert.rejects(transportCases(mutant.readReceipt));
+      await assert.rejects(transportCases(mutant.readReceipt,65536));
     }
+  }
+});
+
+// The #81 frozen labels and receipt remain historical. The current overlay
+// intentionally changes only the independently derived local-blocker frame.
+test("partial multi-page expectations change exactly one historical label",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const expected=structuredClone(pages);
+  const changed=expected[2].expected.find(r=>r.id==='b');
+  changed.frame=[187,263,70,133];changed.expanded=true;
+  assert.deepEqual(current,expected);
+  const historical=JSON.parse(readFileSync(new URL('../verification/balloon-contour/multi-page-native-receipt.json',import.meta.url),'utf8'));
+  assert.throws(()=>validateMultiPageReceipt(historical.native.result.receipt,current),/independent expansion label/);
+  assert.equal(validateMultiPageReceipt(historical.native.result.receipt).expanded,8);
+});
+
+// Replay the new native receipt as evidence, not a claim of another live run.
+test("historical initial partial-area receipt preserves native observations and scoped labels",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const evidence=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt.json',import.meta.url),'utf8'));
+  for(const lane of [evidence.partial,evidence.multi]){
+    assert.equal(lane.exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(lane.result)).digest('hex'),lane.rawReceiptSha256);
+  }
+  assert.deepEqual(evidence.partial.result.output.map(r=>[r.name,r.baseline,r.size]),[
+    ['partial-side',8,17],['partial-top',11,23],['center-blocked',8,8],['manual-size',8,8],['unknown-fixed',8,8]
+  ]);
+  assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+  assert.throws(()=>validateMultiPageReceipt(evidence.multi.result.receipt),/independent expansion label/);
+});
+
+// Current signed correction receipt: old v1 stays historical, including
+// its original render source identity. Actual new native geometry has both
+// oversized peers in both orders, and ordinary partial improvement persists.
+test("scaled-reservation correction native receipt remains separate and replayable",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const evidence=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v2.json',import.meta.url),'utf8'));
+  assert.equal(evidence.schema,2);
+  for(const lane of [evidence.partial,evidence.multi]){
+    assert.equal(lane.exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(lane.result)).digest('hex'),lane.rawReceiptSha256);
+  }
+  assert.deepEqual(evidence.partial.result.output.map(r=>[r.name,r.baseline,r.size]),[
+    ['partial-side',8,17],['partial-top',11,23],['partial-vietnamese',7,18],['center-blocked',8,8],['manual-size',8,8],['unknown-fixed',8,8]
+  ]);
+  const vietnamese=evidence.partial.result.output.find(row=>row.name==='partial-vietnamese');
+  assert.equal(vietnamese.fontFamily,'Arial, sans-serif');
+  assert.equal(vietnamese.translation.join(' '),'Cậu vẫn ở đấy chứ? Tớ sẽ đợi ở cửa dưới!');
+  assert.deepEqual(vietnamese.dom.map(row=>row.font),[18,9]);
+  const oversized=evidence.partial.result.oversized;
+  assert.deepEqual(oversized.map(r=>r.order),[['oversized-a','oversized-b'],['oversized-b','oversized-a']]);
+  for(const row of oversized){
+    assert.deepEqual(row.frames,[null,null]);assert.deepEqual(row.sizes,[7,7]);
+    assert.ok(row.ink.every(n=>n>0));
+  }
+  assert.deepEqual(oversized[0].ink,oversized[1].ink);
+  assert.deepEqual(validateMultiPageReceipt(evidence.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+});
+
+
+// Exact newer source identity, native observations remain identical to v2;
+// replay is not another browser run.
+test("exact placed bounds correction native receipt remains separate",async()=>{
+  const {pages:current}=await import('../verification/balloon-contour/multi-page-partial-fixtures.mjs');
+  const v2=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v2.json',import.meta.url),'utf8'));
+  const v3=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v3.json',import.meta.url),'utf8'));
+  assert.equal(v3.schema,3);
+  assert.notEqual(v3.sourceBlobs['src/render.js'],v2.sourceBlobs['src/render.js']);
+  for(const key of ['partial','multi']){
+    assert.equal(v3[key].exit,0);
+    assert.equal(createHash('sha256').update(JSON.stringify(v3[key].result)).digest('hex'),v3[key].rawReceiptSha256);
+    assert.deepEqual(v3[key].result,v2[key].result);
+  }
+  assert.deepEqual(validateMultiPageReceipt(v3.multi.result.receipt,current),
+    {pages:5,visits:7,expanded:9,visible:18,suppressed:1});
+});
+
+
+test("transport follow-up native result digests bind historical v3 without duplicating it",()=>{
+  const v4=JSON.parse(readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v4.json',import.meta.url),'utf8'));
+  const prior=readFileSync(new URL('../verification/balloon-contour/partial-area-native-receipt-v3.json',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  const v3=JSON.parse(prior);
+  assert.equal(v4.schema,4);
+  assert.equal(v4.previous.path,'verification/balloon-contour/partial-area-native-receipt-v3.json');
+  assert.equal(v4.previous.sha256,createHash('sha256').update(prior).digest('hex'));
+  assert.notEqual(v4.sourceBlobs['verification/balloon-contour/partial-page-browser.mjs'],v3.sourceBlobs['verification/balloon-contour/partial-page-browser.mjs']);
+  assert.match(v4.sourceBlobs['verification/balloon-contour/multi-page-receipt-reader.mjs'],/^[a-f0-9]{40}$/);
+  for(const [path,blob] of Object.entries(v3.sourceBlobs)){
+    if(path!=='verification/balloon-contour/partial-page-browser.mjs')assert.equal(v4.sourceBlobs[path],blob);
+  }
+  for(const key of ['partial','multi']){
+    assert.equal(v4.lanes[key].exit,0);
+    assert.equal(v4.lanes[key].resultSha256,createHash('sha256').update(JSON.stringify(v3[key].result)).digest('hex'));
   }
 });

@@ -143,3 +143,29 @@ test("moving a peer refreshes both existing text previews, including the unchang
   assert.notEqual(oldScope, refreshSource);
   assert.throws(() => witness(oldScope), /unaffected ID gains safe expansion/);
 });
+
+// Current partial fit, preview and active overflow warning share the same
+// page reservation decision. Moving a kept peer must not leave stale text.
+test("partial free area clears actual overflow warning and revokes on peer return", () => {
+  const r = { ...shortTopStrip, x:90,y:100,w:20,h:12,bubble:{x:50,y:20,w:100,h:180},
+    text:"READ THIS LONGER TEXT" };
+  const peer = { id:"kept-peer",cls:"text_free",shape:"rect",x:58,y:35,w:20,h:120,
+    text:"",style:{...defaultStyle(24),keep:true} };
+  const actualPage={width:300,height:240,regions:[r,peer]}, notice={textContent:""};
+  const start=main.indexOf("function syncOverflowWarning("),end=main.indexOf("/* ---------------- Overlay interaction",start);
+  assert.ok(start>=0&&end>start);
+  const warn=new Function("activeRegion","activePage","els","keepOriginalEnabled","globalTextStyle",
+    "tableTitleLayouts","computeLayout",main.slice(start,end)+"\nreturn syncOverflowWarning;")(
+      ()=>r,()=>actualPage,{fields:{querySelector:()=>notice}},keepOriginalEnabled,()=>({size:24}),()=>new Map(),computeLayout);
+  const first=translatedPreview(r,0.5,actualPage);
+  assert.ok(first.args.layout.frame&&first.args.layout.size>7);
+  assert.equal(first.args.layout.overflow,undefined);
+  warn(r);assert.equal(notice.textContent,"");
+  peer.x=95;peer.y=100;peer.w=10;peer.h=12;
+  const blocked=translatedPreview(r,0.5,actualPage);
+  assert.equal(blocked.args.layout.frame,undefined);assert.equal(blocked.args.layout.overflow,true);
+  warn(r);assert.ok(notice.textContent.length>0);
+  peer.x=58;peer.y=35;peer.w=20;peer.h=120;
+  assert.deepEqual(translatedPreview(r,0.5,actualPage).args.layout,first.args.layout);
+  warn(r);assert.equal(notice.textContent,"");
+});
