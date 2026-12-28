@@ -28,6 +28,22 @@ test("all-caps detection ignores punctuation, digits and uncased scripts", () =>
   ]) assert.equal(isAllUppercase(source), false, source);
 });
 
+test("Greek and Cyrillic source obey the automatic uppercase policy", () => {
+  const style = defaultStyle(24);
+  const cases = [
+    ["ΔΟΚΙΜΗ 42!", true], ["Δοκιμή!", false], ["δοκιμή", false],
+    ["ПРИМЕР 42!", true], ["Пример!", false], ["пример", false],
+    ["42 — ?!", false], ["ΔΟΚΙΜΗ 日本語!", true], ["ПРИМЕР 日本語!", true],
+  ];
+  for (const [source, expected] of cases) {
+    assert.equal(isAllUppercase(source), expected, source);
+    assert.equal(effectiveTextTransform(style, source), expected ? "uppercase" : "none", source);
+  }
+  const manual = { ...style, autoUppercase: false, textTransform: "lowercase" };
+  assert.equal(effectiveTextTransform(manual, "ΔΟΚΙΜΗ"), "lowercase");
+  assert.equal(effectiveTextTransform(manual, "ПРИМЕР"), "lowercase");
+});
+
 test("automatic uppercase defaults on for all-caps source and off otherwise", () => {
   const style = defaultStyle(24);
   assert.equal(autoUppercaseEnabled(style), true);
