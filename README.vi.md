@@ -111,6 +111,12 @@ npm run verify:controls
 
 Mô hình kiểm tra mọi nút, ô chọn và ô nhập chữ đang hiển thị ở hai hàng này trên các tổ hợp kích thước màn hình, theme và trạng thái tương tác hữu hạn. Đặc tả, giả định, kết quả và bước kiểm tra bổ sung trên Chromium nằm tại `verification/control-heights/SPEC.md`.
 
+## Người đóng góp cho fork này
+
+Cảm ơn những người đóng góp có pull request đã được hợp nhất vào `fork-main`:
+
+- [@jinshanshan1237](https://github.com/jinshanshan1237) — tài liệu về chất lượng preview và xuất PNG gốc ([#98](https://github.com/altsun/manga-translator/pull/98)).
+
 ## Giấy phép
 
 MIT — xem [LICENSE](./LICENSE).

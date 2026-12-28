@@ -116,6 +116,12 @@ npm run verify:controls
 
 It checks every visible button, select, and text input in those rows across bounded viewport, theme, and interaction states. Specification, model assumptions, and the optional Chromium regression are in `verification/control-heights/SPEC.md`.
 
+## Contributors to this fork
+
+Thanks to contributors whose pull requests have been merged into `fork-main`:
+
+- [@jinshanshan1237](https://github.com/jinshanshan1237) — documentation on preview quality and native PNG export ([#98](https://github.com/altsun/manga-translator/pull/98)).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
