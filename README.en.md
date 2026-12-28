@@ -38,6 +38,10 @@ The [English README](./README.md) is now the default. For Vietnamese, see [Tiế
 
 [Formal verification](./README.md#formal-verification)
 
+## Contributors
+
+[Contributors to this fork](./README.md#contributors-to-this-fork)
+
 ## License
 
 [License](./README.md#license)
