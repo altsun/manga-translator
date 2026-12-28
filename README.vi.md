@@ -33,6 +33,14 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
 - **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự khớp kiểu chữ theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font, độ đậm, màu chữ, viền (kể cả viền sáng trên nền hoa văn) và kiểu nghiêng giống ảnh gốc nhất. **Kiểu chữ mặc định của dự án** lưu cùng project và áp dụng theo từng thuộc tính với thứ tự ưu tiên: chỉnh tay > khớp được từ bản gốc > mặc định dự án > mặc định ứng dụng; có nút khôi phục mặc định ứng dụng mà vẫn giữ các phần chỉnh tay/đã khớp. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
 
+### Độ phân giải xem trước và ảnh PNG xuất ra
+
+Mức zoom của khung đối chiếu quyết định kích thước hiển thị theo pixel CSS; tỷ lệ pixel thiết bị (DPR) cho biết mỗi pixel CSS tương ứng với bao nhiêu pixel màn hình. Khung bản dịch dùng ảnh xem trước có độ phân giải thấp hơn khi tích của mức zoom và DPR nhỏ hơn 1, và không phóng ảnh xem trước vượt quá kích thước gốc của trang.
+
+Ví dụ, một trang giả lập 1000×2000 ở mức zoom 25% chiếm 250×500 pixel CSS. Với DPR 2, ảnh xem trước có kích thước 500×1000 pixel. Khi xuất PNG, ứng dụng dựng một canvas riêng ở độ phân giải gốc (1000×2000 trong ví dụ này), thay vì xuất từ ảnh xem trước đã giảm độ phân giải. Hãy zoom vào để kiểm tra độ dễ đọc của chữ; tỷ lệ hiển thị chỉ ảnh hưởng đến cách xem trước, không làm thay đổi kích thước ảnh xuất, và độ phân giải gốc không bảo đảm chữ luôn sắc nét, dễ đọc trong mọi ảnh xuất hay trình duyệt.
+
+Xem [các bài kiểm thử offline về giảm độ phân giải ảnh xem trước](./test/preview-downsample.test.js) để biết cách tính kích thước và kiểm tra việc giữ nguyên ảnh nguồn ở độ phân giải gốc.
+
 ## Công nghệ
 
 - Vanilla JavaScript (ES Modules), Canvas 2D, không build step.
