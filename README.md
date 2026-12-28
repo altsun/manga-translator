@@ -35,6 +35,14 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **Auto-save project** (IndexedDB), import/export `.mtproj`, export PNG / ZIP.
 - **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-style matching**: after OCR, the app compares ink masks and samples colors on-device to choose the closest family, weight, text color, outline and italic style for each region. A **project-wide default typography** is saved with the project and resolves every property in this order: manual edit > source-detected style > project default > app default. The inspector can restore the app defaults without clearing manual or detected overrides. Also includes light/dark theme and shared + per-region text styling.
 
+### Preview resolution vs. PNG export
+
+Compare-pane zoom controls the displayed size in CSS pixels; device pixel ratio (DPR) tells the browser how many screen pixels correspond to each CSS pixel. The translated pane uses a smaller preview raster when zoom × DPR is below 1, and never enlarges that raster beyond the native page dimensions.
+
+For example, a synthetic 1000×2000 page at 25% zoom occupies 250×500 CSS pixels. At DPR 2 its preview raster is 500×1000 pixels. PNG export renders a separate native-resolution canvas (1000×2000 in this example), rather than exporting the downsampled preview. Zoom in to inspect text readability; viewport scale affects how the preview looks, not the export dimensions, and native resolution alone does not guarantee sharp or readable text in every export or browser.
+
+See the [offline preview downsampling tests](./test/preview-downsample.test.js) for the size calculation and native-source preservation checks.
+
 ## Tech stack
 
 - Vanilla JavaScript (ES Modules), Canvas 2D, no build step.
