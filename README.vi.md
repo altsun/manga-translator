@@ -33,6 +33,29 @@ Trình dịch truyện tranh chạy **hoàn toàn trong trình duyệt**: tự p
 - **Lưu project** tự động (IndexedDB), xuất/nhập `.mtproj`, xuất PNG/ZIP.
 - **Font hỗ trợ tiếng Việt**: bộ font viết tay gần nét truyện gốc (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles) và **tự khớp kiểu chữ theo bản gốc**: sau OCR, ứng dụng so khớp mặt nạ nét chữ tại máy để chọn họ font, độ đậm, màu chữ, viền (kể cả viền sáng trên nền hoa văn) và kiểu nghiêng giống ảnh gốc nhất. **Kiểu chữ mặc định của dự án** lưu cùng project và áp dụng theo từng thuộc tính với thứ tự ưu tiên: chỉnh tay > khớp được từ bản gốc > mặc định dự án > mặc định ứng dụng; có nút khôi phục mặc định ứng dụng mà vẫn giữ các phần chỉnh tay/đã khớp. Theme sáng/tối, tuỳ chỉnh kiểu chữ chung + riêng từng khung.
 
+### Phím tắt trình chỉnh sửa
+
+Menu **⋯ → Phím tắt** liệt kê các thao tác chính trong trình chỉnh sửa. Dùng Ctrl
+trên Windows/Linux hoặc Command trên macOS cho các phím tắt sau:
+
+| Phím | Thao tác |
+| --- | --- |
+| `Ctrl/Command+Z` | Hoàn tác. |
+| `Ctrl/Command+Shift+Z` hoặc `Ctrl/Command+Y` | Làm lại. |
+| `Ctrl/Command+0` | Điều chỉnh mức zoom cho vừa khung nhìn. |
+| `K` (hoặc `Alt+K` khi đang nhập) | Bật/tắt chế độ giữ nguyên vùng đang chọn (giữ chữ và pixel gốc thay vì dịch/xoá). |
+| `Delete` hoặc `Backspace` | Yêu cầu xoá vùng đang chọn; các cơ chế bảo vệ khi duyệt nền vẫn có hiệu lực. |
+
+Khi ô input, textarea hoặc select đang có tiêu điểm, trình chỉnh sửa không
+chặn các phím hoàn tác/làm lại, vừa khung hay Delete/Backspace, để trình
+duyệt hoặc ô nhập xử lý; ngoại lệ là giữ nguyên vùng đang chọn khi giữ Alt.
+Các phím tắt ở cấp tài liệu này bị vô hiệu khi đang mở project hoặc đang ở
+trang duyệt nền.
+
+Hai thao tác trong menu cần dùng chuột hoặc con trỏ, không phải phím tắt:
+nhấp đúp vào một vùng mà không kéo để zoom sát vùng đó, và giữ Shift khi
+kéo tay nắm xoay để góc xoay tự bắt theo bước 15°.
+
 ### Độ phân giải xem trước và ảnh PNG xuất ra
 
 Mức zoom của khung đối chiếu quyết định kích thước hiển thị theo pixel CSS; tỷ lệ pixel thiết bị (DPR) cho biết mỗi pixel CSS tương ứng với bao nhiêu pixel màn hình. Khung bản dịch dùng ảnh xem trước có độ phân giải thấp hơn khi tích của mức zoom và DPR nhỏ hơn 1, và không phóng ảnh xem trước vượt quá kích thước gốc của trang.

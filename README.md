@@ -35,6 +35,29 @@ A manga/comic translator that runs **entirely in your browser**: it detects spee
 - **Auto-save project** (IndexedDB), import/export `.mtproj`, export PNG / ZIP.
 - **Vietnamese-friendly fonts**, including comic/handwriting choices close to original lettering (Pangolin, Itim, Playpen Sans, Shantell Sans, Fuzzy Bubbles), plus **automatic source-style matching**: after OCR, the app compares ink masks and samples colors on-device to choose the closest family, weight, text color, outline and italic style for each region. A **project-wide default typography** is saved with the project and resolves every property in this order: manual edit > source-detected style > project default > app default. The inspector can restore the app defaults without clearing manual or detected overrides. Also includes light/dark theme and shared + per-region text styling.
 
+### Editor shortcuts
+
+The **⋯ → Phím tắt** (Shortcuts) menu lists the main editor controls. Use Ctrl
+on Windows/Linux or Command on macOS for these shortcuts:
+
+| Key | Action |
+| --- | --- |
+| `Ctrl/Command+Z` | Undo. |
+| `Ctrl/Command+Shift+Z` or `Ctrl/Command+Y` | Redo. |
+| `Ctrl/Command+0` | Fit the view to the available space. |
+| `K` (or `Alt+K` while typing) | Toggle Keep on the selected region (preserve its original text and pixels instead of translating/erasing). |
+| `Delete` or `Backspace` | Request deletion of the selected region; cleanup-review protections still apply. |
+
+When an input, textarea, or select field has focus, the editor leaves
+Undo/Redo, fit, and Delete/Backspace to the browser or field; Keep is the
+exception when a region is selected and Alt is held. These document-level
+shortcuts are disabled while a project is opening or the cleanup-review page
+is active.
+
+Two controls in the menu are pointer gestures, not keyboard shortcuts:
+double-click a region without dragging to zoom into it, and hold Shift while
+dragging its rotation handle to snap the angle to 15° increments.
+
 ### Preview resolution vs. PNG export
 
 Compare-pane zoom controls the displayed size in CSS pixels; device pixel ratio (DPR) tells the browser how many screen pixels correspond to each CSS pixel. The translated pane uses a smaller preview raster when zoom × DPR is below 1, and never enlarges that raster beyond the native page dimensions.
