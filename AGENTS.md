@@ -13,7 +13,7 @@
 
 Read and follow [the shared verification and independent reviewer policy](.agents/rules/shared/verification.md).
 
-Pinned source: [Agent Ops canonical rule](https://github.com/altsun/agent-ops/blob/3ed815ae3d55aa405935b203e47987bc19ad6eda/catalog/rules/core/verification.md).
+Pinned source: [Agent Ops canonical rule](https://github.com/altsun/agent-ops/blob/c8e697af74d986270fa21459c13625dc611b605c/catalog/rules/core/verification.md).
 
 Apply this guidance to the fork-owned `fork-main` branch. Preserve the existing version-only release rule, exact artifact provenance and historical receipts; guidance-only changes do not grant release or deployment authority.
 
