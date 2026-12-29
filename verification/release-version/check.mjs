@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isReleaseChange, matchesKnownAllocation, nextPatch, writeVersionFiles } from '../../scripts/prepare-release.mjs';
 
@@ -140,6 +140,171 @@ for (const failAt of [1, 2]) {
     { code: 'ERR_ASSERTION' });
 }
 
+// Test-only optimization: Git for Windows' cmd/git.exe launcher adds a
+// process to every fixture Git invocation. Select the actual native binary
+// only when standard installation, resolved path, full build identity and
+// Git exec-path match the existing Git. Uncached CLI witnesses keep their
+// original PATH and launcher. Unknown layouts retain the existing Git.
+function selectFixtureGit(platform, run, canonical) {
+  const ordinary = { file: 'git', mode: 'launcher' };
+  if (platform !== 'win32') return ordinary;
+  try {
+    const build = run('git', ['version', '--build-options']).trim();
+    if (!/^git version \d+\.\d+\.\d+\.windows\.\d+$/u.test(build.split(/\r?\n/)[0])) return ordinary;
+    const execRoot = canonical(run('git', ['--exec-path']).trim());
+    const libexec = win32.dirname(execRoot);
+    const mingw = win32.dirname(libexec);
+    if (win32.basename(execRoot) !== 'git-core' || win32.basename(libexec) !== 'libexec' ||
+        !/^mingw(?:32|64)$/u.test(win32.basename(mingw))) return ordinary;
+    const bin = canonical(win32.join(mingw, 'bin'));
+    const direct = canonical(win32.join(bin, 'git.exe'));
+    if (win32.dirname(direct) !== bin) return ordinary;
+    const launcher = canonical(win32.join(win32.dirname(mingw), 'cmd', 'git.exe'));
+    const selected = canonical(run('where.exe', ['git.exe']).trim().split(/\r?\n/)[0]);
+    if (selected !== launcher && selected !== direct) return ordinary;
+    const directBuild = run(direct, ['version', '--build-options']).trim();
+    const directExec = canonical(run(direct, ['--exec-path']).trim());
+    if (directBuild !== build || directExec !== execRoot) return ordinary;
+    return { file: direct, mode: 'direct' };
+  } catch {
+    // A missing probe/unsupported installation does not skip the oracle.
+    // It runs through the original Git search path and unchanged timeout.
+    return ordinary;
+  }
+}
+
+// Independent binary admission model: the registered Windows installation
+// needs all seven literal properties, never merely a path named git.exe.
+// Each failing reason is reachable via a separate synthetic probe.
+const fixtureInstall = 'C:\\Fixture\\Git';
+const fixtureMingw = fixtureInstall + '\\mingw64';
+const fixtureExec = fixtureMingw + '\\libexec\\git-core';
+const fixtureBin = fixtureMingw + '\\bin';
+const fixtureDirect = fixtureBin + '\\git.exe';
+const fixtureLauncher = fixtureInstall + '\\cmd\\git.exe';
+const alienDirect = 'C:\\Other\\git.exe';
+const fixtureBuild = 'git version 2.45.2.windows.1\ncpu: x86_64\nsizeof-size_t: 8';
+function assertFixtureGitSelection(select) {
+  let admitted = 0;
+  for (let mask = 0; mask < 128; ++mask) {
+    const flags = Array.from({ length: 7 }, (_, i) => Boolean(mask & (1 << i)));
+    const [windows, buildValid, layout, canonicalFile, lookup, sameBuild, sameExec] = flags;
+    let probes = 0;
+    const run = (file, args) => {
+      probes++;
+      if (file === 'git' && args[0] === 'version') {
+        assert.deepEqual(args, ['version', '--build-options']);
+        return buildValid ? fixtureBuild : 'git version 2.45.2';
+      }
+      if (file === 'git' && args[0] === '--exec-path') return layout ? fixtureExec : 'C:\\Other\\git-core';
+      if (file === 'where.exe') {
+        assert.deepEqual(args, ['git.exe']);
+        return lookup ? fixtureLauncher : alienDirect;
+      }
+      // An alien path can lie with matching build/exec-path. The resolved
+      // installation containment guard must still refuse it.
+      if ([fixtureDirect, alienDirect].includes(file) && args[0] === 'version') {
+        assert.deepEqual(args, ['version', '--build-options']);
+        return sameBuild ? fixtureBuild : fixtureBuild + ' changed';
+      }
+      if ([fixtureDirect, alienDirect].includes(file) && args[0] === '--exec-path')
+        return sameExec ? fixtureExec : 'C:\\Other\\git-core';
+      throw Error('unexpected synthetic probe');
+    };
+    const canonical = value => value === fixtureDirect && !canonicalFile ? alienDirect : value;
+    const result = select(windows ? 'win32' : 'linux', run, canonical);
+    const expected = mask === 127;
+    assert.deepEqual(result, expected ? { file: fixtureDirect, mode: 'direct' } :
+      { file: 'git', mode: 'launcher' }, 'fixture binary admission mask ' + mask);
+    if (!windows) assert.equal(probes, 0);
+    if (expected) { admitted++; assert.equal(probes, 5); }
+  }
+  assert.equal(admitted, 1);
+}
+assertFixtureGitSelection(selectFixtureGit);
+assert.deepEqual(selectFixtureGit('win32', () => { throw Error('unavailable probe'); }, value => value),
+  { file: 'git', mode: 'launcher' });
+for (const [old, replacement] of [
+  ['if (win32.dirname(direct) !== bin) return ordinary;', 'if (false) return ordinary;'],
+  ['if (selected !== launcher && selected !== direct) return ordinary;', 'if (false) return ordinary;'],
+  ['if (directBuild !== build || directExec !== execRoot) return ordinary;', 'if (directExec !== execRoot) return ordinary;'],
+  ['if (directBuild !== build || directExec !== execRoot) return ordinary;', 'if (directBuild !== build) return ordinary;'],
+]) {
+  const source = selectFixtureGit.toString();
+  assert.ok(source.includes(old));
+  const mutant = new Function('win32', source.replace(old, replacement) + '\nreturn selectFixtureGit;')(win32);
+  assert.throws(() => assertFixtureGitSelection(mutant), { code: 'ERR_ASSERTION' });
+}
+
+// A fresh native CLI subprocess may use the already verified executable via
+// its own environment only. No process-wide PATH or Git config is modified.
+// Keep the first parity witness and both replacement controls on the original
+// launcher; the remaining parity calls are still fresh uncached CLI processes.
+function selectChildGitEnv(base, selected, run, canonical) {
+  if (selected.mode !== 'direct') return base;
+  const keys = Object.keys(base).filter(name => /^path$/iu.test(name));
+  if (keys.length !== 1 || typeof base[keys[0]] !== 'string') return base;
+  const pathKey = keys[0];
+  const candidate = { ...base, [pathKey]: win32.dirname(selected.file) + ';' + base[pathKey] };
+  try {
+    const actual = canonical(run('where.exe', ['git.exe'], candidate).trim().split(/\r?\n/)[0]);
+    if (actual !== selected.file) return base;
+    const build = run(selected.file, ['version', '--build-options'], base).trim();
+    const execRoot = canonical(run(selected.file, ['--exec-path'], base).trim());
+    const childBuild = run('git', ['version', '--build-options'], candidate).trim();
+    const childExec = canonical(run('git', ['--exec-path'], candidate).trim());
+    if (childBuild !== build || childExec !== execRoot) return base;
+    return candidate;
+  } catch {
+    return base;
+  }
+}
+const fixtureBaseEnv = Object.freeze({ Path: 'C:\\Original;C:\\Other', GIT_CONFIG_NOSYSTEM: '1' });
+const fixtureSelection = { file: fixtureDirect, mode: 'direct' };
+function assertChildGitSelection(select) {
+  let admitted = 0;
+  for (let mask = 0; mask < 16; ++mask) {
+    const [available, lookup, sameBuild, sameExec] =
+      Array.from({ length: 4 }, (_, i) => Boolean(mask & (1 << i)));
+    const run = (file, args, env) => {
+      if (!available) throw Error('unavailable fixture probe');
+      if (file === fixtureDirect) {
+        assert.equal(env, fixtureBaseEnv);
+        return args[0] === 'version' ? fixtureBuild : fixtureExec;
+      }
+      assert.deepEqual(env, { ...fixtureBaseEnv, Path: fixtureBin + ';' + fixtureBaseEnv.Path });
+      if (file === 'where.exe') return lookup ? fixtureDirect : alienDirect;
+      if (file === 'git' && args[0] === 'version') return sameBuild ? fixtureBuild : fixtureBuild + ' changed';
+      if (file === 'git' && args[0] === '--exec-path') return sameExec ? fixtureExec : 'C:\\Other\\git-core';
+      throw Error('unexpected child probe');
+    };
+    const actual = select(fixtureBaseEnv, fixtureSelection, run, value => value);
+    const expected = mask === 15;
+    if (expected) {
+      admitted++;
+      assert.deepEqual(actual, { ...fixtureBaseEnv, Path: fixtureBin + ';' + fixtureBaseEnv.Path });
+      assert.notEqual(actual, fixtureBaseEnv);
+    } else assert.equal(actual, fixtureBaseEnv, 'child environment admission mask ' + mask);
+    assert.deepEqual(fixtureBaseEnv, { Path: 'C:\\Original;C:\\Other', GIT_CONFIG_NOSYSTEM: '1' });
+  }
+  assert.equal(admitted, 1);
+}
+assertChildGitSelection(selectChildGitEnv);
+const noProbe = () => { throw Error('must not probe an unselected binary or ambiguous PATH'); };
+assert.equal(selectChildGitEnv(fixtureBaseEnv, {file:'git',mode:'launcher'}, noProbe, value => value), fixtureBaseEnv);
+for (const invalidEnv of [{}, { Path: 'a', PATH: 'b' }, { Path: null }])
+  assert.equal(selectChildGitEnv(invalidEnv, fixtureSelection, noProbe, value => value), invalidEnv);
+for (const [old, replacement] of [
+  ['if (actual !== selected.file) return base;', 'if (false) return base;'],
+  ['if (childBuild !== build || childExec !== execRoot) return base;', 'if (childExec !== execRoot) return base;'],
+  ['if (childBuild !== build || childExec !== execRoot) return base;', 'if (childBuild !== build) return base;'],
+]) {
+  const source = selectChildGitEnv.toString();
+  assert.ok(source.includes(old));
+  const mutant = new Function('win32', source.replace(old, replacement) + '\nreturn selectChildGitEnv;')(win32);
+  assert.throws(() => assertChildGitSelection(mutant), { code: 'ERR_ASSERTION' });
+}
+
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'release-version-')));
 const toolsRoot = realpathSync(mkdtempSync(join(tmpdir(), 'release-version-tools-')));
 const emptyConfig = join(toolsRoot, 'empty.gitconfig');
@@ -148,7 +313,11 @@ const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
 Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyConfig,
   GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
 const entry = fileURLToPath(new URL('../../scripts/prepare-release.mjs', import.meta.url));
-const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=Fixture',
+const fixtureGit = selectFixtureGit(process.platform, (file, args) => execFileSync(file, args,
+  { encoding: 'utf8', env: gitEnv, timeout: 10_000 }), realpathSync);
+const nativeWitnessEnv = selectChildGitEnv(gitEnv, fixtureGit, (file, args, env) => execFileSync(file, args,
+  { encoding: 'utf8', env, timeout: 10_000 }), realpathSync);
+const git = (...args) => execFileSync(fixtureGit.file, ['-C', root, '-c', 'user.name=Fixture',
   '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
   '-c', 'core.hooksPath=.git/no-hooks', ...args], { encoding: 'utf8', env: gitEnv }).trim();
 const write = (path, contents) => {
@@ -221,11 +390,13 @@ const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
 Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: ${JSON.stringify(emptyConfig)},
   GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
 export const counts = { hits: 0, immutable: 0, fresh: 0 };
+const fixtureGit = ${JSON.stringify(fixtureGit.file)};
 export function cachedGit(file, args, options) {
+  const executable = file === 'git' ? fixtureGit : file;
   if (file !== 'git' || args[0] !== '--no-replace-objects' || args[1] !== '-C' ||
       args[2] !== ${JSON.stringify(root)} || !immutableQuery(args.slice(3))) {
     counts.fresh++;
-    return execFileSync(file, args, { ...options, env: gitEnv });
+    return execFileSync(executable, args, { ...options, env: gitEnv });
   }
   const key = JSON.stringify(args);
   if (cache.has(key)) {
@@ -233,7 +404,7 @@ export function cachedGit(file, args, options) {
     return cache.get(key);
   }
   counts.immutable++;
-  const value = execFileSync(file, args, { ...options, env: gitEnv }); // errors and unknown reads are never cached
+  const value = execFileSync(executable, args, { ...options, env: gitEnv }); // errors and unknown reads are never cached
   cache.set(key, value);
   return value;
 }
@@ -264,8 +435,22 @@ const useFixtureReceipt = (record) => {
 useFixtureReceipt();
 let invocation = 0;
 let nativeParityCount = 0;
-const nativeCli = (...args) => spawnSync(process.execPath, [uncachedEntry, ...args],
-  { cwd: root, encoding: 'utf8', env: gitEnv, timeout: 10_000 });
+let directNativeParityCount = 0;
+let fixtureBinaryParityCount = 0;
+const checkFixtureBinaryParity = (...args) => {
+  if (fixtureGit.mode !== 'direct') return;
+  const observe = file => {
+    const result = spawnSync(file, ['--no-replace-objects', '-C', root, ...args],
+      { cwd: root, env: gitEnv, encoding: 'utf8', timeout: 10_000 });
+    assert.ifError(result.error);
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+  assert.deepEqual(observe(fixtureGit.file), observe('git'), 'native/launcher Git observation parity');
+  fixtureBinaryParityCount++;
+};
+const nativeCliWithEnv = (env, ...args) => spawnSync(process.execPath, [uncachedEntry, ...args],
+  { cwd: root, encoding: 'utf8', env, timeout: 10_000 });
+const nativeCli = (...args) => nativeCliWithEnv(gitEnv, ...args);
 const node = async (...args) => {
   const entryUrl = pathToFileURL(fixtureEntry);
   entryUrl.searchParams.set('fixture', String(++invocation));
@@ -300,7 +485,12 @@ const refuses = async (expected, ...args) => {
   assert.match(res.stderr, expected);
 };
 const checkNativeParity = async (...args) => {
-  const native = nativeCli(...args);
+  // Preserve the original launcher for the first uncached CLI oracle
+  // witness. All later parity witnesses still use a fresh production CLI
+  // process; only its isolated Git executable lookup may be optimized.
+  const env = nativeParityCount === 0 ? gitEnv : nativeWitnessEnv;
+  const native = nativeCliWithEnv(env, ...args);
+  if (env !== gitEnv) directNativeParityCount++;
   assert.equal(native.error, undefined);
   const modeled = await node(...args);
   assert.deepEqual(modeled, { status: native.status, stdout: native.stdout, stderr: native.stderr });
@@ -321,6 +511,11 @@ try {
   write('src/version.js', 'export const APP_VERSION = "1.2.3";\n');
   write('src/main.js', 'export {};\n');
   const release = snapshot('initial verified release');
+  checkFixtureBinaryParity('rev-parse', '--verify', 'HEAD^{commit}');
+  checkFixtureBinaryParity('status', '--porcelain=v1', '--untracked-files=all');
+  checkFixtureBinaryParity('show', release + ':package.json');
+  checkFixtureBinaryParity('rev-list', '--parents', '-n1', release);
+  checkFixtureBinaryParity('rev-parse', '--verify', 'refs/heads/fixture-missing');
   await checkNativeParity(release, release, '--write');
   assert.equal((await ok(release, release, '--write')).next, null);
   write('ROADMAP.md', 'optional experiments decision');
@@ -350,6 +545,7 @@ try {
   await refuses(/full immutable/, 'HEAD', code);
   await refuses(/./, code, docs);
   write('AGENTS.md', 'dirty');
+  checkFixtureBinaryParity('status', '--porcelain=v1', '--untracked-files=all');
   await refuses(/clean/, release, code, '--write');
   assert.equal(JSON.parse(read('package.json')).version, '1.2.3');
   git('restore', 'AGENTS.md');
@@ -499,6 +695,7 @@ try {
   await refuses(/Unexpected release commit subject/, release, otherReceipt);
   git('checkout', '-q', '--detach', historical);
   git('replace', historical, otherReceipt);
+  checkFixtureBinaryParity('show', '-s', '--format=%s', historical);
   // Both of the replacement-adversary observations below use fresh native
   // subprocesses, never the fixture observation cache.
   const replacedPlan = nativeCli(release, historical);
@@ -509,8 +706,15 @@ try {
   assert.match(replacedCandidate.stderr, /Unexpected release commit subject/);
 
   assert.ok(counts.hits > counts.immutable && counts.fresh > 0, 'reuse immutable reads but always observe live state');
+  assert.equal(nativeParityCount, 10, 'preserve every uncached native CLI parity witness');
+  assert.equal(directNativeParityCount, nativeWitnessEnv !== gitEnv ? 9 : 0,
+    'first uncached CLI witness remains on original launcher');
+  assert.equal(fixtureBinaryParityCount, fixtureGit.mode === 'direct' ? 7 : 0,
+    'direct/launcher parity witnesses including dirty state and replacement adversary');
 } finally {
   rmSync(root, { recursive: true, force: true });
   rmSync(toolsRoot, { recursive: true, force: true });
 }
+console.log(`Fresh CLI child Git environment: 16 admission worlds, 1 admitted, 3 rejected mutants, 4 unavailable/ambiguous guards; ${directNativeParityCount} direct-path parity subprocesses, first parity and two replacement controls keep original launcher.`);
+console.log(`Fixture Git selection: 128 admission worlds, 1 admitted, 4 rejected mutants, unavailable-probe control; mode=${fixtureGit.mode}; ${fixtureBinaryParityCount} fresh direct/launcher parity witnesses.`);
 console.log(`Release version: 4096 path-set states, 5 path mutants, ${rollbackStates} rollback states, 2 rollback mutation controls, 64 historical tuples, 6 historical mutants, and real Git controls. Immutable Git reads: ${counts.immutable} native, ${counts.hits} reused; ${counts.fresh} fresh live/other reads and ${nativeParityCount} uncached native CLI parity witnesses plus 2 uncached replacement controls.`);
