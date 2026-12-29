@@ -139,6 +139,7 @@ Mô hình kiểm tra mọi nút, ô chọn và ô nhập chữ đang hiển th�
 Cảm ơn những người đóng góp có pull request đã được hợp nhất vào `fork-main`:
 
 - [@jinshanshan1237](https://github.com/jinshanshan1237) — tài liệu về chất lượng preview và xuất PNG gốc ([#98](https://github.com/altsun/manga-translator/pull/98)).
+- [@YousufJumani](https://github.com/YousufJumani) — tài liệu phím tắt trình biên tập bằng tiếng Anh và tiếng Việt, cùng kiểm thử tự động viết hoa chữ Hy Lạp/Cyrillic ([#101](https://github.com/altsun/manga-translator/pull/101), [#107](https://github.com/altsun/manga-translator/pull/107)).
 
 ## Giấy phép
 
