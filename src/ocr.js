@@ -1,5 +1,5 @@
 import { browserAssetUrl, browserPackages, loadTesseract } from "./browser-deps.js";
-import { rect } from "./util.js";
+import { parseOcrRecognitionTsv, ocrCanvasMap } from "./ocr-evidence.js";
 
 const workers = new Map();
 let currentLang = null;
@@ -22,24 +22,7 @@ async function getWorker(lang, onProgress) {
 }
 
 export function parseTsv(tsv) {
-  const words = [];
-  if (!tsv) return words;
-  const rows = tsv.split("\n");
-  for (let i = 1; i < rows.length; i++) {
-    const cols = rows[i].split("\t");
-    if (cols.length < 12) continue;
-    const level = Number(cols[0]);
-    if (level !== 5) continue;
-    const conf = Number(cols[10]);
-    const text = cols.slice(11).join("\t").trim();
-    if (!text || conf < 0) continue;
-    words.push({
-      text,
-      conf: conf / 100,
-      ...rect(Number(cols[6]), Number(cols[7]), Number(cols[8]), Number(cols[9])),
-    });
-  }
-  return words;
+  return parseOcrRecognitionTsv(tsv).words;
 }
 
 export async function recognize(image, { lang = "jpn", onProgress, psm = "3" } = {}) {
@@ -51,7 +34,8 @@ export async function recognize(image, { lang = "jpn", onProgress, psm = "3" } =
     /* ignore */
   }
   const { data } = await worker.recognize(image, {}, { text: true, tsv: true });
-  return { text: data.text || "", words: parseTsv(data.tsv) };
+  const parsed = parseOcrRecognitionTsv(data.tsv);
+  return { text: data.text || "", ...parsed };
 }
 
 // Tiền xử lý: xám hoá + Otsu nhị phân (tự đảo nếu nền tối) -> giúp chữ truyện sạch hơn.
@@ -104,24 +88,22 @@ function preprocess(canvas) {
   ctx.putImageData(im, 0, 0);
 }
 
-export async function ocrCanvas(image, crop, { lang = "jpn", padding = 6, onProgress } = {}) {
+export async function ocrCanvas(image, crop, { lang = "jpn", padding = 6, onProgress, returnGeometry = false } = {}) {
   const iw = image.naturalWidth || image.width;
   const ih = image.naturalHeight || image.height;
-  const x = Math.max(0, crop.x - padding);
-  const y = Math.max(0, crop.y - padding);
-  const w = Math.min(iw, crop.x + crop.w + padding) - x;
-  const h = Math.min(ih, crop.y + crop.h + padding) - y;
-  const scale = Math.max(1.5, Math.min(4, 620 / Math.max(1, Math.max(w, h))));
+  const map = ocrCanvasMap(iw, ih, crop, padding);
+  const { x, y, w, h, cw, ch } = map;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.width = cw;
+  canvas.height = ch;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
   preprocess(canvas);
-  const { text } = await recognize(canvas, { lang, onProgress, psm: "6" });
-  return text.replace(/\s+/g, " ").trim();
+  const result = await recognize(canvas, { lang, onProgress, psm: "6" });
+  const text = result.text.replace(/\s+/g, " ").trim();
+  return returnGeometry ? { ...result, text, map, imageWidth: iw, imageHeight: ih } : text;
 }
 
 export async function disposeWorkers() {

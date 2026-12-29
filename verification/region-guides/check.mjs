@@ -9,6 +9,7 @@ import { regionCenter, translationCenter, translationRegion, pageTranslationRegi
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { nestedLabelDuplicates } from "../../src/nested-labels.js";
 import { layoutFrameRegion } from "../../src/render.js";
+import { clearOcrEvidence, prunePageOcrEvidence } from "../../src/ocr-evidence.js";
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function syncOverflowWarning("));
@@ -132,12 +133,15 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
   const originalBox = new Node();
   const drag = { mode, dir, region, start: {x: 0, y: 0}, orig: {...region}, boxEl: originalBox };
   const before = JSON.stringify(region);
+  // The synthetic sentinel is unbound. Source movement must discard it;
+  // keep the historical geometry comparison independent of that deletion.
+  region.ocrEvidence = { fixture: "unbound" };
   let refreshed = 0, singlePreview = 0;
   let prevented = false;
   const state = { display: { scale, compare } };
   const runtime = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
     "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills", "pinTranslationPosition", "scheduleResult", "els", "refreshSinglePanePreview", "resultRasterMatches", "placeTranslation",
-    positionSource + source);
+    "clearOcrEvidence", "prunePageOcrEvidence", positionSource + source);
   runtime({addEventListener(name, handler) {
     assert.equal(name, "pointermove");
     handler({preventDefault() { prevented = true; }});
@@ -154,7 +158,8 @@ function checkGesture(source, {mode, dir, scale, rot, dx, dy, compare}) {
     assert.equal(s, scale);
     assert.equal(originalBox.style.width, `${r.w * s}px`);
     singlePreview++;
-  });
+  }, undefined, undefined, clearOcrEvidence, prunePageOcrEvidence);
+  assert.equal(Object.hasOwn(region, "ocrEvidence"), false, "source geometry edit drops OCR provenance");
   assert.notEqual(JSON.stringify(region), before);
   if (mode === "move") assert.deepEqual(translationCenter(region), regionCenter(base));
   assert.equal(refreshed, 1, "refresh guides before pointer release");
@@ -186,6 +191,8 @@ const placeStart = main.indexOf("function placeTranslation(");
 const placeSource = main.slice(placeStart, main.indexOf('els.resultRegions.addEventListener("keydown"', placeStart));
 const placeTranslation = new Function("pageTranslationPlacement", placeSource+"\nreturn placeTranslation;")(pageTranslationPlacement);
 const resultGesture = (source, region, sample) => {
+  const evidence = { fixture: "unbound" };
+  region.ocrEvidence = evidence;
   const original = {...region};
   const stage = {};
   const page = {regions:[region],width:200,height:300};
@@ -194,11 +201,13 @@ const resultGesture = (source, region, sample) => {
     orig:translationCenter(region), moved:sample.started};
   const handle = new Function("window", "drag", "projectOpen", "currentStroke", "drawStart",
     "state", "toImageCoords", "activePage", "renderResultRegions", "scheduleOverlayFills",
-    "pinTranslationPosition", "scheduleResult", "els", "refreshSinglePanePreview", "resultRasterMatches", "placeTranslation", source);
+    "pinTranslationPosition", "scheduleResult", "els", "refreshSinglePanePreview", "resultRasterMatches", "placeTranslation",
+    "clearOcrEvidence", "prunePageOcrEvidence", source);
   handle({addEventListener(name, fn) { assert.equal(name, "pointermove"); fn(sample); }},
     drag, {active:false}, null, null, {display:{scale:2}},
     (e, from) => { assert.equal(from, stage); return {x:e.dx, y:e.dy}; }, () => page,
-    () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage}, noop, () => !sample.stale, placeTranslation);
+    () => renders++, noop, pinTranslationPosition, () => paints++, {resultStage:stage}, noop, () => !sample.stale, placeTranslation,
+    clearOcrEvidence, prunePageOcrEvidence);
   const expected = pageTranslationPlacement(original, page,
     {x:drag.orig.x + Math.round(sample.dx), y:drag.orig.y + Math.round(sample.dy)});
   const moved = !sample.stale && sample.pointerId === 1 &&
@@ -209,6 +218,7 @@ const resultGesture = (source, region, sample) => {
     {x:expected.x, y:expected.y} : drag.orig);
   assert.deepEqual(regionCenter(region), regionCenter(original));
   assert.deepEqual(region.quad, original.quad);
+  assert.equal(region.ocrEvidence, evidence, "translation-only movement must not clear source provenance");
 };
 let rightStates=0;
 for (const shape of ["rect", "quad"])

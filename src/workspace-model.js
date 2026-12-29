@@ -1,3 +1,4 @@
+import { snapshotOcrRegions } from "./ocr-evidence.js";
 import { createState } from "./project.js";
 import { uid } from "./util.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
@@ -151,8 +152,9 @@ export function switchChapter(project, chapterId) {
   return next;
 }
 
-export function sanitizePageForStorage(page) {
+export function sanitizePageForStorage(page, settings) {
   const { imageBlob, cleanBlob, thumb, ...meta } = page;
+  if (Array.isArray(page.regions)) meta.regions = snapshotOcrRegions(page, settings);
   return meta;
 }
 
@@ -187,7 +189,7 @@ export function withLegacyPendingExportIds(chapters) {
 export function projectMetadata(project) {
   const chapters = project.chapters.map((chapter) => ({
     ...chapter,
-    pages: chapter.pages.map(sanitizePageForStorage),
+    pages: chapter.pages.map(page => sanitizePageForStorage(page, project.settings)),
   }));
   return {
     id: project.id,

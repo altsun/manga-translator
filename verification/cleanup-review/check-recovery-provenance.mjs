@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { reconcileWorkspaceOcrEvidence, admitProjectOcrEvidence } from '../../src/ocr-evidence.js';
 import { readFileSync } from 'node:fs';
 
 const workspaceSource = readFileSync(new URL('../../src/workspace.js', import.meta.url), 'utf8');
@@ -12,7 +13,7 @@ async function verify(workspace, editor) {
   const importFactory = new Function(
     'archiveFormat', 'importLegacyProject', 'assertUniqueWorkspacePageIds', 'loadJSZip',
     'hydrateProject', 'uid', 'archiveDecodeBudget', 'decodeArchiveImage', 'Blob',
-    'distrustImportedCleanupReview',
+    'distrustImportedCleanupReview', 'reconcileWorkspaceOcrEvidence', 'admitProjectOcrEvidence',
     workspace.slice(start).replace('export async function', 'async function') + '\nreturn importWorkspaceProject;',
   );
   const retryFactory = new Function(
@@ -62,7 +63,7 @@ async function verify(workspace, editor) {
         const read = importFactory(async () => metadata,
           async (name) => ({ pages: [{ id: name, width: 1, height: 1, regions: [region], cleanBlob: null }] }),
           () => {}, async () => ({ loadAsync: async () => zip }), clone, () => 1, budget, () => {}, FixtureBlob,
-          (project) => project);
+          (project) => project, reconcileWorkspaceOcrEvidence, admitProjectOcrEvidence);
         const project = await read(null, () => {});
         const page = project.chapters[0].pages[0];
         const sibling = project.chapters[1].pages[0];
