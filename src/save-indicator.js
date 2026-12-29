@@ -49,5 +49,5 @@ export function createSaveIndicator(notify = () => {}) {
     publish();
     return view().status === "saved";
   }
-  return { activate, touch, begin, settle, view, epoch: () => epoch, owns: ticket => ticket?.epoch === epoch };
+  return { activate, touch, begin, settle, view, epoch: () => epoch, generation: () => generation, owns: ticket => ticket?.epoch === epoch };
 }

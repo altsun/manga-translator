@@ -172,6 +172,7 @@ import {
   setLastProjectId,
 } from "./workspace.js";
 import { createSaveIndicator } from "./save-indicator.js";
+import { captureSinglePage, verifySinglePageRasters } from "./single-page-export.js";
 import {
   parseTransferLaunchHash,
   redeemTransfer,
@@ -7568,6 +7569,37 @@ async function newProject() {
   schedulePersist();
 }
 
+async function exportCurrentPageProject() {
+  if (pageActionsBlocked() || drag || currentStroke || drawStart) {
+    setStatus("Hãy kết thúc thao tác đang thực hiện trước khi xuất project trang.");
+    return;
+  }
+  const project = state;
+  const epoch = saveIndicator.epoch();
+  const generation = saveIndicator.generation();
+  setBusy(true);
+  try {
+    const { snapshot, isCurrent } = captureSinglePage(project);
+    const page = snapshot.chapters[0].pages[0];
+    setStatus("Đang đóng gói project trang hiện tại.", true);
+    await verifySinglePageRasters(snapshot);
+    const blob = await exportWorkspaceProject(snapshot);
+    if (epoch !== saveIndicator.epoch() || generation !== saveIndicator.generation() || !isCurrent(state) || drag || currentStroke || drawStart) {
+      setStatus("Trang đã thay đổi trong khi xuất. Hãy thử lại.");
+      return;
+    }
+    download(blob, `${baseName(page.name || "page")}.mtproj`);
+    const incomplete = page.cleanupReviewRecoveryOmitted || page.cleanupReviewHistoryLost ||
+      page.cleanManualStrokes?.length;
+    setStatus(incomplete
+      ? "Đã xuất project trang; lịch sử nét cũ có thể không khôi phục đầy đủ."
+      : "Đã xuất project trang hiện tại.", false, !incomplete);
+  } catch (e) {
+    setStatus(`Không xuất được project trang: ${e.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
 async function exportProjectFile() {
   if (!state.chapters?.length) return;
   if (busy || projectOpen.active) {
@@ -7976,6 +8008,7 @@ function wire() {
   $("btnUndo").addEventListener("click", undo);
   $("btnRedo").addEventListener("click", redo);  $("btnOpen").addEventListener("click", () => els.projectInput.click());
   $("btnExportProject").addEventListener("click", exportProjectFile);
+  $("btnExportPageProject").addEventListener("click", exportCurrentPageProject);
   $("btnExportPng").addEventListener("click", exportPng);
   $("btnExportZip").addEventListener("click", exportZip);
   $("btnExportZipAll").addEventListener("click", exportZipAll);
