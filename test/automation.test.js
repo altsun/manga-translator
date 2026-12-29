@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as automation from "../src/automation.js";
+import * as ocrEvidence from "../src/ocr-evidence.js";
+import { recognize, disposeWorkers } from "../src/ocr.js";
+import { center, containsPoint } from "../src/util.js";
 import {
   geminiTargets,
   geminiVisualKeys,
@@ -43,7 +46,7 @@ function fixture(pages, overrides = {}) {
   };
   const projectOpen = { active: false };
   const env = {
-    ...automation, state, els, projectOpen, geminiTargets, geminiVisualKeys,
+    ...automation, ...ocrEvidence, center, containsPoint, state, els, projectOpen, geminiTargets, geminiVisualKeys,
     normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber, sameGeminiHeartMarks,
     buildProfilePromptGuidance, normalizeProfileMetadata, normalizeTranslationProfile,
     resolveAddressRule, validateRegionTranslation,
@@ -66,7 +69,7 @@ function fixture(pages, overrides = {}) {
     ...overrides,
   };
   const api = new Function(...Object.keys(env), handlers +
-    "\nreturn { autoProcessPage, runAuto, queueAutoAll, running: () => queueRunning };")(...Object.values(env));
+    "\nreturn { autoProcessPage, runOcr, runAuto, queueAutoAll, running: () => queueRunning };")(...Object.values(env));
   return { ...api, events, els, state, projectOpen };
 }
 
@@ -454,4 +457,88 @@ test("a current Gemini transport failure preserves successful chunks without era
   assert.deepEqual(await app.autoProcessPage(page), { stage: "translate", status: "failed", missing: 13 });
   assert.equal(calls, 2);
   assert.deepEqual(page.regions.map(r => r.text), [...Array(12).fill("accepted"), ...Array(13).fill("")]);
+});
+
+test("real OCR orchestration publishes optional bound geometry, not a cleanup decision", async () => {
+  const settings = { ocrLang: "eng", ocrMode: "region" };
+  const make = () => ({ id:"ocr-page", width:100, height:100, imageBlob:new Blob(["synthetic"]),
+    regions:[{ ...region("old","translation"), shape:"rect", x:20,y:20,w:20,h:20,rot:0 }] });
+  const map = {kind:"region",x:12,y:12,w:36,h:36,cw:144,ch:144,padding:8,rotation:0};
+  const result={text:"ABC",wordStatus:"valid",words:[{text:"ABC",conf:.9,x:40,y:40,w:12,h:12}],map,
+    imageWidth:100,imageHeight:100};
+  for (const fault of ["none","map","source-changed","image-changed","incomplete-tsv"]) {
+    const page=make();
+    const app=fixture([page],{
+      getPageImage:async()=>({img:{width:100,height:100}}),
+      ocrCanvas:async(_image,_crop,options)=>{
+        assert.equal(options.returnGeometry,true);
+        if(fault==="source-changed")page.regions[0].source="edited";
+        if(fault==="image-changed")page.imageBlob=new Blob(["different"]);
+        if(fault==="map")return {...result,map:{...map,cw:145}};
+        if(fault==="incomplete-tsv")return {...result,wordStatus:"invalid",words:[]};
+        return result;
+      },
+      runInpaint:()=>assert.fail("OCR must not authorize painting"),
+    });
+    Object.assign(app.state.settings,settings);app.els.ocrLang.value="eng";
+    assert.equal(await app.runOcr(page),true);
+    assert.equal(page.regions[0].source,"ABC");
+    assert.equal(page.regions[0].text,"translation");
+    assert.equal(!!ocrEvidence.currentOcrEvidence(page,page.regions[0],settings),fault==="none",fault);
+  }
+  for(const overlap of [false,true]) {
+    const page=make();
+    if(overlap)page.regions.push({...region(),shape:"rect",x:20,y:20,w:20,h:20,rot:0});
+    const app=fixture([page],{
+      getPageImage:async()=>({img:{width:100,height:100}}),
+      recognize:async()=>({wordStatus:"valid",words:[{text:"ABC",conf:.9,x:22,y:22,w:3,h:3}]}),
+      runInpaint:()=>assert.fail("OCR must not authorize painting"),
+    });
+    Object.assign(app.state.settings,{...settings,ocrMode:"page"});app.els.ocrLang.value="eng";
+    assert.equal(await app.runOcr(page),true);
+    assert.equal(page.regions[0].source,"ABC");
+    assert.equal(!!ocrEvidence.currentOcrEvidence(page,page.regions[0],app.state.settings),!overlap);
+    if(overlap)assert.equal(page.regions[1].ocrEvidence,undefined);
+  }
+});
+
+test("actual recognition and page-mode OCR preserve legacy mixed-row text without geometry", async () => {
+  const header="level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+  const first="5\t1\t1\t1\t1\t1\t22\t24\t3\t3\t90\tABC";
+  const second="5\t1\t1\t1\t1\t2\t28\t24\t3\t3\t80\tDEF";
+  const page={id:"mixed-ocr-page",width:100,height:100,imageBlob:new Blob(["synthetic"]),
+    regions:[{...region("prior","translation"),shape:"rect",x:20,y:20,w:20,h:20,rot:0}]};
+  const settings={ocrMode:"page",ocrLang:"eng"};
+  // Stub only the worker boundary; actual recognize(), parser, assignment,
+  // publication and evidence admission execute. No model/assets are loaded.
+  let tsv=[header,first,second].join("\n"),workerCalls=0;
+  const old=globalThis.Tesseract;
+  globalThis.Tesseract={createWorker:async()=>({
+    setParameters:async()=>{},terminate:async()=>{},
+    recognize:async()=>{workerCalls++;return {data:{text:"ABC DEF",tsv}};},
+  })};
+  try{
+    await disposeWorkers();
+    const app=fixture([page],{
+      getPageImage:async()=>({img:{width:100,height:100}}),
+      recognize,
+      runInpaint:()=>assert.fail("OCR does not authorize painting"),
+    });
+    Object.assign(app.state.settings,settings);app.els.ocrLang.value="eng";
+    assert.equal(await app.runOcr(page),true);
+    assert.equal(page.regions[0].source,"ABC DEF");
+    assert.ok(ocrEvidence.currentOcrEvidence(page,page.regions[0],settings));
+    tsv=[header,first,"malformed row",second.replace("DEF","GHI")].join("\n");
+    assert.equal(await app.runOcr(page),true);
+    // The previous parser skipped malformed rows and assigned both valid
+    // words; the new strict geometry lane must instead withhold all boxes.
+    assert.equal(page.regions[0].source,"ABC GHI");
+    assert.equal(page.regions[0].text,"translation");
+    assert.equal(page.regions[0].ocrEvidence,undefined);
+    assert.equal(ocrEvidence.currentOcrEvidence(page,page.regions[0],settings),null);
+    assert.equal(workerCalls,2);
+  }finally{
+    await disposeWorkers();
+    if(old===undefined)delete globalThis.Tesseract;else globalThis.Tesseract=old;
+  }
 });

@@ -58,7 +58,7 @@ function verifyCandidateRegistry() {
   assert.match(browser, /fontMatchEligibility\(region, \{ onlyStale \}\)/);
   assert.match(browser, /chooseBestFontMatch\(sourceMask, candidates\)/);
   assert.match(main, /findFontMatchesInImage\(\s*img, stagedFonts\.map\(\(item\) => item\.copy\)/);
-  assert.match(main, /assignWordsToRegions\(targetRegions, words, \(region, source\) => assignments\.set\(region, source\)\)/);
+  assert.match(main, /assignWordsToRegions\(targetRegions,words,\(region,source,regionWords\)=>\{\s*assignments\.set\(region,\{source,regionWords,context:contexts\.get\(region\)\}\);/);
   assert.match(main, /findFontMatchesInImage\(img, copies, \{/);
   assert.match(main, /applyFontMatches\(stagedFontMatches\)/);
   assert.match(main, /applyAutoFontMatches\(page, img, page\.regions, \{/);

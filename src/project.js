@@ -1,3 +1,4 @@
+import { snapshotOcrRegions, admitPageOcrEvidence, admitProjectOcrEvidence } from "./ocr-evidence.js";
 import { loadJSZip } from "./browser-deps.js";
 import { uid, loadImage, normalizeToolsPosition, normalizeHexColor } from "./util.js";
 import { makeThumb } from "./render.js";
@@ -117,7 +118,7 @@ async function writeProject(state) {
             brushMask: page.brushMask || null,
             ...(page.cleanManualStrokes ? { cleanManualStrokes: page.cleanManualStrokes } : {}),
             keepOriginal: normalizeKeepOriginal(page.keepOriginal),
-            regions: page.regions,
+            regions: snapshotOcrRegions(page, state.settings),
           });
         }
         meta.put({ revision: nextRevision, name: state.name || "", order: state.pages.map((p) => p.id), activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], translationProfile: normalizeTranslationProfile(state.translationProfile), profileHistory: Array.isArray(state.profileHistory) ? state.profileHistory.slice(-10) : [] }, "state");
@@ -183,6 +184,7 @@ export async function restore() {
       });
     }
   }
+  await admitProjectOcrEvidence(state);
   return state;
 }
 
@@ -213,7 +215,7 @@ const zipExt = (mime) => (mime.includes("jpeg") ? "jpg" : mime.includes("webp") 
 
 // Validate archive inputs before initializing JSZip or writing any entries.
 // Page IDs are opaque metadata; they never form a ZIP filename.
-export function preflightProjectExportPages(pages, { chapter = null, allowPending = false } = {}) {
+export function preflightProjectExportPages(pages, { chapter = null, allowPending = false, ocrSettings } = {}) {
   const fail = (code, message, index = null) => {
     const location = index == null ? "" : " trang " + (index + 1);
     const chapterLabel = chapter == null ? "" : " (chương " + chapter + ")";
@@ -238,7 +240,7 @@ export function preflightProjectExportPages(pages, { chapter = null, allowPendin
     }
     // Capture identity and blob references before the first asynchronous wait.
     const snapshot = { ...page };
-    if (Array.isArray(page.regions)) snapshot.regions = structuredClone(page.regions);
+    if (Array.isArray(page.regions)) snapshot.regions = snapshotOcrRegions(page, ocrSettings);
     if (page.brushMask) snapshot.brushMask = structuredClone(page.brushMask);
     if (page.cleanManualStrokes) snapshot.cleanManualStrokes = structuredClone(page.cleanManualStrokes);
     ready.push(snapshot);
@@ -247,7 +249,8 @@ export function preflightProjectExportPages(pages, { chapter = null, allowPendin
 }
 
 export async function exportProject(state) {
-  const ready = preflightProjectExportPages(state.pages);
+  const settings = structuredClone(state.settings);
+  const ready = preflightProjectExportPages(state.pages, { ocrSettings: settings });
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   const pages = [];
@@ -277,7 +280,7 @@ export async function exportProject(state) {
   }
   zip.file(
     "project.json",
-    JSON.stringify({ version: 1, app: "manga-translator", name: state.name || "", activeId: state.activeId, settings: state.settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], translationProfile: normalizeTranslationProfile(state.translationProfile), profileHistory: Array.isArray(state.profileHistory) ? state.profileHistory.slice(-10) : [], pages }, null, 2),
+    JSON.stringify({ version: 1, app: "manga-translator", name: state.name || "", activeId: state.activeId, settings, glossary: state.glossary || [], tm: state.tm || [], styles: state.styles || [], palette: state.palette || [], translationProfile: normalizeTranslationProfile(state.translationProfile), profileHistory: Array.isArray(state.profileHistory) ? state.profileHistory.slice(-10) : [], pages }, null, 2),
   );
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
@@ -499,6 +502,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
       thumb: null,
       regions,
     });
+    await admitPageOcrEvidence(state.pages.at(-1), state.settings);
   }
   state.activeId = state.pages.find((p) => p.id === data.activeId)?.id || state.pages[0]?.id || null;
   return state;

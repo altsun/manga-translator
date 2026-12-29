@@ -1,3 +1,4 @@
+import { admitProjectOcrEvidence, reconcileWorkspaceOcrEvidence } from "./ocr-evidence.js";
 import { loadJSZip } from "./browser-deps.js";
 import { uid } from "./util.js";
 import { distrustImportedCleanupReview } from "./cleanup-review.js";
@@ -205,6 +206,7 @@ export async function loadProjectById(id) {
     }
   }
   revisions.set(project, stored.revision ?? null);
+  await admitProjectOcrEvidence(project);
   return project;
 }
 
@@ -331,7 +333,7 @@ export async function exportWorkspaceProject(project) {
   const chapters = withLegacyPendingExportIds(project.chapters);
   const meta = structuredClone(projectMetadata({ ...project, chapters }));
   const readyChapters = chapters.map((chapter, index) =>
-    preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));
+    preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true, ocrSettings: meta.settings }));
   await validateWorkspaceExportRasters(readyChapters);
   const JSZip = await loadJSZip();
   const zip = new JSZip();
@@ -340,6 +342,8 @@ export async function exportWorkspaceProject(project) {
     if (pages.length) {
       const legacy = createState();
       legacy.name = chapter.title || meta.name || "";
+      legacy.settings.ocrMode = meta.settings?.ocrMode ?? "region";
+      legacy.settings.ocrLang = meta.settings?.ocrLang ?? "jpn";
       for (const metaPage of meta.chapters[index].pages) delete metaPage.reviewCleanFile;
       legacy.pages = pages.map((page, pageIndex) => {
         const hasPendingReview = (page.regions || []).some((region) =>
@@ -364,10 +368,11 @@ export async function exportWorkspaceProject(project) {
         const safe = {
           ...page,
           ...(hasPendingReview ? { cleanBlob: null } : {}),
-          regions: (page.regions || []).map((region) => ({
-            ...region,
-            style: { ...region.style, eraseMode: "none" },
-          })),
+          regions: (page.regions || []).map((region) => {
+            // These are already detached, bound preflight snapshot regions.
+            region.style = { ...region.style, eraseMode: "none" };
+            return region;
+          }),
         };
         delete safe.cleanManualStrokes;
         return safe;
@@ -396,7 +401,9 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
   const data = await archiveFormat(file);
   if (data?.version !== 2 && data?.version !== 3) {
     const legacy = await importLegacyProject(file, decodeImage, options);
-    return distrustImportedCleanupReview(migrateLegacyProject(legacy));
+    const migrated = distrustImportedCleanupReview(migrateLegacyProject(legacy));
+    await admitProjectOcrEvidence(migrated);
+    return migrated;
   }
   if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
   // A ZIP can carry same-ID pages in separate nested archives safely. The
@@ -457,6 +464,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           return { ...region, style: { ...region.style, eraseMode } };
         });
       }
+      reconcileWorkspaceOcrEvidence(merged.regions, page.regions);
       return merged;
     });
     const recoveryPages = data.chapters[index]?.pages || [];
@@ -536,6 +544,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     }
   }
   const result = distrustImportedCleanupReview(candidate);
+  await admitProjectOcrEvidence(result);
   Object.defineProperty(result, "importWarnings", { value: recoveryWarnings, enumerable: false });
   Object.defineProperty(result, "deferredRecovery", {
     value: deferredRecovery

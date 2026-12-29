@@ -1,3 +1,4 @@
+import { snapshotOcrRegions, clearOcrEvidence } from "./ocr-evidence.js";
 import { makeChapter, makeProject, assertUniqueWorkspacePageIds } from "./workspace-model.js";
 import { preflightProjectExportPages, archiveDecodeBudget, decodeArchiveImage } from "./project.js";
 import { uid } from "./util.js";
@@ -57,6 +58,12 @@ function inspect(project) {
     .map(key => [key, project.settings[key]]));
   const selected = Object.fromEntries(exportedPageFields.filter(key => Object.hasOwn(page, key))
     .map(key => [key, page[key]]));
+  if (Array.isArray(page.regions)) {
+    selected.regions = snapshotOcrRegions(page, settings);
+    // A reader-origin page gets a new opaque identity. Never export the old
+    // pageId inside optional evidence or fabricate a new provenance binding.
+    if (reader) for (const region of selected.regions) clearOcrEvidence(region);
+  }
   // The explicit metadata allowlist is intentional. Unknown page extension
   // fields cannot be presumed portable, especially for reader-origin records.
   if (Object.keys(page).some(key => !exportedPageFields.includes(key) && !excludedPageFields.includes(key))) {
@@ -94,7 +101,7 @@ export function captureSinglePage(project) {
   const [selected] = preflightProjectExportPages([{
     ...input.selected, id: reader ? uid("p") : page.id,
     name: reader ? "Page" : page.name,
-  }]);
+  }], { ocrSettings: settings });
   const localChapter = makeChapter({
     id: reader ? uid("c") : chapter.id,
     title: reader ? (Number.isFinite(chapter.number) ? "Chapter " + chapter.number : "Chapter") : chapter.title,

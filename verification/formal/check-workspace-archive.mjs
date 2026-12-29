@@ -383,7 +383,7 @@ try{
  assert.equal(wrongManifest.pages[0].imageFile,wrongManifest.pages[0].cleanFile);
  assert.notDeepEqual(await wrong.file(wrongManifest.pages[0].imageFile).async("uint8array"),original);
  const silentlyOmit=await mutate("../../src/workspace.js",
-  "preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true }));",
+  "preflightProjectExportPages(chapter.pages, { chapter: index + 1, allowPending: true, ocrSettings: meta.settings }));",
   "chapter.pages.filter(page => !page.pending && page.imageBlob));");
  const failedBackup=await silentlyOmit.exportWorkspaceProject(invalidWorkspace(null));
  await assert.rejects(()=>importWorkspaceProject(failedBackup,expectDecode),/Thiếu ảnh gốc của chương 2/);

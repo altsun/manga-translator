@@ -48,6 +48,8 @@ import {
   validateRegionTranslation,
 } from "./translation-profile.js";
 import { recognize, ocrCanvas } from "./ocr.js";
+import { captureOcrContext, prepareOcrEvidence, publishOcrSource, pageOcrMap,
+  clearOcrEvidence, clearProjectOcrEvidence, prunePageOcrEvidence } from "./ocr-evidence.js";
 import { DIRECTIONS, translateBatch } from "./translate.js";
 import {
   geminiContextMaskRects,
@@ -1125,6 +1127,7 @@ function setBusy(v) {
 // Khi hàng đợi Tự động chạy nền: chỉ sửa dữ liệu, KHÔNG dựng lại UI (tránh cướp focus/nháy).
 let bgMode = false;
 function opUI() {
+  prunePageOcrEvidence(activePage(),state.settings);
   if (bgMode) return;
   renderOverlay();
   renderRegionsList();
@@ -3368,6 +3371,7 @@ els.overlay.addEventListener("pointerdown", (e) => {
 });
 
 function syncQuadBbox(r) {
+  clearOcrEvidence(r);
   const b = regionBounds(r);
   r.x = Math.round(b.x);
   r.y = Math.round(b.y);
@@ -3461,7 +3465,10 @@ window.addEventListener("pointermove", (e) => {
     const cy = r.y + r.h / 2;
     let ang = (Math.atan2(p.y - cy, p.x - cx) * 180) / Math.PI + 90;
     ang = e.shiftKey ? Math.round(ang / 15) * 15 : Math.round(ang);
-    r.rot = ((ang + 180) % 360) - 180;
+    const rotation=((ang + 180) % 360) - 180;
+    if(rotation!==r.rot)clearOcrEvidence(r);
+    r.rot = rotation;
+    prunePageOcrEvidence(activePage(), state.settings);
     renderOverlay();
     e.preventDefault();
     return;
@@ -3502,6 +3509,10 @@ window.addEventListener("pointermove", (e) => {
     r.h = Math.round(nh);
     r.x = Math.round(ncx - nw / 2);
     r.y = Math.round(ncy - nh / 2);
+  }
+  if(r.x!==drag.orig.x||r.y!==drag.orig.y||r.w!==drag.orig.w||r.h!==drag.orig.h) {
+    clearOcrEvidence(r);
+    prunePageOcrEvidence(activePage(), state.settings);
   }
   positionBox(drag.boxEl, r, s);
   refreshSinglePanePreview(r, s);
@@ -4105,6 +4116,7 @@ function renderFields() {
   });
   on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
+    if(r.source!==e.target.value)clearOcrEvidence(r);
     r.source = e.target.value;
     if (r.manual === true) {
       revalidateRegion(r);
@@ -4277,10 +4289,13 @@ function renderFields() {
     schedulePersist();
   });
   on("#fldRot", "input", (e) => {
-    r.rot = Number(e.target.value) || 0;
+    const rotation=Number(e.target.value)||0;
+    if(rotation!==r.rot)clearOcrEvidence(r);
+    r.rot = rotation;
     refresh();
   });
   on("#fldQuad", "change", (e) => {
+    clearOcrEvidence(r);
     if (e.target.checked) {
       r.shape = "quad";
       r.quad = rectCorners(r);
@@ -4503,8 +4518,8 @@ function assignWordsToRegions(regions, words, onAssign = null) {
       .map((l) => joinLine(l.words.sort((a, b) => a.x - b.x)))
       .join("\n")
       .trim();
-    if (onAssign) onAssign(r, source);
-    else r.source = source;
+    if (onAssign) onAssign(r, source, inBox);
+    else { if(r.source!==source)clearOcrEvidence(r); r.source = source; }
   }
 }
 
@@ -4526,10 +4541,15 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
     setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
     return;
   }
+  const startImageBlob=page.imageBlob;
   const { img } = await getPageImage(page);
   if (canPublish && !canPublish()) return false;
   const lang = els.ocrLang.value;
   const mode = state.settings.ocrMode || "region";
+  const ocrSettings={ocrLang:lang,ocrMode:mode};
+  const decodedWidth=img.naturalWidth||img.width,decodedHeight=img.naturalHeight||img.height;
+  const contextFor=r=>page.imageBlob===startImageBlob&&decodedWidth===page.width&&decodedHeight===page.height
+    ?captureOcrContext(page,r,ocrSettings):null;
   setBusy(true);
   try {
     let fontMatchCount = 0;
@@ -4543,8 +4563,14 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
         try {
           if (canPublish && !canPublish()) return false;
           if (missingOnly && !needsAutoOcr(r)) continue;
-          const source = await ocrCanvas(img, { x: r.x, y: r.y, w: r.w, h: r.h }, { lang, padding: 8 });
-          results.set(r, source);
+          const context=contextFor(r);
+          const result=await ocrCanvas(img,{x:r.x,y:r.y,w:r.w,h:r.h},{lang,padding:8,returnGeometry:true});
+          // Text-only callers and geometry failures retain the OCR text,
+          // without any cleanup authority.
+          const source=typeof result==="string"?result:result.text;
+          const evidence=context&&result?.imageWidth===decodedWidth&&result?.imageHeight===decodedHeight
+            ?await prepareOcrEvidence(context,source,result):null;
+          results.set(r,{source,context,evidence});
         } catch {
           failed++; // giữ nguyên văn cũ nếu lỗi
         }
@@ -4552,7 +4578,7 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
       }
       if (canPublish && !canPublish()) return false;
       const stagedFonts = autoFontEnabled(state.settings)
-        ? [...results].map(([region, source]) => ({
+        ? [...results].map(([region, {source}]) => ({
           region,
           copy: { ...region, source, style: { ...region.style } },
         })) : [];
@@ -4571,7 +4597,8 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
       }
       // Publish OCR text and the already-computed style atomically after the
       // final stale-input check; canPublish compares against pre-OCR inputs.
-      for (const [region, source] of results) region.source = source;
+      for (const [region, {source,context,evidence}] of results)
+        publishOcrSource(page,region,state.settings,context,source,evidence);
       fontMatchCount = fontMatches.length;
       applyFontMatches(fontMatches);
       if (failed) {
@@ -4581,16 +4608,29 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
         return false;
       }
     } else {
-      const { words } = await recognize(img, {
+      const contexts=new Map(page.regions.map(region=>[region,contextFor(region)]));
+      const {words,wordStatus}=await recognize(img,{
         lang,
         onProgress: ({ phase, ratio }) => setStatus(`OCR (${phase})… ${Math.round(ratio * 100)}%`, true),
       });
       if (canPublish && !canPublish()) return false;
       const targetRegions = missingOnly ? page.regions.filter(needsAutoOcr) : page.regions;
       const assignments = new Map();
-      assignWordsToRegions(targetRegions, words, (region, source) => assignments.set(region, source));
+      assignWordsToRegions(targetRegions,words,(region,source,regionWords)=>{
+        assignments.set(region,{source,regionWords,context:contexts.get(region)});
+      });
+      for(const assignment of assignments.values()){
+        if(canPublish&&!canPublish())return false;
+        // Existing text assignment remains unchanged. Optional geometry
+        // must never claim word boxes with ambiguous region assignment.
+        const unique=assignment.regionWords.every(word=>
+          page.regions.filter(region=>containsPoint(region,center(word))).length===1);
+        assignment.evidence=unique?await prepareOcrEvidence(assignment.context,assignment.source,{
+          words:assignment.regionWords,wordStatus,map:pageOcrMap(decodedWidth,decodedHeight),
+        }):null;
+      }
       const stagedFonts = autoFontEnabled(state.settings)
-        ? [...assignments].map(([region, source]) => ({
+        ? [...assignments].map(([region, {source}]) => ({
           region,
           copy: { ...region, source, style: { ...region.style } },
         })) : [];
@@ -4607,7 +4647,8 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
         }));
       }
       if (canPublish && !canPublish()) return false;
-      for (const [region, source] of assignments) region.source = source;
+      for (const [region, {source,context,evidence}] of assignments)
+        publishOcrSource(page,region,state.settings,context,source,evidence);
       fontMatchCount = fontMatches.length;
       applyFontMatches(fontMatches);
     }
@@ -5102,7 +5143,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
         completed++;
         continue;
       }
-      if (update.source && !(r.source || "").trim()) r.source = update.source;
+      if (update.source && !(r.source || "").trim()) { clearOcrEvidence(r); r.source = update.source; }
       const profileMeta = update.meta ? normalizeProfileMetadata(update.meta, state.translationProfile) : {};
       if (!r.assignmentConfirmed && (profileMeta.speakerId || profileMeta.listenerId)) {
         r.speakerId = profileMeta.speakerId || r.speakerId || "";
@@ -8102,6 +8143,7 @@ function wire() {
     persistSoon();
   });
   els.ocrLang.addEventListener("change", () => {
+    if(state.settings.ocrLang!==els.ocrLang.value)clearProjectOcrEvidence(state);
     state.settings.ocrLang = els.ocrLang.value;
     persistSoon();
   });
@@ -8114,6 +8156,7 @@ function wire() {
     const src = els.transDir.value.split("-")[0];
     const map = { en: "eng", vi: "vie" };
     if (map[src] && els.ocrLang.value !== map[src]) {
+      clearProjectOcrEvidence(state);
       els.ocrLang.value = map[src];
       state.settings.ocrLang = map[src];
     }
@@ -8124,7 +8167,9 @@ function wire() {
     persistSoon();
   });
   els.ocrModeRegion.addEventListener("change", () => {
-    state.settings.ocrMode = els.ocrModeRegion.checked ? "region" : "page";
+    const mode=els.ocrModeRegion.checked?"region":"page";
+    if(state.settings.ocrMode!==mode)clearProjectOcrEvidence(state);
+    state.settings.ocrMode = mode;
     persistSoon();
   });
   els.autoFontToggle?.addEventListener("change", () => {

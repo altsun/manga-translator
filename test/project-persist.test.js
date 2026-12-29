@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { snapshotOcrRegions, admitProjectOcrEvidence } from "../src/ocr-evidence.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -85,7 +86,7 @@ function tab(db, script = storage) {
   return runInNewContext(script + "\n({persist, restore})", {
     indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
     normalizeKeepOriginal, defaultTranslationProfile, normalizeTranslationProfile,
-    normalizeTypographyMetadata, migrateRegionTypographyPolicy,
+    normalizeTypographyMetadata, migrateRegionTypographyPolicy, snapshotOcrRegions, admitProjectOcrEvidence,
   });
 }
 const fixture = { meta: { name: "initial", order: ["a"] }, pages: { a: { id: "a" } } };
