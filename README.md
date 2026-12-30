@@ -148,6 +148,7 @@ Thanks to contributors whose pull requests have been merged into `fork-main`:
 
 <!-- agent-ops:contributors:acknowledged-ids=203031792,343280189 -->
 <!-- agent-ops:contributors:start -->
+- [@ziYou-cc](https://github.com/ziYou-cc) ([#117](https://github.com/altsun/manga-translator/pull/117)) <!-- contributor-id:225318095 -->
 <!-- agent-ops:contributors:end -->
 
 ## License
