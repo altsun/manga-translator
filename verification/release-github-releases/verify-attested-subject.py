@@ -190,9 +190,22 @@ def owner_context(env):
             env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") != "true")
 
 
+def require_hosted_runtime():
+    # The live pinned gh invoker requires POSIX resource limits. Context
+    # rejection and portable parser fixtures do not import that runtime.
+    need(os.name == "posix", "Unsupported hosted runtime")
+    try:
+        runtime = load("github_release_runtime", PUBLISHER / "prepare-runtime.py")
+    except ImportError:
+        raise BridgeError("Unsupported hosted runtime") from None
+    limiter = getattr(runtime, "resource", None)
+    need(callable(getattr(limiter, "setrlimit", None)) and hasattr(limiter, "RLIMIT_FSIZE"),
+         "Unsupported hosted runtime")
+    return runtime
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    runtime = load("github_release_runtime", PUBLISHER / "prepare-runtime.py")
     env = os.environ
     env_sha = env.get("SOURCE_SHA")
     env_run = env.get("ORIGINAL_RUN_ID")
@@ -208,6 +221,7 @@ def main(argv=None):
          int(env_run) <= 9007199254740991 and
          isinstance(env.get("GH_TOKEN"), str) and 16 <= len(env["GH_TOKEN"]) <= 4096,
          "Unsupported hosted bridge context")
+    runtime = require_hosted_runtime()
     request_path, binary_sha = parse_args(argv)
     runner = Path(env["RUNNER_TEMP"]).resolve()
     need(request_path.is_relative_to(runner) and

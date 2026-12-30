@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import sys
+import types
 from pathlib import Path
 from unittest.mock import patch
 
@@ -52,7 +53,7 @@ mutations = [
     ("MANGA_RELEASE_GITHUB_RELEASE_ENABLED", "true"),
 ]
 negatives = positives = 0
-for name, gate in (("verify-receipt-transport", "require_hosted_limiter"), ("verify-attested-subject", "parse_args")):
+for name, gate in (("verify-receipt-transport", "require_hosted_limiter"), ("verify-attested-subject", "require_hosted_runtime")):
     m = load(name)
     def probe(env):
         with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", [name, "fixture"]),                 patch.object(m, gate, side_effect=Reached("synthetic boundary")) as sentinel:
@@ -84,5 +85,68 @@ for name, gate in (("verify-receipt-transport", "require_hosted_limiter"), ("ver
     namespace = {"__file__": str(ROOT / (name + ".py")), "__name__": "mutant"}
     exec(compile(text.replace(anchor, "True"), "<synthetic-mutant>", "exec"), namespace)
     need(namespace["owner_context"]({**owner, "MANGA_RELEASE_OWNER_OBSERVATION_ENABLED": "false"}))
+# Actual subject entry must refuse unsupported runtime before request paths,
+# source Git or provider calls, even for otherwise valid owner context.
+subject = load("verify-attested-subject")
+runtime_negative = runtime_positive = runtime_mutants = 0
+def runtime_probe(module, platform, loader, expected_loader, expected_reason=None):
+    global runtime_negative, runtime_positive
+    with patch.dict(os.environ, owner, clear=True), patch.object(module.os, "name", platform), \
+            patch.object(module, "load", side_effect=loader) as runtime_load, \
+            patch.object(module, "parse_args", side_effect=Reached("request boundary")) as request:
+        try:
+            module.main([])
+        except Reached:
+            need(expected_reason is None and request.call_count == 1)
+            runtime_positive += 1
+        except ValueError as err:
+            need(expected_reason is not None and str(err) == expected_reason and request.call_count == 0)
+            runtime_negative += 1
+        else:
+            raise RuntimeError("unexpected runtime acceptance")
+        need(runtime_load.call_count == expected_loader)
+for platform in ("nt", "unsupported"):
+    runtime_probe(subject, platform, RuntimeError("must not load runtime"), 0, "Unsupported hosted runtime")
+def missing_loader(*args):
+    raise ImportError("synthetic missing resource")
+runtime_probe(subject, "posix", missing_loader, 1, "Unsupported hosted runtime")
+runtime_probe(subject, "posix", lambda *args: types.SimpleNamespace(), 1, "Unsupported hosted runtime")
+runtime_probe(subject, "posix", lambda *args: types.SimpleNamespace(resource=types.SimpleNamespace(RLIMIT_FSIZE=1)), 1, "Unsupported hosted runtime")
+runtime_probe(subject, "posix", lambda *args: types.SimpleNamespace(resource=types.SimpleNamespace(setrlimit=lambda *a:None)), 1, "Unsupported hosted runtime")
+runtime_probe(subject, "posix", lambda *args: types.SimpleNamespace(resource=types.SimpleNamespace(setrlimit=lambda *a:None,RLIMIT_FSIZE=1)), 1)
+# Native platform witness: on Windows do not patch os.name, prove host refuses
+# before runtime import/paths. On POSIX verify actual local runtime import and
+# real resource module capabilities without invoking gh or opening request.
+native_platform = os.name
+if native_platform != "posix":
+    with patch.dict(os.environ,owner,clear=True), patch.object(subject,"load",side_effect=RuntimeError("native unsupported load")) as loader, \
+            patch.object(subject,"parse_args",side_effect=RuntimeError("native unsupported path")) as path:
+        try:subject.main([])
+        except ValueError as err:need(str(err)=="Unsupported hosted runtime" and not loader.called and not path.called)
+        else:raise RuntimeError("native unsupported platform accepted")
+    runtime_negative += 1
+else:
+    runtime = subject.require_hosted_runtime()
+    need(callable(runtime.resource.setrlimit) and hasattr(runtime.resource,"RLIMIT_FSIZE"))
+    runtime_positive += 1
+
+source_text = (ROOT / "verify-attested-subject.py").read_text()
+for anchor,replacement,platform,loader in [
+    ('need(os.name == "posix", "Unsupported hosted runtime")','pass',"nt",
+     lambda *a:types.SimpleNamespace(resource=types.SimpleNamespace(setrlimit=lambda *a:None,RLIMIT_FSIZE=1))),
+    ('need(callable(getattr(limiter, "setrlimit", None)) and hasattr(limiter, "RLIMIT_FSIZE"),\n         "Unsupported hosted runtime")','pass',"posix",
+     lambda *a:types.SimpleNamespace()),
+]:
+    need(source_text.count(anchor)==1)
+    ns={"__name__":"runtime-mutant","__file__":str(ROOT/"verify-attested-subject.py")}
+    exec(compile(source_text.replace(anchor,replacement),"<runtime-mutant>","exec"),ns)
+    # Functions' globals remain in ns; intercept only intended loader and
+    # path seam in that namespace, no actual provider invocation.
+    with patch.dict(os.environ,owner,clear=True), patch.object(ns["os"],"name",platform), \
+            patch.dict(ns,{"load":loader,"parse_args":lambda *a:(_ for _ in ()).throw(Reached("mutant request"))}):
+        try:ns["main"]([])
+        except Reached:runtime_mutants+=1
+        else:raise RuntimeError("runtime mutant not distinguished")
 print(json.dumps({"ownerBridgeEntryPositive": positives, "ownerBridgeEntryNegative": negatives,
-                  "ownerContextMutants": 2, "providerCalls": 0}, sort_keys=True))
+                  "ownerContextMutants": 2, "runtimeNegative":runtime_negative, "runtimePositive":runtime_positive,
+                  "runtimeMutants":runtime_mutants, "nativePlatform":native_platform, "providerCalls": 0}, sort_keys=True))

@@ -158,3 +158,40 @@ Linux Node v24.24.0/Python 3.12.16, exact candidate:
   Includes installed receipt producer/reader/transport and owner observation
   checks, no live provider/production. Full npm formal and Windows-native
   acceptance are not claimed here.
+
+### Windows portable owner context correction (PR #116)
+
+Exact preceding PR `b09238ef562f20f97f83354d4f11c18dd07998ff`, tree
+`5a88501aaf448ffe08d262696354cb11bdd56334`: Windows CI
+52670169518/job 162999261440 failed the new owner bridge entry checker before
+its interception seam, importing POSIX-only `resource` in
+`prepare-runtime.py:15`. Reproduced on native Windows Python 3.12.0
+with `python -B verification/release-github-releases/check-owner-bridge-context.py`,
+exit 1, identical ModuleNotFoundError. This is not a transient provider fault.
+
+The actual subject verifier now first admits exact hosted context, then
+requires the real POSIX runtime and actual resource capability before parsing
+a request path, Git reads or constructing its pinned gh invoker.
+Unsupported platform, missing resource import or either required limiter
+capability explicitly HOLD. Existing `prepare-runtime.py` bytes,
+`resource.setrlimit(resource.RLIMIT_FSIZE, ...)` and its genuine supported
+Linux verification are unchanged. The synthetic positive context probe
+intercepts the runtime-admission boundary; it does not fabricate a hosted
+runner, weaken the limiter, call gh, or skip the Windows test. The actual
+unsupported native entry witness proves zero runtime loader/request path
+access on Windows. POSIX native witness imports the real local runtime and
+checks limiter capabilities without invoking gh.
+
+Independent literal context tests remain 2 positive, 28 negative, 2 omission
+mutants. Added real runtime-entry probes: 6 negative controls across unsupported
+platform/import/missing capabilities, one supported synthetic seam, native
+platform-specific witness (Windows additional rejection; POSIX additional
+positive) and 2 actual omitted-guard mutation witnesses. Normal and `-O`
+receipts must be byte-identical on each platform (platform-specific counts
+are deliberately distinct). Linux Python 3.12.16 both modes exit 0:
+runtimeNegative=6, runtimePositive=2, runtimeMutants=2; complete ordinary
+`env -i PATH="$PATH" HOME=/tmp LC_ALL=C node --test` 360/360, zero fail/skip.
+Native Windows post-fix acceptance is a separate exact-source supplemental
+receipt; no actual hosted provider, original release, static build or full
+formal claim from these tests. No active workflow, permissions, version,
+package files, original Pages architecture or writer/flag change.
