@@ -141,6 +141,10 @@ Cảm ơn những người đóng góp có pull request đã được hợp nh�
 - [@jinshanshan1237](https://github.com/jinshanshan1237) — tài liệu về chất lượng preview và xuất PNG gốc ([#98](https://github.com/altsun/manga-translator/pull/98)).
 - [@YousufJumani](https://github.com/YousufJumani) — tài liệu phím tắt trình biên tập bằng tiếng Anh và tiếng Việt, cùng kiểm thử tự động viết hoa chữ Hy Lạp/Cyrillic ([#101](https://github.com/altsun/manga-translator/pull/101), [#107](https://github.com/altsun/manga-translator/pull/107)).
 
+<!-- agent-ops:contributors:acknowledged-ids=203031792,343280189 -->
+<!-- agent-ops:contributors:start -->
+<!-- agent-ops:contributors:end -->
+
 ## Giấy phép
 
 MIT — xem [LICENSE](./LICENSE).
