@@ -10,6 +10,166 @@ default. Existing version-only release commits and the existing attested
 `manga-static.tar` artifact remain the only release source; the publisher never
 rebuilds or signs the application again.
 
+## Census tag discriminator correction
+
+Independent L4 review of staged tree
+`62bd995d405e982f0482f1c983e679a635de627d` reproduced another false absent:
+a malformed blank tag name with a valid release ID and draft boolean was
+silently classified as unrelated. All census discriminator rows now require
+valid nonempty short Git tag ref syntax before filtering, not SemVer.
+Reject whitespace, control/format or unpaired surrogate, forbidden ref
+characters, repeated dot, reflog syntax, leading/trailing/double slash,
+dot-leading components, .lock-suffix components and trailing dot. Lone @
+and additional Unicode controls/whitespace are deliberately conservative
+safe refusals even where a full refs/tags/... name could be accepted by Git.
+Unrelated valid non-SemVer tags remain admissible; malformed unrelated
+entries cannot establish absence or completion.
+
+Literal synthetic actual-adapter controls: seven legitimate unrelated tag
+names including path, prerelease, Unicode and non-SemVer (actual maintenance
+window success), 28 malformed string controls in **both** executors, plus
+one malformed second-page control in each executor: 58 zero-write executions.
+Actual omission mutant reverting to typeof-only reproduces unsafe first POST
+in both legacy and window executors. Existing pagination and maintenance-window
+checks preserved. Linux exact focused wrapper 10/10, no actual provider/remote
+calls, no active workflow or live authority. Conservative syntactically
+unfamiliar tag refusal may be a false-negative HOLD; no claim of production
+provider spelling frequencies. Native Windows/full formal NOT RUN. Reference:
+[git check-ref-format](https://git-scm.com/docs/git-check-ref-format).
+
+## Complete bounded pagination correction
+
+Independent L4 review of staged tree
+`7c61ac09e50fc7e370a24f598c361c695a646eca` reproduced false absence when
+a short release page advertised Link next and a later page held the exact
+draft. The adapter now retains the Link header and validates every relation
+against the fixed /releases endpoint, exact named repository or official
+numeric alias 1469579118, and only page/per_page=100. Link is metadata only;
+the subsequent request is constructed locally with fixed repository path and
+page+1, never a URL from a header. Accept both query orders, unique
+next/prev/first/last relations, contiguous next, exact prev/first, stable last
+bound. Malformed/mixed/duplicate relation, unknown host/path/repository,
+wrong query, loop/skip, contradictory last, duplicate release ID, empty
+continuation, or >10 pages refuse. A full terminal page without clear short
+terminal evidence conservatively refuses (possible false-negative safe HOLD).
+Short terminal no-next is admitted only with consistent prior last evidence.
+Count alone cannot end a short page with next. Single-page asset listings
+refuse **any** Link (even an unfamiliar continuation); neither exact approval
+history nor job census accepts an unexpected Link. No provider-specific
+pagination completeness is claimed beyond the documented header contract.
+
+Actual fake REST controls: two complete multi-page positives (short/full
+first page), hidden exact draft on second page prevents any write in both
+legacy transaction and maintenance-window executor, 31 pagination/approval
+negatives, two asset continuation refusals (existing release and after draft
+creation before upload), two actual source mutations: ignoring Link reproduces
+unsafe first POST, ignoring asset continuation falsely verifies existing
+incomplete release. Same-length actual draft bytes, owner window and previous
+verification controls preserved. Re-run the existing
+`node --test test/release-github-releases.test.js`; Linux actual 10/10.
+No actual provider, hosted acceptance or Windows full verification; existing
+hard HOLD and inactive workflow remain unchanged. Official reference:
+[REST API pagination](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api).
+
+## One-time operational maintenance window (inactive; hard HOLD)
+
+Reviewed base is merged fork-main `dd7d581a3b1edeadc67fd941b6bea3a289a303bb`,
+exact content tree `b0d1467ccdf67c48fb7352343f428a7bb5269f54`. Local candidate
+uses the retained identical V6 tree, not the Windows checkout or a fresh
+merge commit object. No active workflow, version, release, tag, production,
+provider, settings or credentials changed.
+
+The one-shot executor is separate and never invoked by hosted runPublish;
+EXCLUSIVE_WRITER_UNVERIFIED stays in force. GitHub permits push-capable release
+writers; tag rules, matching-workflow concurrency and protected environment
+review are not release-object atomic snapshot-and-publish. Immutable releases
+protect tag and asset bytes only after publication. Identical preflight
+observations cannot exclude a hidden concurrent writer. The explicit receipt
+is an operational maintenance-window residual-risk decision, not hard
+exclusion or cryptographic signature.
+
+Canonical bounded receipt bytes bind independently configured owner and
+environment IDs, separately observed writer ID, repo, source SHA/tree and
+version/tag, original workflow/run/attempt/artifact ID and transport/subject
+digest, served receipt digest, downstream workflow ID/path/run/attempt/publish
+job, nonce and exact three operations, with a maximum 15-minute window.
+Approval comment is exactly `manga-release-window-v1 sha256:<digest>`.
+The separate read-only adapter observes fixed run, jobs, approval history
+twice, jobs and run again, exact owner numeric ID and environment name/ID,
+one approved row and exact digest, one successful prepare and one in-progress
+publish job, exact run attempt1. Foreign, duplicate, missing, changing or
+ambiguous rows refuse. The API does not independently bind approval history
+to attempt or provide a cryptographic immutable approval receipt; attempt1 is
+observed on both sides. Digest ties the independently approved comment to
+canonical bytes; never trust receipt bytes or owner IDs supplied by a caller
+alone. No approval API writes, no self-issued authorization, no actual token.
+
+The test-only reservation uses a shared in-memory Map, one repository/tag
+scope, exact receipt hash and claim identity. Concurrent reservation, changed
+nonce/scope, unknown reservation ACK refuse. This is **not cross-run durable
+CAS**. The smallest practical future operational bridge is one explicitly
+approved protected environment run/attempt1 and exact dedicated publish job,
+single invocation of reviewed code, no retries/reruns or second authority
+after unknown outcome, owner-controlled maintenance window, complete observable
+writer census. Cross-run durability and actual one-invocation platform
+authority are unverified. No permanent claim ref implemented. If durable
+cross-run reservation is insisted on, a protected create-only Git ref is a
+separate design, extra authorized permanent write and rules/trigger proof;
+ordinary 422 is not an unambiguous conflict. Do not weaken protection.
+The actual trust, identity, reservation and one-time owner risk-approval
+bridges remain HOLD. A future owner-approved canonical receipt delivery
+may use temporary nonsecret protected-environment input checked against exact
+approval comment digest, or separately reviewed bounded canonical JSON in
+approval comment; neither is configured.
+
+Both inactive downstream jobs now explicitly refuse rerun attempts; no new
+flags/permissions or active workflow. Root observed fork-main is default;
+recheck current default equals exact release SHA at every gate. Workflow diffs
+relative to default can require Workflows:write, which GITHUB_TOKEN cannot
+receive. Keep narrow existing token design, never bypass denied access or
+broaden credentials without separate approval and demonstrated need.
+
+Operational sequence requires separate approval for original receipt producer
+job permissions and workflow activation, then one valid new version-only
+release commit, exact successful original CI/build/attest/publish, exact signed
+served baseline receipt and original attested TAR bytes independently verified.
+Do not fabricate historical .118 receipt, rebuild or re-sign TAR, change Pages
+or automatically rollback. Owner approves exact canonical receipt digest for
+one downstream run and limited window only, after independently verifying scope
+and observable writer inventory. Hard exclusive gate is not relaxed by current
+candidate. In a later separately approved implementation, reobserve authority
+and state before each max-three release mutation: create exact draft, upload
+original TAR, publish exact ID. Before upload require terminal draft-inclusive
+census with exact empty draft. Before publish require same draft/asset IDs,
+terminal census and actual downloaded bytes matching original TAR digest/size.
+After publish require exact immutable release, exact tag commit, matching
+census, same asset ID and downloaded bytes twice. Existing exact immutable
+release returns read-only zero-write result. Any mismatch, ambiguous ACK or
+expired authorization HOLD; no auto-retry/recreate/overwrite/delete/rollback.
+If Pages succeeds but receipt fails, stop and reconcile; no repeated deploy.
+
+Rerun Linux Node24: `node --test test/release-github-releases.test.js`.
+Existing 4096 admission worlds FP/FN0 and 45 source +22 workflow mutants;
+new actual fake REST executor positive, read-only exact replay, 74 independent
+negative controls, one concurrent reservation, all three uncertain mutation
+ACKs and late expiry/source/competitor refusals, five actual executor and
+three actual approval-source mutants. Same-length changed draft bytes
+refuse before PATCH; omission mutation permits fake PATCH and final verification
+still fails, distinguishing prepublish safety from postpublish readback.
+Synthetic positive executes exactly 60 approval GETs; no global wire limit
+claimed. Hosted approval API behavior and live authority/worker identity are
+unverified; native Windows/full formal NOT RUN on this candidate. Prior formal
+registry refusal not retried. No provider calls or real release writes.
+
+Official refs: [release API](https://docs.github.com/en/rest/releases/releases),
+[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases),
+[tag rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets),
+[approval history](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run),
+[environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments),
+[reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+[workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
+[create reference](https://docs.github.com/en/rest/git/refs#create-a-reference).
+
 ## V5 Windows CI portability correction
 
 Hosted Windows CI on PR #114 HEAD
