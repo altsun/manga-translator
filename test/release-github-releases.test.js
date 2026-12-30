@@ -37,13 +37,17 @@ test('staged GitHub Release workflow, handoff and original-run observation', () 
   run(process.execPath, ['verification/release-github-releases/check-workflow.mjs']);
 });
 
-test('staged GitHub Release workflow remains outside active workflows in this local patch', () => {
+test('GitHub Release writer remains staged and installed read-only observer matches review', () => {
   const staged = readFileSync(
     new URL('../verification/release-github-releases/release-github-release.yml', import.meta.url),
     'utf8');
   assert.match(staged, /workflow_run:/u);
   assert.equal(existsSync(new URL('../.github/workflows/release-github-release.yml', import.meta.url)), false);
-  assert.equal(existsSync(new URL('../.github/workflows/release-owner-observation.yml', import.meta.url)), false);
+  const observerActive = new URL('../.github/workflows/release-owner-observation.yml', import.meta.url);
+  const observerStaged = new URL('../verification/release-github-releases/release-owner-observation.staged.yml', import.meta.url);
+  assert.equal(existsSync(observerActive), true);
+  assert.equal(readFileSync(observerActive,'utf8').replaceAll('\r\n','\n'),
+    readFileSync(observerStaged,'utf8').replaceAll('\r\n','\n'));
 });
 
 test('attested subject bridge synthetic positive and negative controls (normal and -O)', t => {
