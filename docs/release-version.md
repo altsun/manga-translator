@@ -101,6 +101,19 @@ No new credential, environment configuration, production change or version
 bump is performed by this PR. Offline evidence is not hosted production
 acceptance.
 
+A separate staged local GitHub Releases publisher and English activation
+runbook are under
+[verification/release-github-releases](../verification/release-github-releases/README.md).
+It reuses the existing version-only qualification, dual exact push-CI and
+attested-artifact automation without rebuilding, but its workflow is staged
+outside `.github/workflows`, disabled by default and not activated by this
+local patch. It performs no version bump, Git tag/ref write, release
+publication, Cloudflare change or production action. Its runbook includes the
+exact acceptance checklist and safe rollback/reconciliation plan. Historical successful workflow
+selection is not proof of the actual served baseline. The default staged
+entry point holds until a separately approved immutable original-run
+served-baseline receipt adapter exists; no past receipts may be invented.
+
 [Cloudflare Pages Direct Upload CI](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)
 [Cloudflare Pages branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/)
 
