@@ -449,6 +449,89 @@ function checkOwnerWorkflow(yaml){
   assert.match(yaml,/vars\.MANGA_RELEASE_GITHUB_RELEASE_ENABLED != 'true'/u);
 }
 checkOwnerWorkflow(ownerYaml);
+// Installation is exact reviewed bytes, not a freshly edited active workflow.
+// Checkout CRLF is the only normalization. The SHA of the staged file above
+// is an independent frozen literal, not derived from active bytes.
+const installedOwnerRaw=readFileSync(new URL('../../.github/workflows/release-owner-observation.yml',import.meta.url),'utf8');
+function checkInstalledOwner(active,staged){
+  assert.equal(typeof active,'string','installed observer missing');
+  assert.equal(typeof staged,'string','reviewed observer missing');
+  const normalized=active.replaceAll('\r\n','\n');
+  const reviewed=staged.replaceAll('\r\n','\n');
+  checkOwnerWorkflow(reviewed);
+  assert.equal(normalized,reviewed,'installed observer differs from reviewed bytes');
+  checkOwnerWorkflow(normalized);
+}
+checkInstalledOwner(installedOwnerRaw,ownerYaml);
+const crlfOwner=ownerYaml.replaceAll('\n','\r\n');
+checkInstalledOwner(crlfOwner,ownerYaml);
+checkInstalledOwner(ownerYaml,crlfOwner);
+checkInstalledOwner(crlfOwner,crlfOwner);
+let installationNegatives=0;
+for(const [active,staged] of [
+  [null,ownerYaml],[ownerYaml,null],[ownerYaml.replace('contents: read','contents: write'),ownerYaml],
+  [ownerYaml.replace("vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED == 'true'","true"),ownerYaml],
+  [ownerYaml.replace('digest-mismatch: error','digest-mismatch: warn'),ownerYaml],
+  [ownerYaml+'\r',ownerYaml],
+  [ownerYaml.replace('contents: read','contents: write'),ownerYaml.replace('contents: read','contents: write')],
+  [ownerYaml,ownerYaml.replace("vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'","true")],
+]){
+  assert.throws(()=>checkInstalledOwner(active,staged));installationNegatives++;
+}
+// Exact extracted condition screen, with an independently enumerated expected
+// admission oracle over the closed finite facts (no eval of workflow input).
+const expectedFacts=[
+  "github.run_attempt == 1",
+  "github.event_name == 'workflow_run'",
+  "github.event.action == 'completed'",
+  "github.repository_id == '1469579118'",
+  "github.event.repository.private == false",
+  "github.event.workflow_run.event == 'push'",
+  "github.event.workflow_run.head_branch == 'fork-main'",
+  "github.event.workflow_run.head_repository.id == '1469579118'",
+  "github.event.workflow_run.path == '.github/workflows/release-attestation.yml'",
+  "github.event.workflow_run.run_attempt == 1",
+  "github.event.workflow_run.conclusion == 'success'",
+  "vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED == 'true'",
+  "vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'",
+  "vars.MANGA_RELEASE_GITHUB_RELEASE_ENABLED != 'true'",
+];
+const actualCondition=/    if: >-\n([\s\S]*?)\n    runs-on:/u.exec(installedOwnerRaw.replaceAll('\r\n','\n'))?.[1];
+assert.ok(actualCondition);
+const actualFacts=actualCondition.split('&&').map(s=>s.trim());
+assert.deepEqual(actualFacts,expectedFacts);
+function evaluateFacts(facts,state){
+  return facts.every(f=>state.get(f)===true);
+}
+let ownerWorlds=0,ownerAdmitted=0,ownerFp=0,ownerFn=0;
+for(let bits=0;bits<2**expectedFacts.length;bits++){
+  const state=new Map(expectedFacts.map((fact,i)=>[fact,Boolean(bits&(1<<i))]));
+  const literalExpected=bits===16383; // all 14 independently enumerated exact facts
+  const outcome=evaluateFacts(actualFacts,state);
+  ownerWorlds++;ownerAdmitted+=Number(outcome);
+  ownerFp+=Number(outcome&&!literalExpected);ownerFn+=Number(!outcome&&literalExpected);
+}
+assert.deepEqual([ownerWorlds,ownerAdmitted,ownerFp,ownerFn],[16384,1,0,0]);
+let conditionOmissionWitnesses=0;
+for(const fact of expectedFacts){
+  const state=new Map(expectedFacts.map(f=>[f,f!==fact]));
+  assert.equal(evaluateFacts(actualFacts,state),false);
+  assert.equal(evaluateFacts(actualFacts.filter(f=>f!==fact),state),true);
+  conditionOmissionWitnesses++;
+}
+// Absent flags are not true. Writer absent satisfies != true but cannot
+// by itself authorize observation. Explicit truth only; no provider call.
+let flagWorlds=0,flagAdmitted=0;
+for(const observer of [undefined,'false','true'])for(const receipt of [undefined,'false','true'])for(const writer of [undefined,'false','true']){
+  const state=new Map(expectedFacts.map(f=>[f,true]));
+  state.set(expectedFacts[11],observer==='true');state.set(expectedFacts[12],receipt==='true');state.set(expectedFacts[13],writer!=='true');
+  const expected=observer==='true'&&receipt==='true'&&(writer===undefined||writer==='false');
+  const actual=evaluateFacts(actualFacts,state);
+  assert.equal(actual,expected);flagWorlds++;flagAdmitted+=Number(actual);
+}
+assert.deepEqual([flagWorlds,flagAdmitted],[27,2]);
+console.log(JSON.stringify({ownerInstalledParity:4,installationNegatives,ownerWorlds,ownerAdmitted,ownerFp,ownerFn,
+ conditionOmissionWitnesses,flagWorlds,flagAdmitted,actualWorkflowExecution:'NOT RUN',providerCalls:0}));
 for(const [from,to] of [
   ['contents: read','contents: write'],['attestations: read','attestations: write'],
   ["github.event.workflow_run.run_attempt == 1","github.event.workflow_run.run_attempt >= 1"],

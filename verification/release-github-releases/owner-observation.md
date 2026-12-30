@@ -195,3 +195,51 @@ Native Windows post-fix acceptance is a separate exact-source supplemental
 receipt; no actual hosted provider, original release, static build or full
 formal claim from these tests. No active workflow, permissions, version,
 package files, original Pages architecture or writer/flag change.
+
+### Proposed read-only observer installation (no activation)
+
+Exact fresh base `f99d8250e233ff42012bcbe6ed16484282706364`, tree
+`510f55383ebeb0bbe81b89cc5098f8013da50155`. This local candidate copies
+only the exact previously reviewed staged read-only observer verbatim into
+`.github/workflows/release-owner-observation.yml`; both SHA-256
+`594b457e9c1e4007d555632597dc62171aff6eece08d2c711c0f697e036cd2f6`.
+The staged writer remains absent from active workflows and hard HOLD.
+No original release workflow, runtime, permissions, version, package metadata,
+Cloudflare or provider changes. The observer's only permissions remain read,
+and it has no id-token or secrets. Fresh read-only setting observation: existing
+Pages AUTOMATION flag true (unchanged); receipt, owner observation and GitHub
+Release writer flags absent. These actual settings were read only and must be
+reverified at any proposed merge/activation. No hosted workflow was executed
+by this preparation.
+
+Independent actual `check-workflow.mjs` compares installed bytes exactly to
+the reviewed source and previously pinned digest, with physical CRLF-only
+normalization (4 positive checkout variants, 8 negative absent/drift controls).
+The exact installed job condition is projected into a closed literal 14-fact
+Boolean model, evaluated independently for all 16,384 combinations:
+1 admitted, FP/FN 0 in this bounded model, 14 omitted-condition witnesses.
+A separate 27-world flag-value matrix uses absent/false/true for each of the
+three flags (2 admit, all-absent refuses); this is not a complete model of
+GitHub evaluation, workflow registration or authority. Existing 8 workflow and
+4 actual observer source mutation controls are retained. No test removes
+the prohibition on active writer. Actual owner observer, artifact and Python
+entry/limiter controls remain unchanged.
+
+Linux Node v24.24.0/Python 3.12.16: direct checker exit 0;
+`env -i PATH="$PATH" HOME=/tmp LC_ALL=C node --test` 360/360,
+0 fail/skip, exit 0, includes existing Python normal/-O parity,
+original workflow parity, receipt and all targeted observer tests. No provider
+or registry downloads; full npm formal/static hosting and native Windows
+installation acceptance NOT RUN, hosted CI on any future exact PR remains
+required.
+
+Separate approval of this precise read-only installation PR + ordinary free
+CI and merge gates is needed before publishing it. Installing before any
+future exact version-only original release is necessary because
+workflow_run completion is not retroactive. Both genuine original artifacts
+have one-day retention. Flags remain absent during installation; separately
+authorize read-only actual prior served baseline verification, exact temporary
+receipt/observer flags, true version-only planner/version PR and existing
+Pages auto-CD. Never infer served baseline from version numbers. Actual owner
+observation and eventual manual immutable release require their own evidence
+and explicit authority; no hard-CAS/writer proof or new release claimed here.
