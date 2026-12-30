@@ -1,5 +1,5 @@
 """Staged bounded immutable receipt download verification; no app re-sign."""
-import hashlib, importlib.util, io, json, os, re, resource, stat, subprocess, sys, tempfile, zipfile
+import hashlib, importlib.util, io, json, os, re, stat, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 REPO="altsun/manga-translator"
 WORKFLOW=REPO+"/.github/workflows/release-attestation.yml"
@@ -52,9 +52,21 @@ def verify_transport(transport,expected,invoke):
       "workflow":".github/workflows/release-attestation.yml","signerWorkflowDigest":source,"sourceSha":source,
       "sourceRef":"refs/heads/fork-main","runId":run,"attempt":1,"runnerEnvironment":"github-hosted",
       "subjectName":SUBJECT,"subjectSha":sha(raw)}
+def require_hosted_limiter():
+    # Windows synthetic verification needs no POSIX resource module. The
+    # real pinned subprocess verifier does: fail closed before file/token
+    # use or invoking gh if the exact POSIX limiter is unavailable.
+    need(os.name == "posix")
+    try:
+        import resource
+    except ImportError:
+        need(False)
+    need(callable(getattr(resource,"setrlimit",None)) and hasattr(resource,"RLIMIT_FSIZE"))
+    return resource
 def fixed_invoker(env,source):
     # Separate staged invoker: existing pinned tar verifier is intentionally
     # unchanged and refuses any non-tar subject. This path is JSON-only.
+    resource=require_hosted_limiter()
     root=Path(env["RUNNER_TEMP"]).resolve()
     executable=root/"manga-release-toolchain"/"gh_2.108.0_linux_amd64"/"bin"/"gh"
     need(sha(bounded(executable,100*1024*1024))==PIN and 16<=len(env.get("GH_TOKEN",""))<=4096)
@@ -74,6 +86,7 @@ def main():
         env.get("GITHUB_EVENT_NAME")=="workflow_run" and env.get("RUNNER_ENVIRONMENT")=="github-hosted" and
         env.get("GITHUB_RUN_ATTEMPT")=="1" and env.get("GITHUB_JOB") in ("prepare","publish") and env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED")=="true" and
         env.get("GITHUB_WORKFLOW_REF")==REPO+"/.github/workflows/release-github-release.yml@refs/heads/fork-main")
+    require_hosted_limiter()
     root=Path(env["RUNNER_TEMP"]).resolve();request=Path(sys.argv[1]).resolve();need(request.is_relative_to(root))
     expected=json.loads(bounded(request,4096).decode("utf8"))
     need(expected["sourceSha"]==env.get("SOURCE_SHA") and str(expected["runId"])==env.get("ORIGINAL_RUN_ID"))

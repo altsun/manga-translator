@@ -69,13 +69,31 @@ await assert.rejects(produceReceipt({...env,MANGA_RELEASE_RECEIPT_ENABLED:'false
 assert.equal(writes,0);negatives+=2;
 // Verify the inactive original candidate is identical to the active workflow
 // except exact job-level permission widening and receipt-only appended steps.
-const active=readFileSync(new URL('../../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
-const staged=readFileSync(new URL('./original-release-with-receipt.staged.yml',import.meta.url),'utf8');
-const suffix=staged.slice(staged.indexOf('      - name: Create exact served baseline'));
-const stripped=staged.slice(0,-suffix.length).replace('      attestations: write # includes read; separately approved only\n      id-token: write # job-wide; separate owner approval required','      attestations: read');
-assert.equal(stripped,active);assert.equal((suffix.match(/subject-path:/g)||[]).length,1);
-assert.match(suffix,/subject-path:.*served-baseline-receipt.json/);assert.doesNotMatch(suffix,/manga-static.tar|CLOUDFLARE_API_TOKEN|deploy|npm ci/);
-const downstream=readFileSync(new URL('./release-github-release-with-receipt.staged.yml',import.meta.url),'utf8');
+// This static comparison is for checkout text, not transport/archive byte
+// integrity. Normalize CRLF only (retain lone CR, spaces and all semantics).
+const checkoutText=text=>text.replaceAll('\r\n','\n');
+const activeRaw=readFileSync(new URL('../../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
+const stagedRaw=readFileSync(new URL('./original-release-with-receipt.staged.yml',import.meta.url),'utf8');
+function withoutReceipt(activeInput,stagedInput) {
+ const active=checkoutText(activeInput),staged=checkoutText(stagedInput);
+ const start=staged.indexOf('      - name: Create exact served baseline');
+ assert.ok(start>=0,'exact receipt suffix anchor');
+ const suffix=staged.slice(start);
+ const stripped=staged.slice(0,start).replace('      attestations: write # includes read; separately approved only\n      id-token: write # job-wide; separate owner approval required','      attestations: read');
+ assert.equal(stripped,active);
+ assert.equal((suffix.match(/subject-path:/g)||[]).length,1);
+ assert.match(suffix,/subject-path:.*served-baseline-receipt.json/);
+ assert.doesNotMatch(suffix,/manga-static.tar|CLOUDFLARE_API_TOKEN|deploy|npm ci/);
+}
+withoutReceipt(activeRaw,stagedRaw);
+const crlf=text=>checkoutText(text).replaceAll('\n','\r\n');
+withoutReceipt(crlf(activeRaw),crlf(stagedRaw));
+withoutReceipt(activeRaw,crlf(stagedRaw));
+withoutReceipt(crlf(activeRaw),stagedRaw);
+assert.throws(()=>withoutReceipt(crlf(activeRaw),crlf(stagedRaw.replace('contents: read','contents: write'))));
+assert.throws(()=>withoutReceipt(activeRaw,stagedRaw.replace('contents: read','contents: read ')));
+assert.equal(checkoutText('a\rb'),'a\rb');
+const downstream=checkoutText(readFileSync(new URL('./release-github-release-with-receipt.staged.yml',import.meta.url),'utf8'));
 for(const key of HANDOFF_ENV_KEYS) {
  const alias=key.replaceAll('-','_');
  const expected=key.includes('-')?"steps.prepare.outputs['"+key+"']":"steps.prepare.outputs."+key;
@@ -89,7 +107,7 @@ for(const key of ['receipt_id','receipt_transport_sha','receipt_sha','original_s
 assert.equal((downstream.match(/artifact-ids: \$\{\{ steps.select-receipt.outputs.receipt_artifact_id \}\}/g)||[]).length,2);
 assert.equal((downstream.match(/digest-mismatch: error/g)||[]).length,3);
 let mutants=0;
-const sourceText=readFileSync(new URL('./receipt-run.mjs',import.meta.url),'utf8');
+const sourceText=checkoutText(readFileSync(new URL('./receipt-run.mjs',import.meta.url),'utf8'));
 for (const [before,after,phase,mutation] of [
  ['stepOk(publish,PUBLISH_STEP)','true','produce',v=>v.jobs.jobs[2].steps[0].conclusion='failure'],
  ['row.expired===false','true','read',v=>{v.list.artifacts[1].expired=true;v.receipt.expired=true}],
@@ -103,4 +121,4 @@ for (const [before,after,phase,mutation] of [
    assert.equal((await m.observeReceiptRun(expect,fixture(phase,mutation).get,phase)).runId,301);mutants++;
  }finally{unlinkSync(url)}
 }
-console.log(JSON.stringify({producerPositive:1,readerPositive:1,projectedOriginalPositive:1,negative:negatives,mutants,exactInactiveDiff:true,providerCalls:0,realAttestation:'NOT RUN'}));
+console.log(JSON.stringify({producerPositive:1,readerPositive:1,projectedOriginalPositive:1,negative:negatives,mutants,checkoutCrlfControls:5,exactInactiveDiff:true,providerCalls:0,realAttestation:'NOT RUN'}));

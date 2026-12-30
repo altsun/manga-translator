@@ -443,7 +443,12 @@ assert.equal(competing.calls.publish, 1);
 transactionCases++;
 
 // Actual source mutation controls against the real policy module.
-const policySource = readFileSync(new URL('./policy.mjs', import.meta.url), 'utf8');
+// Checkout-format tolerance only for source-text mutation anchors. Never
+// normalize actual artifact bytes or digests.
+const checkoutText = text => text.replaceAll('\r\n','\n');
+assert.equal(checkoutText('a\r\nb\n'), 'a\nb\n');
+assert.equal(checkoutText('a\rb'), 'a\rb');
+const policySource = checkoutText(readFileSync(new URL('./policy.mjs', import.meta.url), 'utf8'));
 const mutationDirectory = mkdtempSync(join(tmpdir(), 'manga-github-release-mutants-'));
 const mutants = [
   ['repository identity omitted',
@@ -566,6 +571,7 @@ const survivors = [];
 for (let index = 0; index < mutants.length; index++) {
   const [name, from, to, probe] = mutants[index];
   assert.equal(policySource.split(from).length, 2, 'mutation anchor count: ' + name);
+  assert.equal(checkoutText(policySource.replaceAll('\n','\r\n')).split(from).length,2,'CRLF mutation anchor count: '+name);
   const mutated = policySource.replace(from, () => to);
   const file = join(mutationDirectory, `policy-mutant-${index}.mjs`);
   writeFileSync(file, mutated);

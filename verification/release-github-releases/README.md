@@ -10,6 +10,47 @@ default. Existing version-only release commits and the existing attested
 `manga-static.tar` artifact remain the only release source; the publisher never
 rebuilds or signs the application again.
 
+## V5 Windows CI portability correction
+
+Hosted Windows CI on PR #114 HEAD
+`440011c597dbd8ec38ad9f80798fd25cbe49d97e`, run 52654461676/job
+162947409386, reported three checker failures: source mutation anchor
+with CRLF, inactive workflow static text comparison with CRLF, and
+`resource` module absent on Windows. V5 changes checker source-text
+normalization only (`CRLF -> LF`, not lone CR, spaces, actual artifact
+bytes/digest or verifier input). All 19 policy actual mutant anchor
+counts are independently checked after CRLF conversion; static original
+workflow reconstruction is checked for mixed line endings plus actual
+semantic and trailing-space negative controls. The real hosted receipt
+verifier lazily requires POSIX `resource` inside its fixed invoker. V6
+independent review identified that V5 main still accessed request paths and
+bytes before the invoker. V6 uses the same limiter guard in main immediately
+after the hosted context check, before any request/transport path, file, token
+or subprocess access, and repeats it inside the invoker. Existing RLIMIT_FSIZE
+and preexec bounds unchanged. Three literal valid-context entry negatives
+(non-POSIX, missing resource, missing limiter), a positive synthetic path-seam
+control and an actual entry-guard omission mutation verify this ordering; no
+actual gh execution. V5 native receipts below are historical, not V6 hosted proof.
+Portable synthetic ZIP/certificate parsing is not a hosted gh execution.
+
+Native Windows source-only 24-file verified CRLF synthetic witness,
+archive SHA-256
+`4afe728d3e6c70e3fbca3a0d667a8418fcee7eb039b7a99ebc8529ad952f64ed`,
+Node 26.13.0/Python 3.12.0: all formerly failing checkers exit0:
+`node verification/release-github-releases/check-policy.mjs`,
+`node verification/release-github-releases/check-receipt-run.mjs`,
+`python -B verification/release-github-releases/check-receipt-transport.py`
+and corresponding `python -O -B` (byte-identical receipts).
+Local native Node26 is not hosted Node24 acceptance. Linux Node24.24.0,
+Python3.12.16 exact LF and actual separately materialized CRLF witness
+also passed all four commands. 4096 original admission worlds FP/FN0,
+all 19 actual policy mutants, two receipt-run mutants, five CRLF controls,
+three transport mutants and 18 negative transport cases including two
+unsupported-limiter controls. Normal/-O receipt parity retained.
+Full formal denial not retried; exact hosted V5 CI and actual hosted
+receipt/gh/Pages/release remain NOT RUN. No active workflow, version,
+production, remote or original Windows checkout change.
+
 ## V4 prepare-entry guard correction
 
 Independent V3 review found that invalid hosted context could reach source,
