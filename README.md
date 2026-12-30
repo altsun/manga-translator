@@ -146,6 +146,10 @@ Thanks to contributors whose pull requests have been merged into `fork-main`:
 - [@jinshanshan1237](https://github.com/jinshanshan1237) — documentation on preview quality and native PNG export ([#98](https://github.com/altsun/manga-translator/pull/98)).
 - [@YousufJumani](https://github.com/YousufJumani) — English and Vietnamese editor shortcut documentation and Greek/Cyrillic automatic uppercase tests ([#101](https://github.com/altsun/manga-translator/pull/101), [#107](https://github.com/altsun/manga-translator/pull/107)).
 
+<!-- agent-ops:contributors:acknowledged-ids=203031792,343280189 -->
+<!-- agent-ops:contributors:start -->
+<!-- agent-ops:contributors:end -->
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

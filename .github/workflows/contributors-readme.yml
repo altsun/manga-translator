@@ -1,0 +1,19 @@
+name: Contributors README one-time pilot
+on:
+  workflow_dispatch:
+    inputs:
+      write_pr:
+        description: Explicitly propose one contributor README draft PR
+        type: boolean
+        required: true
+        default: false
+permissions: {}
+jobs:
+  pilot:
+    if: ${{ github.repository == 'altsun/manga-translator' && github.repository_id == '1469579118' && github.ref == 'refs/heads/fork-main' && github.event_name == 'workflow_dispatch' && github.actor_id == '23631165' && github.triggering_actor == 'altsun' && github.run_attempt == '1' && (toJSON(inputs.write_pr) == 'false' || (toJSON(inputs.write_pr) == 'true' && vars.MT_CONTRIBUTOR_WRITER_PILOT_SHA == github.sha)) }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: altsun/agent-ops/.github/workflows/contributors-readme.yml@2651b5e5a634947c759a4534d78b4f9a7813f5cb
+    with:
+      write_pr: ${{ toJSON(inputs.write_pr) == 'true' }}
