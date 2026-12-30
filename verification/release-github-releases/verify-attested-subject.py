@@ -181,6 +181,15 @@ def parse_args(argv):
     return path, binary_sha
 
 
+def owner_context(env):
+    return (env.get("GITHUB_EVENT_NAME") == "workflow_run" and env.get("GITHUB_REF") == "refs/heads/fork-main" and
+            env.get("GITHUB_JOB") == "owner-observe" and
+            env.get("GITHUB_WORKFLOW_REF") == "altsun/manga-translator/.github/workflows/release-owner-observation.yml@refs/heads/fork-main" and
+            env.get("MANGA_RELEASE_OWNER_OBSERVATION_ENABLED") == "true" and
+            env.get("MANGA_RELEASE_RECEIPT_ENABLED") == "true" and
+            env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") != "true")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     runtime = load("github_release_runtime", PUBLISHER / "prepare-runtime.py")
@@ -191,7 +200,8 @@ def main(argv=None):
          env.get("GITHUB_REPOSITORY_ID") == str(REPOSITORY_ID) and
          env.get("RUNNER_ENVIRONMENT") == "github-hosted" and
          env.get("GITHUB_RUN_ATTEMPT") == "1" and
-         env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") == "true" and
+         ((env.get("GITHUB_JOB") != "owner-observe" and env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") == "true") or
+          owner_context(env)) and
          isinstance(env_sha, str) and prior.oid(env_sha) and
          isinstance(env_run, str) and
          re.fullmatch(r"[1-9][0-9]{0,15}", env_run) is not None and

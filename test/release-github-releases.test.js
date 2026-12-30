@@ -43,6 +43,7 @@ test('staged GitHub Release workflow remains outside active workflows in this lo
     'utf8');
   assert.match(staged, /workflow_run:/u);
   assert.equal(existsSync(new URL('../.github/workflows/release-github-release.yml', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../.github/workflows/release-owner-observation.yml', import.meta.url)), false);
 });
 
 test('attested subject bridge synthetic positive and negative controls (normal and -O)', t => {
@@ -66,3 +67,9 @@ test('staged receipt producer/reader, projection and workflow permit only exact 
 test('staged receipt transport and cryptographic evidence parser normal/-O',()=>{run('python3',['-B','verification/release-github-releases/check-receipt-transport.py']);run('python3',['-O','-B','verification/release-github-releases/check-receipt-transport.py']);});
 
 test('staged prepare entry refuses invalid hosted context before all source, REST and receipt access',()=>{run(process.execPath,['verification/release-github-releases/check-prepare-entry.mjs']);});
+
+test('read-only owner observer Python contexts refuse before provider or path access',()=>{
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  run(python,['-B','verification/release-github-releases/check-owner-bridge-context.py']);
+  run(python,['-O','-B','verification/release-github-releases/check-owner-bridge-context.py']);
+});

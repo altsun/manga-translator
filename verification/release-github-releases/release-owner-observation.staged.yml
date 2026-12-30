@@ -1,0 +1,87 @@
+# Read-only staged owner acceptance observer; installation requires separate approval.
+name: Owner release observation (read-only)
+'on':
+  workflow_run:
+    workflows: ["Release artifact provenance (automatic candidate)"]
+    types: [completed]
+    branches: [fork-main]
+permissions:
+  contents: read
+concurrency:
+  group: manga-owner-release-observation
+  cancel-in-progress: false
+jobs:
+  owner-observe:
+    if: >-
+      github.run_attempt == 1 &&
+      github.event_name == 'workflow_run' && github.event.action == 'completed' &&
+      github.repository_id == '1469579118' && github.event.repository.private == false &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'fork-main' &&
+      github.event.workflow_run.head_repository.id == '1469579118' &&
+      github.event.workflow_run.path == '.github/workflows/release-attestation.yml' &&
+      github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'success' &&
+      vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED == 'true' && vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true' &&
+      vars.MANGA_RELEASE_GITHUB_RELEASE_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - name: Check out exact original release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up pinned Node for observation
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: '.node-version'
+          package-manager-cache: false
+      - name: Credential-free pinned gh toolchain
+        run: |
+          python3 -B verification/release-auto-publisher/install-gh.py --target "$RUNNER_TEMP/manga-release-toolchain"
+          "$RUNNER_TEMP/manga-release-toolchain/gh_2.108.0_linux_amd64/bin/gh" --version
+      - name: Select exact original two artifacts
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANGA_RELEASE_OWNER_OBSERVATION_ENABLED: ${{ vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED }}
+          MANGA_RELEASE_RECEIPT_ENABLED: ${{ vars.MANGA_RELEASE_RECEIPT_ENABLED }}
+          MANGA_RELEASE_GITHUB_RELEASE_ENABLED: ${{ vars.MANGA_RELEASE_GITHUB_RELEASE_ENABLED }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          ORIGINAL_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node verification/release-github-releases/owner-observation.mjs select
+      - name: Download exact original served receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ steps.select.outputs.receipt_id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release-served-receipt-download
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Download exact original retained transport
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ steps.select.outputs.original_id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release-github-release-download
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify original subject and receipt for owner only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANGA_RELEASE_OWNER_OBSERVATION_ENABLED: ${{ vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED }}
+          MANGA_RELEASE_RECEIPT_ENABLED: ${{ vars.MANGA_RELEASE_RECEIPT_ENABLED }}
+          MANGA_RELEASE_GITHUB_RELEASE_ENABLED: ${{ vars.MANGA_RELEASE_GITHUB_RELEASE_ENABLED }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          ORIGINAL_RUN_ID: ${{ github.event.workflow_run.id }}
+          RECEIPT_ARTIFACT_ID: ${{ steps.select.outputs.receipt_id }}
+          OWNER_ORIGINAL_ARTIFACT_ID: ${{ steps.select.outputs.original_id }}
+          OWNER_ORIGINAL_TRANSPORT_SHA: ${{ steps.select.outputs.original_sha }}
+          OWNER_RECEIPT_TRANSPORT_SHA: ${{ steps.select.outputs.receipt_sha }}
+        run: node verification/release-github-releases/owner-observation.mjs

@@ -921,3 +921,12 @@ the original publisher is not independently re-observed after publication;
 baseline semantics and rollback/failed-publish divergence remain explicit live
 acceptance limits. Offline evidence never authorizes publication, merging,
 configuration changes or production deployment.
+
+### Proposed receipt-only installation and owner read-only observation
+
+See [owner-observation.md](owner-observation.md) for the separate local
+receipt-only original workflow installation and staged read-only owner
+acceptance proposal, its exact baseline, verification, permissions and
+approval boundaries. The dormant GitHub Releases writer remains hard HOLD.
+Historical inactive receipts above describe their original frozen candidates,
+not current hosted acceptance.
