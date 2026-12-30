@@ -7,7 +7,7 @@ import { generateLiveWorkflow } from '../release-attestation-workflow/generate-l
 import { projectSignerJobs } from './signer-job-census.mjs';
 const expr=s=>'$'+'{{ '+s+' }}';
 function once(s,before,after){if(s.split(before).length!==2)throw Error('Template drift: '+before);return s.replace(before,()=>after);}
-export function generateAutomaticCandidate(){
+export function generateAutomaticBeforeReceipt(){
   let y=generateLiveWorkflow();
   y=once(y,'# Single-release attestation only; no publication or deployment.','# Generated automatic release: disabled until separately approved repository and environment flags.');
   y=once(y,'name: Release artifact provenance (attestation only)','name: Release artifact provenance (automatic candidate)');
@@ -85,6 +85,47 @@ export function generateAutomaticCandidate(){
       ['WINDOWS_RUN','windows-run'],['WINDOWS_ATTEMPT','windows-attempt'],['WINDOWS_JOB','windows-job']]
       .map(([key,v])=>'          '+key+': '+expr('needs.build.outputs.'+v)),
     '        run: node verification/release-auto-publisher/live-publisher.mjs',
+    ''
+  ].join('\n');
+  return y;
+}
+// Preserve the independently pinned pre-receipt generator as historical proof.
+// Generate only the reviewed receipt suffix and narrowly disclosed permission
+// changes; no active workflow bytes are read as source for this generation.
+export function generateAutomaticCandidate(){
+  let y=generateAutomaticBeforeReceipt();
+  y=once(y,'      attestations: read\n    steps:',[
+    '      attestations: write # includes read; separately approved only',
+    '      id-token: write # job-wide; separate owner approval required',
+    '    steps:',
+  ].join('\n'));
+  y+=[
+    '      - name: Create exact served baseline receipt after verified publish',
+    "        if: success() && vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'",
+    '        env:',
+    '          MANGA_RELEASE_RECEIPT_ENABLED: '+expr('vars.MANGA_RELEASE_RECEIPT_ENABLED'),
+    '          GITHUB_TOKEN: '+expr('github.token'),
+    ...[['BASELINE_SHA','baseline-sha'],['BASELINE_VERSION','baseline-version'],['RELEASE_VERSION','release-version'],
+      ['SOURCE_SHA','source-sha'],['SOURCE_TREE','source-tree'],['ARTIFACT_ID','artifact-id'],
+      ['TRANSPORT_SHA','transport-sha'],['SUBJECT_SHA','subject-sha'],['BUILD_RUN_ID','run-id'],['BUILD_ATTEMPT','run-attempt']]
+      .map(([key,v])=>'          '+key+': '+expr('needs.build.outputs.'+v)),
+    '        run: node verification/release-github-releases/receipt-run.mjs',
+    '      - name: Attest served baseline receipt only',
+    "        if: success() && vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'",
+    '        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6',
+    '        with:',
+    '          subject-path: '+expr('runner.temp')+'/served-baseline-receipt/served-baseline-receipt.json',
+    '      - name: Retain immutable served baseline receipt',
+    "        if: success() && vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'",
+    '        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+    '        with:',
+    '          name: release-served-baseline-receipt',
+    '          path: '+expr('runner.temp')+'/served-baseline-receipt/served-baseline-receipt.json',
+    '          if-no-files-found: error',
+    '          retention-days: 1',
+    '          include-hidden-files: false',
+    '          overwrite: false',
+    '          archive: true',
     ''
   ].join('\n');
   return y;

@@ -123,3 +123,38 @@ Official GitHub guidance:
 - https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 - https://docs.github.com/en/actions/concepts/security/artifact-attestations
 - https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts
+
+### Generator parity follow-up (PR #116)
+
+Exact prior PR HEAD `7e258cd7c8032ba3fe7a55ef1a4dd1164a162b31` and
+tree `91fa8de26c2b36a167737e26c4c123df2f90afa5`: hosted ordinary Linux
+CI run 52669407935/job 162996740265 failed the existing
+`test/release-auto-workflow.test.js` generated equality. Reproduced locally
+with the existing `generate-candidate.mjs --check`: exit 1, exact error
+`Dormant workflow generation drift`. The installed reviewed receipt workflow
+had changed but its authoritative generator omitted the receipt-only delta.
+No active workflow, permission, logic, version or setting is changed by this
+follow-up. The old generator is preserved as `generateAutomaticBeforeReceipt`;
+its exact original LF SHA-256 remains pinned above. The actual existing
+`generateAutomaticCandidate` and CLI now independently generate the reviewed
+receipt-inclusive active bytes from that historical function plus the exact
+two publish permission lines and three guarded receipt steps. The installed
+receipt-mode checker retains its independent stripped historical digest and
+active-vs-reviewed-staged equality. No generator uses the active output as its
+source.
+
+Linux Node v24.24.0/Python 3.12.16, exact candidate:
+- `node verification/release-auto-publisher/generate-candidate.mjs --check`:
+  exit 0, exact active source digest unchanged
+  `c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848`.
+- `node --test test/release-auto-workflow.test.js`: 4/4, exit 0, original
+  7 workflow mutation negatives retained, 6 new receipt mutation negatives and
+  one actual generator omission mutant; pre-receipt function omission control
+  fails active equality; both historical and approved active literal SHA-256
+  checked, CRLF-only normalization retained. Existing Linux Python archive
+  and certificate test still runs normal/-O and requires byte parity.
+- `env -i PATH="$PATH" HOME=/tmp LC_ALL=C node --test`: full ordinary
+  npm test entry, 360/360 passed, 0 fail/skip, exit 0. No package download.
+  Includes installed receipt producer/reader/transport and owner observation
+  checks, no live provider/production. Full npm formal and Windows-native
+  acceptance are not claimed here.
