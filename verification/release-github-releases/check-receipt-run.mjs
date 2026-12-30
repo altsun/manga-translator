@@ -94,6 +94,7 @@ assert.throws(()=>withoutReceipt(crlf(activeRaw),crlf(stagedRaw.replace('content
 assert.throws(()=>withoutReceipt(activeRaw,stagedRaw.replace('contents: read','contents: read ')));
 assert.equal(checkoutText('a\rb'),'a\rb');
 const downstream=checkoutText(readFileSync(new URL('./release-github-release-with-receipt.staged.yml',import.meta.url),'utf8'));
+assert.equal((downstream.match(/github\.run_attempt == 1/g)||[]).length,2,'both staged jobs refuse rerun attempts');
 for(const key of HANDOFF_ENV_KEYS) {
  const alias=key.replaceAll('-','_');
  const expected=key.includes('-')?"steps.prepare.outputs['"+key+"']":"steps.prepare.outputs."+key;

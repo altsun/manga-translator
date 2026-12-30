@@ -1,5 +1,7 @@
 # Staged receipt phase proposal; never install without independent activation approval.
 # Staged candidate only. Not installed in .github/workflows and disabled by default.
+# Proposed one-window approval must bind this exact run/attempt and canonical
+# receipt digest. No live trust bridge is configured; publisher remains HOLD.
 name: GitHub Release (staged candidate)
 'on':
   workflow_run:
@@ -14,6 +16,7 @@ concurrency:
 jobs:
   prepare:
     if: >-
+      github.run_attempt == 1 &&
       github.event_name == 'workflow_run' && github.event.action == 'completed' &&
       github.repository_id == '1469579118' && github.event.repository.private == false &&
       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'fork-main' &&
@@ -99,6 +102,7 @@ jobs:
   publish:
     needs: prepare
     if: >-
+      github.run_attempt == 1 &&
       needs.prepare.result == 'success' &&
       github.event_name == 'workflow_run' && github.event.action == 'completed' &&
       github.repository_id == '1469579118' && github.event.repository.private == false &&

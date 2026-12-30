@@ -1,3 +1,4 @@
+import { observeMaintenanceApproval } from './maintenance-approval.mjs';
 // Fixed GitHub Releases REST adapter for the single reviewed repository.
 // No caller-controlled host, path, method, verb or release tag pattern beyond
 // the exact validated SemVer tag. Responses are bounded and non-redirecting.
@@ -25,6 +26,7 @@ const POSITIVE = /^[1-9][0-9]{0,15}$/u;
 const DIGEST = /^sha256:([a-f0-9]{64})(?![\s\S])/u;
 const defaultUserAgent = 'MangaTranslator-ReleaseVerifier/1.0';
 const APPROVED_API = Object.freeze([
+  /^https:\/\/api\.github\.com\/repos\/altsun\/manga-translator\/actions\/runs\/[1-9][0-9]{0,15}(?:\/approvals|\/attempts\/1\/jobs\?per_page=100)?$/u,
   /^https:\/\/api\.github\.com\/repos\/altsun\/manga-translator\/releases$/u,
   /^https:\/\/api\.github\.com\/repos\/altsun\/manga-translator\/releases\/[1-9][0-9]{0,15}$/u,
   /^https:\/\/api\.github\.com\/repos\/altsun\/manga-translator\/releases\/[1-9][0-9]{0,15}\/assets\?per_page=100$/u,
@@ -39,6 +41,50 @@ const APPROVED_RELEASE_CREATE = /^https:\/\/api\.github\.com\/repos\/altsun\/man
 const fail = (code, message) => { throw new PolicyError(code, message); };
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const bytesSha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+// GitHub Link URLs are observations, never outbound destinations. Only
+// the known repository path (or its exact numeric alias), query keys and
+// page relations are admitted. Reject unfamiliar or contradictory syntax.
+function releaseLinks(header, page, previousLast) {
+  const refuse = () => fail('RELEASE_CENSUS_LINK', 'Incomplete or malformed release census Link');
+  if (header === null) return { next: false, last: previousLast };
+  if (typeof header !== 'string' || header.length === 0 || header.length > 4096) refuse();
+  const relations = new Map();
+  for (const item of header.split(',')) {
+    const m = /^ *<([^<> ,\t\r\n]+)> *; *rel="(next|prev|first|last)" *(?![\s\S])/u.exec(item);
+    if (!m || relations.has(m[2])) refuse();
+    // Exact lexical URL validation avoids URL normalization hiding
+    // credentials, paths, query duplication, ports or fragments.
+    const match = /^https:\/\/api\.github\.com\/(?:repos\/altsun\/manga-translator|repositories\/1469579118)\/releases\?(?:per_page=100&page=([1-9][0-9]*)|page=([1-9][0-9]*)&per_page=100)(?![\s\S])/u.exec(m[1]);
+    if (!match) refuse();
+    const number = Number(match[1] ?? match[2]);
+    if (!Number.isSafeInteger(number) || number > MAX_RELEASE_PAGES) refuse();
+    relations.set(m[2], number);
+  }
+  const next = relations.get('next'), last = relations.get('last') ?? previousLast;
+  if ((next !== undefined && next !== page+1) ||
+      (relations.has('prev') && (page===1 || relations.get('prev')!==page-1)) ||
+      (relations.has('first') && relations.get('first')!==1) ||
+      (previousLast !== undefined && relations.has('last') && relations.get('last')!==previousLast) ||
+      (last !== undefined && (last < page || (next!==undefined ? last<next : last!==page)))) refuse();
+  // A Link header on page one without a next relation is not a terminal
+  // pagination receipt unless explicitly declaring last=1.
+  if (page===1 && next===undefined && last!==1) refuse();
+  return {next:next!==undefined,last};
+}
+
+// All census rows must have a syntactically valid short tag ref before
+// they can be classified as unrelated. Git refs/tags/<name> syntax, with
+// conservative Unicode whitespace/control and ambiguous lone @ refusal.
+// Unrelated legitimate refs need not be SemVer (unlike the target tag).
+function validCensusTag(tag) {
+  if (typeof tag !== 'string' || tag.length === 0 || tag === '@' ||
+      /[\s\p{Cc}\p{Cf}\p{Cs}]/u.test(tag) ||
+      [...tag].some(c => '~^:?*[\\'.includes(c)) ||
+      tag.includes('..') || tag.includes('@{') || tag.endsWith('.')) return false;
+  return tag.split('/').every(component => component.length>0 &&
+    !component.startsWith('.') && !component.endsWith('.lock'));
+}
 
 function tokenValue(token) {
   if (typeof token !== 'string' || token.length < 16 || token.length > 4096 ||
@@ -97,6 +143,7 @@ function normalizeRelease(release, assets) {
     body: release.body,
     draft: release.draft,
     prerelease: release.prerelease,
+    ...(Object.hasOwn(release, 'immutable') ? { immutable: release.immutable } : {}),
     assets: source.map(normalizeAsset),
   };
 }
@@ -191,7 +238,7 @@ export function createGithubReleaseAdapter({
   }
 
   async function requestJson(method, url, {
-    body, expectStatus, allow404 = false, headers = {}, timeout = timeoutMs,
+    body, expectStatus, allow404 = false, headers = {}, timeout = timeoutMs, withLink = false,
   }) {
     if (typeof url !== 'string' ||
         !(APPROVED_API.some(pattern => pattern.test(url)) ||
@@ -221,7 +268,8 @@ export function createGithubReleaseAdapter({
       cancel(response);
       fail('GITHUB_RESPONSE_STATUS', 'Unexpected GitHub response status or identity');
     }
-    return readJson(response);
+    const data=await readJson(response);
+    return withLink ? {data,link:response.headers.get('link')} : data;
   }
 
   async function getJsonAllow404(path) {
@@ -237,12 +285,23 @@ export function createGithubReleaseAdapter({
     return requestJson('GET', url, { expectStatus });
   }
 
+  async function getPage(path) {
+    const url=API_ORIGIN+REPOSITORY_PATH+path;
+    return requestJson('GET',url,{expectStatus:200,withLink:true});
+  }
+
+  async function getApprovalJson(path) {
+    const {data,link}=await getPage(path);
+    if (link!==null) fail('MAINTENANCE_APPROVAL_HOLD','Unexpected pagination on exact approval observation');
+    return data;
+  }
+
   async function readAssets(releaseId) {
-    const list = await getJson(`/releases/${releaseId}/assets?per_page=100`);
+    const {data:list,link}=await getPage(`/releases/${releaseId}/assets?per_page=100`);
     if (!Array.isArray(list) || list.length > 100) {
       fail('GITHUB_RESPONSE_MALFORMED', 'Malformed asset listing');
     }
-    if (list.length === 100) {
+    if (link !== null || list.length === 100) {
       fail('ASSET_LIST_INCOMPLETE', 'Asset listing is not bounded-complete');
     }
     return list;
@@ -285,21 +344,29 @@ export function createGithubReleaseAdapter({
   async function readReleaseCensus(tag) {
     const all = [];
     const ids = new Set();
+    let expectedLast;
     for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
-      const rows = await getJson(`/releases?per_page=${PAGE_SIZE}&page=${page}`);
+      const {data:rows,link}=await getPage(`/releases?per_page=${PAGE_SIZE}&page=${page}`);
       if (!Array.isArray(rows) || rows.length > PAGE_SIZE) {
         fail('GITHUB_RESPONSE_MALFORMED', 'Malformed release census page');
       }
       for (const row of rows) {
         if (!plain(row) || !Number.isSafeInteger(row.id) || row.id <= 0 ||
-            typeof row.tag_name !== 'string' || typeof row.draft !== 'boolean' ||
+            !validCensusTag(row.tag_name) || typeof row.draft !== 'boolean' ||
             ids.has(row.id)) {
           fail('RELEASE_CENSUS_IDENTITY', 'Malformed or duplicate release census row');
         }
         ids.add(row.id);
         all.push(row);
       }
-      if (rows.length < PAGE_SIZE) {
+      const continuation=releaseLinks(link,page,expectedLast);
+      expectedLast=continuation.last;
+      if ((page>1 || continuation.next) && rows.length===0 ||
+          (!continuation.next && expectedLast!==undefined && expectedLast!==page) ||
+          (!continuation.next && rows.length===PAGE_SIZE)) {
+        fail('RELEASE_CENSUS_LINK', 'Release census terminal/continuation evidence incomplete');
+      }
+      if (!continuation.next) {
         return all.filter(row => row.tag_name === tag)
           .map(row => ({ id: row.id, tagName: row.tag_name, draft: row.draft }));
       }
@@ -441,6 +508,32 @@ export function createGithubReleaseAdapter({
     return { tagExists: tag.exists, release };
   }
 
+  // Staged one-shot pilot only: independently bound draft census and bytes.
+  // This method is an observation, not an atomic publish precondition.
+  async function observeDraftExact(releaseId, expected) {
+    const snapshot = await observeDraft(releaseId, expected);
+    const matchingReleases = await readReleaseCensus(expected.tag);
+    const assets = snapshot.release?.assets;
+    if (snapshot.tagExists !== false || snapshot.release?.id !== releaseId ||
+        snapshot.release.tagName !== expected.tag || snapshot.release.draft !== true ||
+        snapshot.release.immutable !== false || matchingReleases.length !== 1 ||
+        matchingReleases[0].id !== releaseId || matchingReleases[0].draft !== true ||
+        !Array.isArray(assets) || assets.length > 1) {
+      fail('RELEASE_DRAFT_IDENTITY', 'Draft census or identity changed');
+    }
+    if (assets.length === 1) {
+      if (assets[0].name !== expected.assetName || assets[0].digest !== expected.assetDigest ||
+          assets[0].size !== expected.subjectSize || assets[0].state !== 'uploaded') {
+        fail('RELEASE_ASSET_IDENTITY', 'Unexpected active draft asset');
+      }
+      const downloaded = await downloadAsset(assets[0]);
+      assets[0].bytesVerified = true;
+      assets[0].bytesSha256 = downloaded.sha256;
+      assets[0].bytesSize = downloaded.size;
+    }
+    return { ...snapshot, complete: true, matchingReleases };
+  }
+
   async function publish(releaseId) {
     const id = exactId(releaseId);
     const url = API_ORIGIN + RELEASE_PATH + `/${id}`;
@@ -463,6 +556,8 @@ export function createGithubReleaseAdapter({
     createDraft,
     uploadAsset,
     observeDraft,
+    observeDraftExact,
+    observeWindowApproval: expected => observeMaintenanceApproval(expected,getApprovalJson),
     publish,
   });
 }

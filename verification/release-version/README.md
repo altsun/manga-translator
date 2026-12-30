@@ -1,3 +1,153 @@
+## Recurrent hosted Windows timeout: bounded two-lane fixture (2026-12-30, L3)
+
+Exact prior #115 Draft HEAD `4cc8fb8808b0cbd121b1d2353629d86c15017f1a`,
+base `dd7d581a3b1edeadc67fd941b6bea3a289a303bb`. Its existing release
+oracle byte-matched the earlier #111 fixture optimization. #114 Windows
+attempt 2 passed (355 passed/4 skipped), but #115 Windows original
+job 162975797325 and already-authorized retry 162978102530 both failed
+the exact same unit's 45-second subprocess cap (45,003.9562 /
+45,010.0529 ms); Ubuntu run 52663017597 passed. No new hosted retry is
+part of this correction.
+
+**Risk L3, verification correctness and bounded execution.** Preserve
+all actual release planning/version-only/cutover/history/adversary
+assertions, model populations, existing native Git reads and mutation
+controls, and the two original Node test registrations. No production
+release script, package/lock/version, CI workflow, timeout value,
+provider access or release authority is changed. The single original
+test now requires two distinct, sequential, independent completed
+child receipts (core and history); each has the original hard
+45,000ms Windows / 30,000ms non-Windows cap. A failed, timed-out,
+missing, repeated, malformed, incorrectly identified or nonmatching
+receipt fails the unit. The two-child worst-case time bound is
+90 seconds Windows / 60 seconds non-Windows plus minimal synchronous
+parent join overhead, versus the old one-child bound; this is an
+explicit partition of actual proof, not a silent timeout increase or
+relaxation of an individual child cap. Existing CI job timeout remains
+unchanged. No parallel child scheduling or throughput guarantee is
+assumed. The default direct `node verification/release-version/check.mjs`
+still runs the complete original scenario sequence as a diagnostic.
+
+### Actual partition and independent oracle
+
+The core lane executes every original assertion through the legacy
+cutover. The historical lane independently seeds the exact literal
+initial release/docs/source/test/version-only/repair first-parent
+fixture and executes every original suffix, adoption and replacement
+assertion. The original first actual uncached CLI parity remains on
+the launcher in core; the other nine and two replacement controls
+remain fresh actual native subprocesses in history, with the original
+same-build/exec-path validation before selecting a direct binary.
+Six direct/launcher observations are in core and one in history
+on admitted Windows; none required for non-Windows. Both lanes rerun
+the unchanged small pure models and admission mutants (not counted
+twice as independent coverage).
+
+Independent actual Git seed witness joins the release tree and
+**all five** first-parent tree IDs and literal commit subjects.
+The native core (actual tested CLI writes), independent native
+history (literal seeded writes), complete native diagnostic and
+both WSL lanes emitted identical six tree IDs and chain. See
+[actual machine receipts](lane-receipts.json) SHA-256
+`4880b894946d6686c52fc08e180435d97e5d40d9e665f725f595465a8b8d571f`.
+The independent join oracle checks both literal lane IDs/completion
+markers, full fixture lineage/tree equality, exact population
+coverage, every 1+9 parity and 0+2 replacement observation, and
+platform-dependent direct/launcher counts. Its positive joined
+receipt succeeds; missing/duplicate receipts, duplicate/missing
+machine records and propagated child failure are explicitly rejected.
+Five reason-specific actual-source omissions each admit their
+corresponding independently broken literal witness and are killed:
+duplicate lane identity, missing completion, mismatched intermediate
+tree, lost native parity, lost replacement observation. In this
+bounded literal join-control set, observed FP/FN = 0/0. Existing
+wrapper positive/failure/slow-child controls remain unchanged.
+This is evidence of enumerated/explicit properties, not arbitrary
+host scheduler behavior.
+
+`python -I -B verification/release-version/check-lane-source.py`
+and `python -I -B -O verification/release-version/check-lane-source.py`
+both passed using the exact local prior commit object (requires an
+LF checkout of unchanged protected files; missing prior object or
+source drift fails closed, no fetch). It independently checks the
+113-line real core block unchanged except hoisted docs/repair
+declarations (normalized SHA-256
+`b14a6fead4d65439c2ac1675645ca028cdbe3009b93223adc2f0533f43a5194c`),
+79-line historical block unchanged (normalized SHA-256
+`dfdb510166fc534c4277eb88d469d9bf772db89290e0a279fa7194f147b7a83c`),
+pure models and fixture-admission mutations unchanged, two exact
+registration names and five protected production/CI/version files
+byte-identical. A first source-proof anchor was ambiguous and refused;
+corrected to the unique exact original HEAD query before both passing
+modes. No source assertion was suppressed.
+
+### Measured hotspots and results
+
+Native local original instrumented complete diagnostic on Node
+26.13.0 completed 20.199s; temporary profiling script was removed.
+12 uncached CLI subprocesses consumed 11.017s (~55% time),
+220 immutable native observations 4.023s, 86 fresh live/other
+observations 1.428s, 95 direct fixture Git calls 2.731s,
+1,403 cached repetitions. These are disjoint instrumentation buckets
+for the original local run; not direct measurements of hosted timing.
+
+| Command / environment | Actual result |
+| --- | --- |
+| Windows original complete diagnostic (instrumented) | exit 0, 20.199s |
+| Windows corrected core / history measured separately | exit 0, 6.531 / 15.453s |
+| Windows corrected default complete diagnostic | exit 0, 20.136s |
+| Windows corrected bounded `node --test test/release-version.test.js` | 2/2 pass, release oracle 23.648s, suite 23.938s |
+| Windows exact prior full `npm test` | 359 tests: 354 pass, 4 skip, 1 unchanged local alias failure; old oracle24.248s |
+| Windows corrected full `npm test` | same 359/354/4/1; new oracle24.377s |
+| WSL Node22.24.0 targeted two-lane wrapper | 2/2 pass, oracle3.326s |
+| WSL core / history separate | exit 0, 1.308 / 2.243s |
+| WSL full `node --test` | 359/359 pass, 0 skipped/failed, suite7.608s |
+
+The largest measured native child fell from 20.136s complete to
+15.453s (-23.3%), with the summed separately measured lanes21.985s
+(+9.2%) because independent fixture/cache setup adds work.
+Core+history 251 immutable native observations +1,372 cached repeats
+vs unchanged complete220+1,403 (same total immutable query count;
+31 previously cached observations now legitimately fresh across
+isolated caches), 86 fresh live/other exactly, 10 actual native
+parity witnesses, 2 replacement controls, 7 direct/launcher parity
+on Windows, unchanged 4,096 path worlds/5 mutants,29 rollback/2
+mutants,64 historical tuples/6 mutants and installation128 + child
+environment16 worlds. The previous marginal hosted cap was not
+solved by merely scheduling differently; the longest individual
+child is now smaller, although its next actual hosted timing remains
+unverified and no deterministic performance guarantee is claimed.
+
+Native Windows both exact prior and corrected full runs failed only
+the unchanged `staged receipt transport and cryptographic evidence
+parser normal/-O` test: the local WindowsApps `python3` alias returns
+9009 (not an actual interpreter), whereas the existing real Python
+3.12.0 direct `-I -B` / `-I -B -O` checker both passed with one
+positive/21 negatives/4 mutants, actual GH NOT RUN. No global alias,
+PATH or test was changed to mark these native full suites green.
+Exact reporter-registration multiset parity: 359 distinct names,
+no missing/extra/duplicate, SHA-256
+`269e81580114c0d649172d135912062fb66504c86ad6782d90747bfea7c20f5f`,
+prior log `da2a473c4427c553c800fa79fd0fceafeb3f23423fca4d63aacf9e1a9a7c48a0`,
+corrected log `156d84f0ad38b0a0e9112029422d116ee3edb5fa76bcce366a3f529a5d953e7f`.
+The names were decoded from the actual native reporter up to its
+total summary (PowerShell UTF-8 file containing OEM CP437
+mojibake, converted back per line); the first diagnostic print
+hit console Unicode encoding after confirming equality; corrected
+ASCII-only projection completed. WSL full log SHA-256
+`3c40db09883ae2a2dc8d74568cd8f4e65ef6331baF5865b5b8677061e0f40438`
+(case-insensitive hex).
+
+Native Node26.13.0 and existing WSL Node22.24.0 are **both outside**
+the committed Node24.22.3 hosted pin; exact pinned native runtime not
+available, no downloads, no claims of exact hosted acceptance.
+Only identical locked dependencies from the previously owned .118
+checkout (exact lock and equality of dependency/dev/optional,
+engines and version fields) were copied to new isolated clones.
+No real OCR/image/provider, user repository data, production,
+push, CI dispatch, merge or deployment; next exact independent
+review and owner-approved ordinary CI remain required.
+
 # Release verifier process budget
 
 The release verifier remains a real Git integration check. It retains all
