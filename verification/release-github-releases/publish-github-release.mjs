@@ -46,7 +46,7 @@ const need = (condition, code, message) => {
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
 
-function exactDownloadFile(directory) {
+export function exactDownloadFile(directory) {
   let info;
   try { info = lstatSync(directory); } catch {
     throw new PolicyError('DOWNLOAD_DIRECTORY', 'Missing exact artifact download directory');
@@ -140,7 +140,7 @@ export function buildReleaseInput(observation, receipt, subjectBytes) {
   return { ...observation.inputWithoutArtifact, artifact };
 }
 
-function runSubjectBridge(env, root, observation, transportPath) {
+export function runSubjectBridge(env, root, observation, transportPath) {
   need(typeof env.RUNNER_TEMP === 'string' && env.RUNNER_TEMP &&
     typeof env.GITHUB_WORKSPACE === 'string' &&
     realpathSync(env.GITHUB_WORKSPACE) === realpathSync(root),

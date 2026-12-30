@@ -181,9 +181,31 @@ def parse_args(argv):
     return path, binary_sha
 
 
+def owner_context(env):
+    return (env.get("GITHUB_EVENT_NAME") == "workflow_run" and env.get("GITHUB_REF") == "refs/heads/fork-main" and
+            env.get("GITHUB_JOB") == "owner-observe" and
+            env.get("GITHUB_WORKFLOW_REF") == "altsun/manga-translator/.github/workflows/release-owner-observation.yml@refs/heads/fork-main" and
+            env.get("MANGA_RELEASE_OWNER_OBSERVATION_ENABLED") == "true" and
+            env.get("MANGA_RELEASE_RECEIPT_ENABLED") == "true" and
+            env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") != "true")
+
+
+def require_hosted_runtime():
+    # The live pinned gh invoker requires POSIX resource limits. Context
+    # rejection and portable parser fixtures do not import that runtime.
+    need(os.name == "posix", "Unsupported hosted runtime")
+    try:
+        runtime = load("github_release_runtime", PUBLISHER / "prepare-runtime.py")
+    except ImportError:
+        raise BridgeError("Unsupported hosted runtime") from None
+    limiter = getattr(runtime, "resource", None)
+    need(callable(getattr(limiter, "setrlimit", None)) and hasattr(limiter, "RLIMIT_FSIZE"),
+         "Unsupported hosted runtime")
+    return runtime
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    runtime = load("github_release_runtime", PUBLISHER / "prepare-runtime.py")
     env = os.environ
     env_sha = env.get("SOURCE_SHA")
     env_run = env.get("ORIGINAL_RUN_ID")
@@ -191,13 +213,15 @@ def main(argv=None):
          env.get("GITHUB_REPOSITORY_ID") == str(REPOSITORY_ID) and
          env.get("RUNNER_ENVIRONMENT") == "github-hosted" and
          env.get("GITHUB_RUN_ATTEMPT") == "1" and
-         env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") == "true" and
+         ((env.get("GITHUB_JOB") != "owner-observe" and env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") == "true") or
+          owner_context(env)) and
          isinstance(env_sha, str) and prior.oid(env_sha) and
          isinstance(env_run, str) and
          re.fullmatch(r"[1-9][0-9]{0,15}", env_run) is not None and
          int(env_run) <= 9007199254740991 and
          isinstance(env.get("GH_TOKEN"), str) and 16 <= len(env["GH_TOKEN"]) <= 4096,
          "Unsupported hosted bridge context")
+    runtime = require_hosted_runtime()
     request_path, binary_sha = parse_args(argv)
     runner = Path(env["RUNNER_TEMP"]).resolve()
     need(request_path.is_relative_to(runner) and

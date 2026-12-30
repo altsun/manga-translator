@@ -81,11 +81,20 @@ def fixed_invoker(env,source):
                 out.seek(0);data=out.read(4*1024*1024+1);need(len(data)<=4*1024*1024)
             return subprocess.CompletedProcess(args,proc.returncode,data,b"")
     return invoke
+def owner_context(env):
+    return (env.get("GITHUB_EVENT_NAME") == "workflow_run" and env.get("GITHUB_REF") == "refs/heads/fork-main" and
+            env.get("GITHUB_JOB") == "owner-observe" and
+            env.get("GITHUB_WORKFLOW_REF") == REPO+"/.github/workflows/release-owner-observation.yml@refs/heads/fork-main" and
+            env.get("MANGA_RELEASE_OWNER_OBSERVATION_ENABLED") == "true" and env.get("MANGA_RELEASE_RECEIPT_ENABLED") == "true" and
+            env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED") != "true")
+
+
 def main():
     env=os.environ;need(len(sys.argv)==2 and env.get("GITHUB_REPOSITORY")==REPO and env.get("GITHUB_REPOSITORY_ID")=="1469579118" and
         env.get("GITHUB_EVENT_NAME")=="workflow_run" and env.get("RUNNER_ENVIRONMENT")=="github-hosted" and
-        env.get("GITHUB_RUN_ATTEMPT")=="1" and env.get("GITHUB_JOB") in ("prepare","publish") and env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED")=="true" and
-        env.get("GITHUB_WORKFLOW_REF")==REPO+"/.github/workflows/release-github-release.yml@refs/heads/fork-main")
+        env.get("GITHUB_RUN_ATTEMPT")=="1" and (
+        (env.get("GITHUB_JOB") in ("prepare","publish") and env.get("MANGA_RELEASE_GITHUB_RELEASE_ENABLED")=="true" and
+        env.get("GITHUB_WORKFLOW_REF")==REPO+"/.github/workflows/release-github-release.yml@refs/heads/fork-main") or owner_context(env)))
     require_hosted_limiter()
     root=Path(env["RUNNER_TEMP"]).resolve();request=Path(sys.argv[1]).resolve();need(request.is_relative_to(root))
     expected=json.loads(bounded(request,4096).decode("utf8"))

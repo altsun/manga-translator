@@ -24,6 +24,8 @@ import { observeOriginalReleaseRun } from './source-run.mjs';
 export const PAGES_ORIGIN = 'https://manga-translator-altsun.pages.dev';
 export const WORKFLOW_REF =
   'altsun/manga-translator/.github/workflows/release-github-release.yml@refs/heads/fork-main';
+export const OWNER_OBSERVER_REF =
+  'altsun/manga-translator/.github/workflows/release-owner-observation.yml@refs/heads/fork-main';
 const SHA1 = /^(?!0{40}$)[a-f0-9]{40}(?![\s\S])/u;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?![\s\S])/u;
 const POSITIVE = /^[1-9][0-9]{0,15}$/u;
@@ -71,16 +73,20 @@ export function sourceFromCheckout(env, { root = process.cwd(), gitBinary = 'git
 }
 
 export function validateHostedContext(env, role) {
-  need(role === 'prepare' || role === 'publish', 'HOSTED_CONTEXT', 'Invalid hosted role');
+  need(role === 'prepare' || role === 'publish' || role === 'owner-observe', 'HOSTED_CONTEXT', 'Invalid hosted role');
+  const ownerObserver = role === 'owner-observe';
   need(env?.GITHUB_REPOSITORY === REPOSITORY_FULL_NAME &&
     env.GITHUB_REPOSITORY_ID === String(REPOSITORY_ID) &&
     env.GITHUB_EVENT_NAME === 'workflow_run' &&
     env.GITHUB_REF === BRANCH_REF &&
     env.GITHUB_RUN_ATTEMPT === '1' &&
     env.RUNNER_ENVIRONMENT === 'github-hosted' &&
-    env.GITHUB_WORKFLOW_REF === WORKFLOW_REF &&
+    env.GITHUB_WORKFLOW_REF === (ownerObserver ? OWNER_OBSERVER_REF : WORKFLOW_REF) &&
     env.GITHUB_JOB === role &&
-    env.MANGA_RELEASE_GITHUB_RELEASE_ENABLED === 'true' &&
+    (ownerObserver ? env.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED === 'true' &&
+      env.MANGA_RELEASE_RECEIPT_ENABLED === 'true' &&
+      env.MANGA_RELEASE_GITHUB_RELEASE_ENABLED !== 'true' :
+      env.MANGA_RELEASE_GITHUB_RELEASE_ENABLED === 'true') &&
     typeof env.SOURCE_SHA === 'string' && SHA1.test(env.SOURCE_SHA) &&
     typeof env.ORIGINAL_RUN_ID === 'string' && POSITIVE.test(env.ORIGINAL_RUN_ID) &&
     Number.isSafeInteger(Number(env.ORIGINAL_RUN_ID)),
@@ -284,7 +290,12 @@ export function allowedBridgeEnvironment(env, home) {
   const child = { PATH: '/usr/bin:/bin', HOME: home, LC_ALL: 'C',
     PYTHONDONTWRITEBYTECODE: '1', GH_TOKEN: env.GITHUB_TOKEN,
     GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' };
-  for (const key of keep) child[key] = env[key];
+  if (env.GITHUB_JOB === 'owner-observe') {
+    validateHostedContext(env, 'owner-observe');
+    keep.push('GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_WORKFLOW_REF', 'GITHUB_JOB',
+      'MANGA_RELEASE_OWNER_OBSERVATION_ENABLED', 'MANGA_RELEASE_RECEIPT_ENABLED');
+  }
+  for (const key of keep) if (env[key] !== undefined) child[key] = env[key];
   return child;
 }
 

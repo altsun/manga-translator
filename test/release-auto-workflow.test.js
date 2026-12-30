@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { readProposedBaseline } from '../verification/release-auto-publisher/run-automatic-build-gate.mjs';
 import { projectSignerJobs } from '../verification/release-auto-publisher/signer-job-census.mjs';
 const origin='https://manga-translator-altsun.pages.dev', source='1'.repeat(40);
@@ -35,7 +36,11 @@ test('automatic signer late-created third-job admission and exact projection, li
 test('generated workflow has dual activation, last-step credential and no version pin',async()=>{
   const raw=readFileSync(new URL('../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
   const y=raw.replaceAll('\r\n','\n');
-  const {generateAutomaticCandidate}=await import('../verification/release-auto-publisher/generate-candidate.mjs');
+  const {generateAutomaticCandidate,generateAutomaticBeforeReceipt}=await import('../verification/release-auto-publisher/generate-candidate.mjs');
+  const sha=b=>createHash('sha256').update(b).digest('hex');
+  assert.equal(sha(generateAutomaticBeforeReceipt()),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+  assert.equal(sha(y),'c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848');
+  assert.equal(generateAutomaticCandidate(),readFileSync(new URL('../verification/release-github-releases/original-release-with-receipt.staged.yml',import.meta.url),'utf8').replaceAll('\r\n','\n'));
   const check=active=>{
     assert.equal(active,generateAutomaticCandidate());
     assert.match(active,/branches: \[fork-main\]/u);assert.match(active,/cancel-in-progress: false/u);
@@ -50,6 +55,14 @@ test('generated workflow has dual activation, last-step credential and no versio
     assert.match(active,/const projected=projectSignerJobs\(get,process\.env\)/u);
     assert.ok(active.includes('runSignerObservation(process.env,projected,process.env.RELEASE_VERSION)'));
     assert.match(publisher,/run: node verification\/release-auto-publisher\/live-publisher.mjs/u);
+    assert.equal((publisher.match(/attestations: write/gu)||[]).length,1);
+    assert.equal((publisher.match(/id-token: write/gu)||[]).length,1);
+    const suffix=publisher.slice(publisher.indexOf('      - name: Create exact served baseline receipt after verified publish'));
+    assert.equal((suffix.match(/if: success\(\) && vars\.MANGA_RELEASE_RECEIPT_ENABLED == 'true'/gu)||[]).length,3);
+    assert.match(suffix,/subject-path:.*served-baseline-receipt\.json/u);
+    assert.match(suffix,/name: release-served-baseline-receipt/u);
+    assert.match(suffix,/retention-days: 1/u);
+    assert.doesNotMatch(suffix,/secrets\.|CLOUDFLARE|manga-static\.tar|npm ci|deploy/u);
   };
   check(y);
   // Git for Windows may physically check out CRLF. Normalize the transport
@@ -65,6 +78,34 @@ test('generated workflow has dual activation, last-step credential and no versio
     ['cancel-in-progress: false','cancel-in-progress: true']]){
       const changed=y.replace(before,after);assert.notEqual(changed,y);assert.throws(()=>check(changed));
   }
+  for(const [before,after] of [
+    ["if: success() && vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'","if: success()"],
+    ['attestations: write # includes read; separately approved only','attestations: read'],
+    ['id-token: write # job-wide; separate owner approval required','id-token: read'],
+    ['served-baseline-receipt/served-baseline-receipt.json','manga-static.tar'],
+    ['name: release-served-baseline-receipt','name: wrong-receipt'],
+    ['overwrite: false','overwrite: true'],
+  ]){
+    const start=y.indexOf('  publish:');
+    const changed=y.slice(0,start)+y.slice(start).replace(before,after);
+    assert.notEqual(changed,y);assert.throws(()=>check(changed));
+  }
+  assert.throws(()=>check(generateAutomaticBeforeReceipt()),'missing receipt suffix must be rejected');
+  // Actual generator omission mutant: no receipt generation produces the
+  // exact historical pre-receipt candidate, which the active checker rejects.
+  const generatorURL=new URL('../verification/release-auto-publisher/generate-candidate.mjs',import.meta.url);
+  const generatorSource=readFileSync(generatorURL,'utf8');
+  const omission='let y=generateAutomaticBeforeReceipt();';
+  assert.equal(generatorSource.split(omission).length,2);
+  const mutantURL=new URL('../verification/release-auto-publisher/.receipt-generator-mutant-'+process.pid+'.mjs',import.meta.url);
+  writeFileSync(mutantURL,generatorSource.replace(omission,'return generateAutomaticBeforeReceipt(); let y;'),{flag:'wx'});
+  try{
+    const mutant=await import(mutantURL.href);
+    const generated=mutant.generateAutomaticCandidate();
+    assert.equal(sha(generated),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+    assert.notEqual(generated,y);
+    assert.throws(()=>check(generated));
+  }finally{unlinkSync(mutantURL);}
 });
 
 test('Linux durable archive/certificate boundary replays normal and optimized Python byte-identically',

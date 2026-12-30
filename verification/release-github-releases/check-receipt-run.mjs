@@ -74,24 +74,29 @@ assert.equal(writes,0);negatives+=2;
 const checkoutText=text=>text.replaceAll('\r\n','\n');
 const activeRaw=readFileSync(new URL('../../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
 const stagedRaw=readFileSync(new URL('./original-release-with-receipt.staged.yml',import.meta.url),'utf8');
-function withoutReceipt(activeInput,stagedInput) {
+function installedReceipt(activeInput,stagedInput) {
  const active=checkoutText(activeInput),staged=checkoutText(stagedInput);
  const start=staged.indexOf('      - name: Create exact served baseline');
  assert.ok(start>=0,'exact receipt suffix anchor');
  const suffix=staged.slice(start);
  const stripped=staged.slice(0,start).replace('      attestations: write # includes read; separately approved only\n      id-token: write # job-wide; separate owner approval required','      attestations: read');
- assert.equal(stripped,active);
+ // Exact prior active bytes at 3a9adf4 (CRLF normalization only).
+ assert.equal(hash(Buffer.from(stripped)),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+ assert.equal(active,staged,'installed active receipt workflow must equal the reviewed staged source');
  assert.equal((suffix.match(/subject-path:/g)||[]).length,1);
  assert.match(suffix,/subject-path:.*served-baseline-receipt.json/);
  assert.doesNotMatch(suffix,/manga-static.tar|CLOUDFLARE_API_TOKEN|deploy|npm ci/);
+ assert.equal((suffix.match(/if: success\(\) && vars\.MANGA_RELEASE_RECEIPT_ENABLED == 'true'/g)||[]).length,3);
 }
-withoutReceipt(activeRaw,stagedRaw);
+installedReceipt(activeRaw,stagedRaw);
 const crlf=text=>checkoutText(text).replaceAll('\n','\r\n');
-withoutReceipt(crlf(activeRaw),crlf(stagedRaw));
-withoutReceipt(activeRaw,crlf(stagedRaw));
-withoutReceipt(crlf(activeRaw),stagedRaw);
-assert.throws(()=>withoutReceipt(crlf(activeRaw),crlf(stagedRaw.replace('contents: read','contents: write'))));
-assert.throws(()=>withoutReceipt(activeRaw,stagedRaw.replace('contents: read','contents: read ')));
+installedReceipt(crlf(activeRaw),crlf(stagedRaw));
+installedReceipt(activeRaw,crlf(stagedRaw));
+installedReceipt(crlf(activeRaw),stagedRaw);
+assert.throws(()=>installedReceipt(crlf(activeRaw),crlf(stagedRaw.replace('contents: read','contents: write'))));
+assert.throws(()=>installedReceipt(activeRaw,stagedRaw.replace('contents: read','contents: read ')));
+assert.throws(()=>installedReceipt(activeRaw.replace('MANGA_RELEASE_RECEIPT_ENABLED','MANGA_RELEASE_RECEIPT_ALWAYS'),stagedRaw));
+assert.throws(()=>installedReceipt(stagedRaw.replace("vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'","true"),stagedRaw.replace("vars.MANGA_RELEASE_RECEIPT_ENABLED == 'true'","true")));
 assert.equal(checkoutText('a\rb'),'a\rb');
 const downstream=checkoutText(readFileSync(new URL('./release-github-release-with-receipt.staged.yml',import.meta.url),'utf8'));
 assert.equal((downstream.match(/github\.run_attempt == 1/g)||[]).length,2,'both staged jobs refuse rerun attempts');
@@ -122,4 +127,4 @@ for (const [before,after,phase,mutation] of [
    assert.equal((await m.observeReceiptRun(expect,fixture(phase,mutation).get,phase)).runId,301);mutants++;
  }finally{unlinkSync(url)}
 }
-console.log(JSON.stringify({producerPositive:1,readerPositive:1,projectedOriginalPositive:1,negative:negatives,mutants,checkoutCrlfControls:5,exactInactiveDiff:true,providerCalls:0,realAttestation:'NOT RUN'}));
+console.log(JSON.stringify({producerPositive:1,readerPositive:1,projectedOriginalPositive:1,negative:negatives,mutants,checkoutCrlfControls:5,exactInstalledReceiptDiff:true,providerCalls:0,realAttestation:'NOT RUN'}));

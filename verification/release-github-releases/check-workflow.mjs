@@ -434,3 +434,115 @@ console.log(JSON.stringify({
   originalRunControls,
   workflowPins: 5,
 }, null, 2));
+
+// Separate read-only owner observer: actual entry and actual final release
+// policy, with independently literal provider/bridge outputs only.
+const {runOwnerObservation}=await import('./owner-observation.mjs');
+const {writeFileSync,unlinkSync}=await import('node:fs');
+const ownerYaml=readFileSync(new URL('./release-owner-observation.staged.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
+const observerYamlHash='594b457e9c1e4007d555632597dc62171aff6eece08d2c711c0f697e036cd2f6';
+function checkOwnerWorkflow(yaml){
+  assert.equal(createHash('sha256').update(yaml).digest('hex'),observerYamlHash);
+  assert.doesNotMatch(yaml,/contents: write|attestations: write|id-token:|secrets\.|CLOUDFLARE|publish-github-release\.mjs|workflow_dispatch:/u);
+  assert.equal((yaml.match(/digest-mismatch: error/gu)||[]).length,2);
+  assert.match(yaml,/vars\.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED == 'true'/u);
+  assert.match(yaml,/vars\.MANGA_RELEASE_GITHUB_RELEASE_ENABLED != 'true'/u);
+}
+checkOwnerWorkflow(ownerYaml);
+for(const [from,to] of [
+  ['contents: read','contents: write'],['attestations: read','attestations: write'],
+  ["github.event.workflow_run.run_attempt == 1","github.event.workflow_run.run_attempt >= 1"],
+  ["vars.MANGA_RELEASE_OWNER_OBSERVATION_ENABLED == 'true'","true"],
+  ["vars.MANGA_RELEASE_GITHUB_RELEASE_ENABLED != 'true'","true"],
+  ['digest-mismatch: error','digest-mismatch: warn'],['persist-credentials: false','persist-credentials: true'],
+  ['head_repository.id','head_repository.name']
+]){assert.notEqual(ownerYaml.replace(from,to),ownerYaml);assert.throws(()=>checkOwnerWorkflow(ownerYaml.replace(from,to)));}
+const transport=Buffer.alloc(120,7);
+const transportDigest=createHash('sha256').update(transport).digest('hex');
+const ownerEnv={...envBase,GITHUB_JOB:'owner-observe',
+ GITHUB_WORKFLOW_REF:'altsun/manga-translator/.github/workflows/release-owner-observation.yml@refs/heads/fork-main',
+ MANGA_RELEASE_GITHUB_RELEASE_ENABLED:'false',MANGA_RELEASE_OWNER_OBSERVATION_ENABLED:'true',
+ MANGA_RELEASE_RECEIPT_ENABLED:'true',RECEIPT_ARTIFACT_ID:'602',OWNER_ORIGINAL_ARTIFACT_ID:'601',
+ OWNER_ORIGINAL_TRANSPORT_SHA:transportDigest,OWNER_RECEIPT_TRANSPORT_SHA:'6'.repeat(64),RUNNER_TEMP:'/fictional'};
+function ownerFixture(changes={}){
+ const calls={source:0,reader:0,select:0,resolve:0,prepare:0,download:0,verify:0};
+ const original={id:601,transportSha:transportDigest,size:120};
+ const receipt={id:602,transportSha:'6'.repeat(64),size:170};
+ const baselineReceipt={receiptId:602,receiptTransportSha:'6'.repeat(64),receiptSha:'7'.repeat(64),originalSubjectSha:subjectSha,
+   baseline,observeRun:async()=>({...observedRun,transportSha:transportDigest})};
+ const opts={
+  source:()=>{calls.source++;return source;},
+  reader:()=>{calls.reader++;return async()=>{throw Error('unexpected synthetic REST');};},
+  select:async()=>{calls.select++;return {runId:301,buildJobId:501,publishJobId:calls.select===2?(changes.jobDrift??503):503,original:{...original,...(calls.select===2?changes.drift:changes.original)},receipt};},
+  receiptVerifier:()=>()=>{throw Error('mock receipt verifier must not access provider');},
+  resolve:async()=>{calls.resolve++;return {...baselineReceipt,...changes.served};},
+  prepare:async arg=>{calls.prepare++;return prepareObservation({...arg,qualify:async()=>qualification,
+    recheck:async()=>({result:'signer-ci-observation-only',signingApproved:false,publicationApproved:false})});},
+  readTransport:()=>{calls.download++;return {bytes:changes.transport??transport,path:'/fictional/original.zip'};},
+  verifySubject:()=>{calls.verify++;return {receipt:{...bridgeReceipt,transportSha:transportDigest,...changes.bridge},subjectBytes:changes.subjectBytes??subjectBytes};},
+ };
+ return {calls,opts};
+}
+const sel=ownerFixture();
+assert.deepEqual(await runOwnerObservation(ownerEnv,'select',sel.opts),
+ {result:'selected-original-artifacts-only',originalId:601,originalSha:transportDigest,originalSize:120,
+ receiptId:602,receiptSha:'6'.repeat(64),receiptSize:170,publicationApproved:false});
+assert.deepEqual(Object.values(sel.calls),[1,1,1,0,0,0,0]);
+const pos=ownerFixture(),owner=await runOwnerObservation(ownerEnv,'verify',pos.opts);
+assert.equal(owner.result,'verified-original-for-owner-observation-only');
+assert.equal(owner.repositoryId,1469579118);assert.equal(owner.sourceSha,SOURCE_SHA);assert.equal(owner.sourceTree,SOURCE_TREE);
+assert.equal(owner.version,'1.2.4');assert.equal(owner.tag,'v1.2.4');assert.equal(owner.runId,301);
+assert.equal(owner.originalAttempt,1);assert.equal(owner.originalWorkflowId,401);
+assert.equal(owner.buildJobId,501);assert.equal(owner.signerJobId,502);assert.equal(owner.publishJobId,503);
+assert.deepEqual(owner.ubuntu,CI.ubuntu);assert.deepEqual(owner.windows,CI.windows);
+assert.equal(owner.receiptArtifactId,602);assert.equal(owner.receiptSha,'7'.repeat(64));
+assert.equal(owner.subjectSha,subjectSha);assert.equal(owner.transportSha,transportDigest);
+assert.equal(owner.publicationApproved,false);assert.equal(owner.signingApproved,false);assert.equal(owner.hardExclusive,false);
+assert.equal(Object.hasOwn(owner,'subjectBytes'),false);
+const {ownerObservationSha,...ownerRecord}=owner;
+assert.equal(ownerObservationSha,createHash('sha256').update(JSON.stringify(ownerRecord)+'\n').digest('hex'));
+assert.doesNotMatch(JSON.stringify(owner),/synthetic-read-token|fictional\/original\.zip/);
+assert.deepEqual(Object.values(pos.calls),[1,1,2,1,1,1,1]);
+let contextNeg=0,ownerNeg=0;
+for(const [field,value] of [
+ ['GITHUB_REPOSITORY','other/repo'],['GITHUB_REPOSITORY_ID','0'],['GITHUB_JOB','publish'],['GITHUB_EVENT_NAME','push'],
+ ['GITHUB_REF','refs/heads/main'],['GITHUB_RUN_ATTEMPT','2'],['RUNNER_ENVIRONMENT','self-hosted'],
+ ['GITHUB_WORKFLOW_REF',WORKFLOW_REF],['MANGA_RELEASE_OWNER_OBSERVATION_ENABLED','false'],
+ ['MANGA_RELEASE_RECEIPT_ENABLED','false'],['MANGA_RELEASE_GITHUB_RELEASE_ENABLED','true'],['ORIGINAL_RUN_ID','0'],
+ ['SOURCE_SHA','wrong'],['GITHUB_TOKEN','short']
+]){
+ const f=ownerFixture();await assert.rejects(runOwnerObservation({...ownerEnv,[field]:value},'verify',f.opts),e=>e?.code==='HOSTED_CONTEXT');
+ assert.deepEqual(Object.values(f.calls),[0,0,0,0,0,0,0]);contextNeg++;
+}
+for(const [envChange,fixtureChange] of [
+ [{RECEIPT_ARTIFACT_ID:'603'},{}],[{OWNER_ORIGINAL_ARTIFACT_ID:'602'},{}],
+ [{OWNER_ORIGINAL_TRANSPORT_SHA:'9'.repeat(64)},{}],[{OWNER_RECEIPT_TRANSPORT_SHA:'9'.repeat(64)},{}],
+ [{},{original:{id:602}}],[{},{served:{receiptTransportSha:'9'.repeat(64)}}],
+ [{},{served:{originalSubjectSha:'9'.repeat(64)}}],[{},{transport:Buffer.alloc(120,8)}],
+ [{},{transport:Buffer.alloc(119,7)}],[{},{bridge:{sourceSha:'9'.repeat(40)}}],
+ [{},{subjectBytes:Buffer.from('altered')}],[{},{drift:{id:603}}],[{},{jobDrift:504}]
+]){
+ const f=ownerFixture(fixtureChange);await assert.rejects(runOwnerObservation({...ownerEnv,...envChange},'verify',f.opts));ownerNeg++;
+}
+const obsText=readFileSync(new URL('./owner-observation.mjs',import.meta.url),'utf8');
+let ownerMutants=0;
+for(const [anchor,replace,envChange,fixtureChange] of [
+ ["validateHostedContext(env,'owner-observe');","", {GITHUB_REPOSITORY:'other/repo'},{}],
+ ['need(receipt.subjectSha===served.originalSubjectSha);','',{}, {served:{originalSubjectSha:'9'.repeat(64)}}],
+ ['need(same(initialMeta,await deps.select(env,source,get)));','',{}, {drift:{id:603}}],
+ ['sha(downloaded.bytes)===initial.originalSha','true',{}, {transport:Buffer.alloc(120,8)}]
+]){
+ assert.equal(obsText.split(anchor).length,2);
+ const file=new URL('./.owner-observe-mutant-'+ownerMutants+'.mjs',import.meta.url);
+ writeFileSync(file,obsText.replace(anchor,replace),{flag:'wx'});
+ try{
+  const mod=await import(file.href),f=ownerFixture(fixtureChange);
+  if(envChange.GITHUB_REPOSITORY){
+   await assert.rejects(mod.runOwnerObservation({...ownerEnv,...envChange},'verify',f.opts));
+   assert.ok(f.calls.source>0&&f.calls.select>0);
+  }else assert.equal((await mod.runOwnerObservation(ownerEnv,'verify',f.opts)).publicationApproved,false);
+  ownerMutants++;
+ }finally{unlinkSync(file);}
+}
+console.log(JSON.stringify({ownerSelectPositive:1,ownerVerifyPositive:1,ownerContextNegatives:contextNeg,
+ ownerArtifactNegatives:ownerNeg,ownerWorkflowMutations:8,ownerSourceMutants:ownerMutants,realProviderCalls:0,publicationApproved:false}));
