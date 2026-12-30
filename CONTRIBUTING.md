@@ -63,6 +63,44 @@ If you suspect a security problem, do not include secrets, exploit details or
 private content in a public issue. Use GitHub private vulnerability reporting
 if offered, otherwise contact a maintainer privately before public disclosure.
 
+### Reproduce a layout problem offline / Tái hiện lỗi dàn chữ ngoại tuyến
+
+After [local setup](#getting-started), use a fresh browser profile and keep
+only the local server reachable. Skip OCR, translation services and model
+downloads. After each step, record what you did differently, if anything.
+
+1. Make a white 400 × 240 px PNG with a thin 200 × 100 px rectangle in the
+   center. Import it with **Ảnh**. Use **Vùng** to draw a region just inside
+   the rectangle.
+2. Type `Mây tím`, press Enter, then type `Đồi nhỏ`. Choose an installed font
+   at 24 px and turn off **Tự co chữ cho vừa**. Compare the preview with the
+   exported PNG. Repeat with `May tim` and `Doi nho`, changing only the accents.
+3. Report the [app version](src/version.js), commit, browser/OS, installed
+   font and weight, zoom and steps. Give expected and actual results for both
+   strings (e.g. should both lines fit, and where was an accent clipped?).
+   A result on this synthetic image alone cannot verify a defect on a real page.
+
+Sau khi [cài đặt](#getting-started), dùng hồ sơ trình duyệt mới và chỉ cho
+phép kết nối tới máy chủ cục bộ. Bỏ qua OCR, dịch tự động và tải mô hình.
+
+1. Tạo ảnh PNG trắng 400 × 240 px, vẽ khung nét mảnh 200 × 100 px ở giữa.
+   Chọn **Ảnh** để nhập, rồi dùng **Vùng** vẽ sát mép trong của khung.
+2. Nhập `Mây tím`, nhấn Enter rồi nhập `Đồi nhỏ`. Chọn phông đã cài, cỡ
+   24 px và tắt **Tự co chữ cho vừa**. So sánh bản xem trước với ảnh PNG
+   xuất ra. Lặp lại với `May tim` và `Doi nho`, chỉ thay đổi dấu.
+3. Ghi [phiên bản ứng dụng](src/version.js), mã commit, trình duyệt, hệ điều
+   hành, phông chữ, độ đậm, mức thu phóng và các bước đã làm. Với mỗi lần
+   thử, nêu kết quả mong đợi và thực tế, kể cả vị trí dấu bị cắt nếu có.
+   Kết quả trên ảnh tự tạo chưa xác nhận lỗi trên trang truyện thật.
+
+Run these checks from the repository root and include the results.
+Chạy các lệnh sau ở thư mục gốc của dự án và ghi lại kết quả.
+
+```sh
+node --test test/typography-policy.test.js test/balloon-contour-layout.test.js
+npm run verify:contour-layout
+```
+
 ## Tests and review
 
 Keep changes small and focused. Add a regression test for changed behavior,
