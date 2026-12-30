@@ -6,6 +6,15 @@ import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isReleaseChange, matchesKnownAllocation, nextPatch, writeVersionFiles } from '../../scripts/prepare-release.mjs';
 
+// Default remains the complete original oracle. Unit-test orchestration may
+// run two explicit bounded independent fixtures and must join both receipts.
+const args = process.argv.slice(2);
+assert.ok(args.length === 0 || (args.length === 1 && ['--core', '--history'].includes(args[0])),
+  'unknown release oracle lane');
+const lane = args[0]?.slice(2) ?? 'all';
+const runCore = lane !== 'history';
+const runHistory = lane !== 'core';
+
 // Independently projected from the public merged #62 PR and exact commit
 // receipts, not from the matcher under test. Promotion authority is always false.
 const knownAllocation = {
@@ -437,6 +446,9 @@ let invocation = 0;
 let nativeParityCount = 0;
 let directNativeParityCount = 0;
 let fixtureBinaryParityCount = 0;
+let replacementControls = 0;
+const completed = [];
+let seed;
 const checkFixtureBinaryParity = (...args) => {
   if (fixtureGit.mode !== 'direct') return;
   const observe = file => {
@@ -488,7 +500,7 @@ const checkNativeParity = async (...args) => {
   // Preserve the original launcher for the first uncached CLI oracle
   // witness. All later parity witnesses still use a fresh production CLI
   // process; only its isolated Git executable lookup may be optimized.
-  const env = nativeParityCount === 0 ? gitEnv : nativeWitnessEnv;
+  const env = runCore && nativeParityCount === 0 ? gitEnv : nativeWitnessEnv;
   const native = nativeCliWithEnv(env, ...args);
   if (env !== gitEnv) directNativeParityCount++;
   assert.equal(native.error, undefined);
@@ -502,6 +514,41 @@ const snapshot = message => {
   git('commit', '-qm', message);
   return git('rev-parse', 'HEAD');
 };
+
+// Independent literal seed for the historical lane: exact initial release,
+// docs, source and independent test commits, ordinary version-only allocation,
+// and repair commit. The full/core path creates these using the original
+// actual production CLI tests, whose assertions are not repeated or omitted.
+function historicalSeed() {
+  write('docs/guide.md', 'docs');
+  write('AGENTS.md', 'rules');
+  const docs = snapshot('docs and instructions');
+  write('src/main.js', 'export const fixture = true;\n');
+  snapshot('source change');
+  write('test/spec.mjs', '// test');
+  snapshot('independent test change');
+  write('package.json', json({ name: 'fixture', version: '1.2.4' }));
+  write('package-lock.json', json({ name: 'fixture', version: '1.2.4', packages: {
+    '': { name: 'fixture', version: '1.2.4' }, 'node_modules/inert': { version: '1.2.3' },
+  } }));
+  write('src/version.js', 'export const APP_VERSION = "1.2.4";\n');
+  snapshot('chore(release): bump version to 1.2.4');
+  write('src/main.js', 'export const fixture = false;\n');
+  return { docs, repair: snapshot('source correction after failed deploy') };
+}
+
+function seedWitness(release, docs, repair) {
+  const rows = git('log', '--first-parent', '--format=%T%x00%s', release + '..' + repair)
+    .split('\n').reverse().map(line => line.split('\0'));
+  assert.ok(rows.every(row => row.length === 2 && /^[0-9a-f]{40}$/u.test(row[0])));
+  const chain = rows.map(row => row[1]);
+  const trees = rows.map(row => row[0]);
+  assert.deepEqual(chain, ['docs and instructions', 'source change', 'independent test change',
+    'chore(release): bump version to 1.2.4', 'source correction after failed deploy']);
+  assert.equal(trees[0], git('rev-parse', docs + '^{tree}'));
+  assert.equal(trees[4], git('rev-parse', repair + '^{tree}'));
+  return { releaseTree: git('rev-parse', release + '^{tree}'), chain, trees };
+}
 try {
   git('init', '-q', '--template=');
   write('package.json', json({ name: 'fixture', version: '1.2.3' }));
@@ -511,6 +558,8 @@ try {
   write('src/version.js', 'export const APP_VERSION = "1.2.3";\n');
   write('src/main.js', 'export {};\n');
   const release = snapshot('initial verified release');
+  let docs, repair;
+  if (runCore) {
   checkFixtureBinaryParity('rev-parse', '--verify', 'HEAD^{commit}');
   checkFixtureBinaryParity('status', '--porcelain=v1', '--untracked-files=all');
   checkFixtureBinaryParity('show', release + ':package.json');
@@ -532,7 +581,7 @@ try {
   git('checkout', '-q', '--detach', release);
   write('docs/guide.md', 'docs');
   write('AGENTS.md', 'rules');
-  const docs = snapshot('docs and instructions');
+  docs = snapshot('docs and instructions');
   assert.equal((await ok(release, docs, '--write')).next, null);
   assert.equal(git('status', '--porcelain'), '');
   write('src/main.js', 'export const fixture = true;\n');
@@ -579,7 +628,7 @@ try {
   assert.equal(git('status', '--porcelain'), '');
   assert.equal((await ok(bumped, bumped)).next, null);
   write('src/main.js', 'export const fixture = false;\n');
-  const repair = snapshot('source correction after failed deploy');
+  repair = snapshot('source correction after failed deploy');
   const failedPlan = await ok(release, repair, '--write');
   assert.equal(failedPlan.released, release);
   assert.equal(failedPlan.allocated, bumped);
@@ -625,6 +674,12 @@ try {
   assert.equal((await ok(release, cutoverBump, '--cutover', legacy)).retryCandidate, cutoverBump);
   assert.equal((await ok(cutoverBump, cutoverBump, '--cutover', legacy)).retryCandidate, null);
 
+  completed.push('core');
+  } else {
+    ({ docs, repair } = historicalSeed());
+  }
+  seed = seedWitness(release, docs, repair);
+  if (runHistory) {
   // Historical suffix policy, exercised against actual disposable Git history.
   // Rebind only the test copy's pin to fixture objects; no production CLI knob.
   git('checkout', '-q', '--detach', repair);
@@ -704,17 +759,33 @@ try {
   const replacedCandidate = nativeCli(release, historical, '--verify');
   assert.notEqual(replacedCandidate.status, 0);
   assert.match(replacedCandidate.stderr, /Unexpected release commit subject/);
+  replacementControls = 2;
+  completed.push('history');
+  }
 
   assert.ok(counts.hits > counts.immutable && counts.fresh > 0, 'reuse immutable reads but always observe live state');
-  assert.equal(nativeParityCount, 10, 'preserve every uncached native CLI parity witness');
-  assert.equal(directNativeParityCount, nativeWitnessEnv !== gitEnv ? 9 : 0,
-    'first uncached CLI witness remains on original launcher');
-  assert.equal(fixtureBinaryParityCount, fixtureGit.mode === 'direct' ? 7 : 0,
+  assert.equal(nativeParityCount, (runCore ? 1 : 0) + (runHistory ? 9 : 0),
+    'preserve every uncached native CLI parity witness');
+  assert.equal(directNativeParityCount, nativeWitnessEnv !== gitEnv && runHistory ? 9 : 0,
+    'first core uncached CLI witness remains on original launcher');
+  assert.equal(fixtureBinaryParityCount, fixtureGit.mode === 'direct' ?
+    (runCore ? 6 : 0) + (runHistory ? 1 : 0) : 0,
     'direct/launcher parity witnesses including dirty state and replacement adversary');
+  assert.equal(replacementControls, runHistory ? 2 : 0);
+  assert.deepEqual(completed, [...(runCore ? ['core'] : []), ...(runHistory ? ['history'] : [])]);
 } finally {
   rmSync(root, { recursive: true, force: true });
   rmSync(toolsRoot, { recursive: true, force: true });
 }
 console.log(`Fresh CLI child Git environment: 16 admission worlds, 1 admitted, 3 rejected mutants, 4 unavailable/ambiguous guards; ${directNativeParityCount} direct-path parity subprocesses, first parity and two replacement controls keep original launcher.`);
 console.log(`Fixture Git selection: 128 admission worlds, 1 admitted, 4 rejected mutants, unavailable-probe control; mode=${fixtureGit.mode}; ${fixtureBinaryParityCount} fresh direct/launcher parity witnesses.`);
-console.log(`Release version: 4096 path-set states, 5 path mutants, ${rollbackStates} rollback states, 2 rollback mutation controls, 64 historical tuples, 6 historical mutants, and real Git controls. Immutable Git reads: ${counts.immutable} native, ${counts.hits} reused; ${counts.fresh} fresh live/other reads and ${nativeParityCount} uncached native CLI parity witnesses plus 2 uncached replacement controls.`);
+console.log(`Release version: 4096 path-set states, 5 path mutants, ${rollbackStates} rollback states, 2 rollback mutation controls, 64 historical tuples, 6 historical mutants, and real Git controls. Immutable Git reads: ${counts.immutable} native, ${counts.hits} reused; ${counts.fresh} fresh live/other reads and ${nativeParityCount} uncached native CLI parity witnesses plus ${replacementControls} uncached replacement controls.`);
+// Machine receipt is emitted only after every selected lane assertion and
+// cleanup completes; the wrapper independently checks exact lane union.
+console.log('RELEASE_ORACLE_LANE ' + JSON.stringify({
+  lane, completed, seed, nativeParityCount, directNativeParityCount, fixtureBinaryParityCount,
+  replacementControls, fixtureMode: fixtureGit.mode, directWitness: nativeWitnessEnv !== gitEnv,
+  models: { pathStates: 4096, pathMutants: 5, rollbackStates, rollbackMutants: 2,
+    historicalStates: 64, historicalMutants: 6, installationStates: 128, childEnvStates: 16 },
+  counts,
+}));

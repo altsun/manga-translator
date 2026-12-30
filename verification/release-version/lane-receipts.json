@@ -1,0 +1,334 @@
+{
+  "baseline_profile": {
+    "footer": "PROFILE exit=0 seconds=20.1993602 node=v26.13.0",
+    "log_sha256": "cb757c465d212253e26791b57df200a6f2fae219ab8f34b46bff15d841a1f56f",
+    "observed": {
+      "cliCalls": 12,
+      "cliMs": 11016.6194,
+      "counts": {
+        "fresh": 86,
+        "freshMs": 1428.4460000000015,
+        "hits": 1403,
+        "immutable": 220,
+        "immutableMs": 4022.733499999992
+      },
+      "fixtureCalls": 95,
+      "fixtureMs": 2730.6870999999983,
+      "profileWallMs": 20066.114
+    }
+  },
+  "direct_python_receipt_transport": {
+    "actual_gh": "NOT RUN",
+    "mutants": 4,
+    "negative": 21,
+    "normal_exit": 0,
+    "optimized_exit": 0,
+    "positive": 1
+  },
+  "exact_prior_head": "4cc8fb8808b0cbd121b1d2353629d86c15017f1a",
+  "hosted_exact_prior": {
+    "corrected_hosted": "NOT RUN",
+    "ubuntu": "SUCCESS",
+    "ubuntu_run": 52663017597,
+    "windows_both": "ETIMEDOUT",
+    "windows_original_job": 162975797325,
+    "windows_original_oracle_ms": 45003.9562,
+    "windows_retry_job": 162978102530,
+    "windows_retry_oracle_ms": 45010.0529
+  },
+  "native": {
+    "all": {
+      "footer": "exit=0 seconds=20.1360143 node=v26.13.0",
+      "log_sha256": "ae1f70ceaf2f3e6c9f5f13eed5079395cfa4fcd759d121a9c91a92d17352d423",
+      "receipt": {
+        "completed": [
+          "core",
+          "history"
+        ],
+        "counts": {
+          "fresh": 86,
+          "hits": 1403,
+          "immutable": 220
+        },
+        "directNativeParityCount": 9,
+        "directWitness": true,
+        "fixtureBinaryParityCount": 7,
+        "fixtureMode": "direct",
+        "lane": "all",
+        "models": {
+          "childEnvStates": 16,
+          "historicalMutants": 6,
+          "historicalStates": 64,
+          "installationStates": 128,
+          "pathMutants": 5,
+          "pathStates": 4096,
+          "rollbackMutants": 2,
+          "rollbackStates": 29
+        },
+        "nativeParityCount": 10,
+        "replacementControls": 2,
+        "seed": {
+          "chain": [
+            "docs and instructions",
+            "source change",
+            "independent test change",
+            "chore(release): bump version to 1.2.4",
+            "source correction after failed deploy"
+          ],
+          "releaseTree": "49e31c3d7df50c1a25a358e994787f02427d9a03",
+          "trees": [
+            "8b7da36306cf604e92965af999e0f66b1954488c",
+            "0f3af91484ae3e4e54dd203d34d8c00b36fd3067",
+            "e70cd1cfc77e8d4488bd3c68a7866c53fe46917f",
+            "b0674f5e7ab5e60f74fe84d24ce086b9dec3cd9d",
+            "fbf479d6bac7697d92d9a969d636646256c0ec6a"
+          ]
+        }
+      }
+    },
+    "core": {
+      "footer": "exit=0 seconds=6.5312834 node=v26.13.0",
+      "log_sha256": "0b839fde737581b6cc42c44e0347c219301b121fd285d1ef766a08d98affa59c",
+      "receipt": {
+        "completed": [
+          "core"
+        ],
+        "counts": {
+          "fresh": 46,
+          "hits": 499,
+          "immutable": 143
+        },
+        "directNativeParityCount": 0,
+        "directWitness": true,
+        "fixtureBinaryParityCount": 6,
+        "fixtureMode": "direct",
+        "lane": "core",
+        "models": {
+          "childEnvStates": 16,
+          "historicalMutants": 6,
+          "historicalStates": 64,
+          "installationStates": 128,
+          "pathMutants": 5,
+          "pathStates": 4096,
+          "rollbackMutants": 2,
+          "rollbackStates": 29
+        },
+        "nativeParityCount": 1,
+        "replacementControls": 0,
+        "seed": {
+          "chain": [
+            "docs and instructions",
+            "source change",
+            "independent test change",
+            "chore(release): bump version to 1.2.4",
+            "source correction after failed deploy"
+          ],
+          "releaseTree": "49e31c3d7df50c1a25a358e994787f02427d9a03",
+          "trees": [
+            "8b7da36306cf604e92965af999e0f66b1954488c",
+            "0f3af91484ae3e4e54dd203d34d8c00b36fd3067",
+            "e70cd1cfc77e8d4488bd3c68a7866c53fe46917f",
+            "b0674f5e7ab5e60f74fe84d24ce086b9dec3cd9d",
+            "fbf479d6bac7697d92d9a969d636646256c0ec6a"
+          ]
+        }
+      }
+    },
+    "history": {
+      "footer": "exit=0 seconds=15.4532887 node=v26.13.0",
+      "log_sha256": "15deec6d457e1e73e876721d267fa6b0c85ae3d06ff7bd1d9ba8ca59c216442f",
+      "receipt": {
+        "completed": [
+          "history"
+        ],
+        "counts": {
+          "fresh": 40,
+          "hits": 873,
+          "immutable": 108
+        },
+        "directNativeParityCount": 9,
+        "directWitness": true,
+        "fixtureBinaryParityCount": 1,
+        "fixtureMode": "direct",
+        "lane": "history",
+        "models": {
+          "childEnvStates": 16,
+          "historicalMutants": 6,
+          "historicalStates": 64,
+          "installationStates": 128,
+          "pathMutants": 5,
+          "pathStates": 4096,
+          "rollbackMutants": 2,
+          "rollbackStates": 29
+        },
+        "nativeParityCount": 9,
+        "replacementControls": 2,
+        "seed": {
+          "chain": [
+            "docs and instructions",
+            "source change",
+            "independent test change",
+            "chore(release): bump version to 1.2.4",
+            "source correction after failed deploy"
+          ],
+          "releaseTree": "49e31c3d7df50c1a25a358e994787f02427d9a03",
+          "trees": [
+            "8b7da36306cf604e92965af999e0f66b1954488c",
+            "0f3af91484ae3e4e54dd203d34d8c00b36fd3067",
+            "e70cd1cfc77e8d4488bd3c68a7866c53fe46917f",
+            "b0674f5e7ab5e60f74fe84d24ce086b9dec3cd9d",
+            "fbf479d6bac7697d92d9a969d636646256c0ec6a"
+          ]
+        }
+      }
+    }
+  },
+  "native_full_corrected": {
+    "alias_failure": "unchanged staged receipt transport python3 exit9009",
+    "fail_count": 1,
+    "footer": "exit=1 seconds=33.3816308 node=v26.13.0",
+    "log_sha256": "156d84f0ad38b0a0e9112029422d116ee3edb5fa76bcce366a3f529a5d953e7f",
+    "pass_count": 354,
+    "registered": 359,
+    "registered_name_sha256": "269e81580114c0d649172d135912062fb66504c86ad6782d90747bfea7c20f5f",
+    "release_oracle_ms": 24377.4315,
+    "skip_count": 4
+  },
+  "native_full_prior": {
+    "alias_failure": "unchanged staged receipt transport python3 exit9009",
+    "fail_count": 1,
+    "footer": "exit=1 seconds=32.0412303 node=v26.13.0",
+    "log_sha256": "da2a473c4427c553c800fa79fd0fceafeb3f23423fca4d63aacf9e1a9a7c48a0",
+    "pass_count": 354,
+    "registered": 359,
+    "registered_name_sha256": "269e81580114c0d649172d135912062fb66504c86ad6782d90747bfea7c20f5f",
+    "release_oracle_ms": 24248.3617,
+    "skip_count": 4
+  },
+  "native_targeted": {
+    "footer": "exit=0 seconds=24.031998 node=v26.13.0",
+    "log_sha256": "b545d6e3a38c2e99e32fbbd029b46052041465ce23eae091dc7fa9e3c73ed086"
+  },
+  "schema_version": 1,
+  "scope": "actual local synthetic fixture observations; neither local runtime matches hosted Node24.22.3",
+  "source_preservation": {
+    "core_lines": 113,
+    "core_sha256": "b14a6fead4d65439c2ac1675645ca028cdbe3009b93223adc2f0533f43a5194c",
+    "history_lines": 79,
+    "history_sha256": "dfdb510166fc534c4277eb88d469d9bf772db89290e0a279fa7194f147b7a83c",
+    "model_sha256": "8206df4090faf8d9b536e25b8a9b2b48d33262139f51eb2a18f66ff2e39abc8d",
+    "normal_exit": 0,
+    "optimized_exit": 0,
+    "protected_bytes_exact": 5
+  },
+  "wsl": {
+    "core": {
+      "footer": "exit=0 seconds=1.3084662 WSL Node22.24.0",
+      "log_sha256": "d2ab0ba6619ef4292076cd50f7a7c739e38a05221f9cb4387fb0dd8e503edbcf",
+      "receipt": {
+        "completed": [
+          "core"
+        ],
+        "counts": {
+          "fresh": 46,
+          "hits": 499,
+          "immutable": 143
+        },
+        "directNativeParityCount": 0,
+        "directWitness": false,
+        "fixtureBinaryParityCount": 0,
+        "fixtureMode": "launcher",
+        "lane": "core",
+        "models": {
+          "childEnvStates": 16,
+          "historicalMutants": 6,
+          "historicalStates": 64,
+          "installationStates": 128,
+          "pathMutants": 5,
+          "pathStates": 4096,
+          "rollbackMutants": 2,
+          "rollbackStates": 29
+        },
+        "nativeParityCount": 1,
+        "replacementControls": 0,
+        "seed": {
+          "chain": [
+            "docs and instructions",
+            "source change",
+            "independent test change",
+            "chore(release): bump version to 1.2.4",
+            "source correction after failed deploy"
+          ],
+          "releaseTree": "49e31c3d7df50c1a25a358e994787f02427d9a03",
+          "trees": [
+            "8b7da36306cf604e92965af999e0f66b1954488c",
+            "0f3af91484ae3e4e54dd203d34d8c00b36fd3067",
+            "e70cd1cfc77e8d4488bd3c68a7866c53fe46917f",
+            "b0674f5e7ab5e60f74fe84d24ce086b9dec3cd9d",
+            "fbf479d6bac7697d92d9a969d636646256c0ec6a"
+          ]
+        }
+      }
+    },
+    "history": {
+      "footer": "exit=0 seconds=2.2428664 WSL Node22.24.0",
+      "log_sha256": "c4c8c56e14d4214ed7add5511312de813b501d5903f08628c08f17ddcb55f24a",
+      "receipt": {
+        "completed": [
+          "history"
+        ],
+        "counts": {
+          "fresh": 40,
+          "hits": 873,
+          "immutable": 108
+        },
+        "directNativeParityCount": 0,
+        "directWitness": false,
+        "fixtureBinaryParityCount": 0,
+        "fixtureMode": "launcher",
+        "lane": "history",
+        "models": {
+          "childEnvStates": 16,
+          "historicalMutants": 6,
+          "historicalStates": 64,
+          "installationStates": 128,
+          "pathMutants": 5,
+          "pathStates": 4096,
+          "rollbackMutants": 2,
+          "rollbackStates": 29
+        },
+        "nativeParityCount": 9,
+        "replacementControls": 2,
+        "seed": {
+          "chain": [
+            "docs and instructions",
+            "source change",
+            "independent test change",
+            "chore(release): bump version to 1.2.4",
+            "source correction after failed deploy"
+          ],
+          "releaseTree": "49e31c3d7df50c1a25a358e994787f02427d9a03",
+          "trees": [
+            "8b7da36306cf604e92965af999e0f66b1954488c",
+            "0f3af91484ae3e4e54dd203d34d8c00b36fd3067",
+            "e70cd1cfc77e8d4488bd3c68a7866c53fe46917f",
+            "b0674f5e7ab5e60f74fe84d24ce086b9dec3cd9d",
+            "fbf479d6bac7697d92d9a969d636646256c0ec6a"
+          ]
+        }
+      }
+    }
+  },
+  "wsl_full": {
+    "fail_count": 0,
+    "footer": "exit=0 seconds=7.7701464 WSL Node22.24.0",
+    "log_sha256": "3c40db09883ae2a2dc8d74568cd8f4e65ef6331baf5865b5b8677061e0f40438",
+    "pass_count": 359,
+    "registered": 359,
+    "skip_count": 0
+  },
+  "wsl_targeted": {
+    "footer": "exit=0 seconds=3.8331378 WSL Node22.24.0",
+    "log_sha256": "cca4468736728835da30adc9caa0f8d226dc1b2ad5f57960d7cce301e0375497"
+  }
+}
