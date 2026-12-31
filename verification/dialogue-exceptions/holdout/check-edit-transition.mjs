@@ -1,9 +1,11 @@
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { validateRegionTranslation } from '../../../src/translation-profile.js';
-import { uiTextIn, uiTemplate } from '../../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../../src/ui-locale.js';
 
 const source = readFileSync(new URL('../../../src/main.js', import.meta.url), 'utf8');
 const from = source.indexOf('on("#fldText", "input", (e) => {');

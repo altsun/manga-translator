@@ -8,7 +8,7 @@ import {
   brushPreviewVisible,
   isBrushSurface,
 } from "../src/brush-surface.js";
-import { uiText, uiTemplate, uiTextIn } from "../src/ui-locale.js";
+import { uiText, uiTemplate, uiTextIn, uiTextCanonical, uiTemplateCanonical } from "../src/ui-locale.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -35,6 +35,10 @@ function makeCanvas() {
     uiText,
     uiTextIn,
     uiTemplate,
+
+    uiTextCanonical,
+
+    uiTemplateCanonical,
     operations,
     beginPath() { operations.push("begin"); },
     arc() { operations.push("arc"); },
@@ -85,6 +89,10 @@ function makeHarness({ compare = true } = {}) {
     uiText,
     uiTextIn,
     uiTemplate,
+
+    uiTextCanonical,
+
+    uiTemplateCanonical,
     els,
     state: { display: { scale: 2, compare, fit: false } },
     activePage: () => page,

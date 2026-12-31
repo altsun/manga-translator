@@ -1,5 +1,7 @@
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 // Isolated native Chrome witness without a driver installation. No real manga.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -9,7 +11,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const chrome = process.env.CHROME_BINARY;
 if (!chrome) throw new Error("Set CHROME_BINARY to a previously available Chrome executable");

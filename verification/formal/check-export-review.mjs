@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 /**
  * Exhaustive finite model for the export-time translation-profile review gate.
  *
@@ -13,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { activeProfileWarnings, profileWarningKey } from "../../src/translation-profile.js";
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const gateStart = main.indexOf("function pendingProfileReviewRegions(");

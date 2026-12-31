@@ -6,7 +6,7 @@ import { createSaveIndicator } from "../src/save-indicator.js";
 import { createProjectOpenGate, prepareSavedProject } from "../src/project-open.js";
 import { downsamplePreview, previewRasterSize } from "../src/preview-downsample.js";
 import { keepOriginalEnabled, pageRenderPolicy } from "../src/page-policy.js";
-import { uiText, uiTemplate, uiTextIn } from "../src/ui-locale.js";
+import { uiText, uiTemplate, uiTextIn, uiTextCanonical, uiTemplateCanonical } from "../src/ui-locale.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
@@ -35,6 +35,10 @@ export async function checkDisplay({ compare, failure, clean, separateBackground
     uiText,
     uiTextIn,
     uiTemplate,
+
+    uiTextCanonical,
+
+    uiTemplateCanonical,
     state: outgoing, saveIndicator: createSaveIndicator(),
     projectOpen: gate, prepareSavedProject, bootReady: Promise.resolve(), busy: false, drag: null,
     currentStroke: null, drawStart: null, resultRaf: 19,

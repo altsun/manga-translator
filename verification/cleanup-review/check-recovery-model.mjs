@@ -1,10 +1,12 @@
 // Exhaust the reachable graph to a fixed point. Each tuple describes
 // [current PNG admitted, omission warning, deferred]. Durable state is atomic.
 import assert from 'node:assert/strict';
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 // new Function bodies see the global scope; expose the locale helpers there.
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 
 function explore(mutant = '') {
   const seen = new Set(), edges = new Set(), faults = new Set();

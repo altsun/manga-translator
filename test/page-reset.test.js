@@ -1,5 +1,5 @@
 import test from "node:test";
-import { uiTextIn, uiTemplate } from "../src/ui-locale.js";
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from "../src/ui-locale.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canResetPage, keepOriginalEnabled, originalPage } from "../src/page-policy.js";
@@ -39,7 +39,7 @@ function editor(options = {}) {
   const timer = name => ({ cancel: () => cancelled.push(name) });
   const els = { pageImg: {}, projectName: {}, pagesList: { querySelector: noop }, btnResetPage: {}, btnUndo: {}, btnRedo: {} };
   const env = {
-    uiTextIn, uiTemplate,
+    uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical,
     state, canResetPage, keepOriginalEnabled, originalPage, normalizeTranslationProfile, els,
     selectedId: "r", drag: null, drawStart: null, currentStroke: null, brushMode: false, drawMode: false,
     projectDirty: false, projectOpen: { active: false }, queueRunning: false, autoRunning: false, busy: false,

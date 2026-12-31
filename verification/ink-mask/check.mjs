@@ -1,12 +1,14 @@
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inkMaskRuns, projectInkRuns } from "../../src/ink-mask.js";
 import { pathShape } from "../../src/regions.js";
 import { flatPaperColor } from "../../src/flat-paper.js";
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const w = 16, h = 12;
 const possibilities = [5, 6, 7, 8, 9, 10].flatMap(x => [[x, 4], [x, 5]]);

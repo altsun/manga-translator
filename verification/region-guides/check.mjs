@@ -1,5 +1,7 @@
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 await import("./check-reload.mjs");
 await import("../translation-placement/check.mjs");
@@ -12,7 +14,7 @@ import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { nestedLabelDuplicates } from "../../src/nested-labels.js";
 import { layoutFrameRegion } from "../../src/render.js";
 import { clearOcrEvidence, prunePageOcrEvidence } from "../../src/ocr-evidence.js";
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = main.slice(main.indexOf("function regionSvg("), main.indexOf("function syncOverflowWarning("));

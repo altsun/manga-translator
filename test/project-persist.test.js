@@ -12,7 +12,7 @@ import {
   defaultTranslationProfile,
   normalizeTranslationProfile,
 } from "../src/translation-profile.js";
-import { uiText, uiTemplate, uiTextIn } from "../src/ui-locale.js";
+import { uiText, uiTemplate, uiTextIn, uiTextCanonical, uiTemplateCanonical } from "../src/ui-locale.js";
 
 const source = readFileSync(new URL("../src/project.js", import.meta.url), "utf8");
 const storage = source.slice(source.indexOf("const DB_NAME"), source.indexOf("export async function createPageFromBlob"))
@@ -85,7 +85,7 @@ function database(initial) {
 
 function tab(db, script = storage) {
   return runInNewContext(script + "\n({persist, restore})", {
-    uiTextIn, uiTemplate, indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
+    uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical, indexedDB: db.indexedDB, crypto: db.crypto, DOMException, defaultStyle: () => ({}),
     normalizeKeepOriginal, defaultTranslationProfile, normalizeTranslationProfile,
     normalizeTypographyMetadata, migrateRegionTypographyPolicy, snapshotOcrRegions, admitProjectOcrEvidence,
   });

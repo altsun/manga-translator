@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { reconcileWorkspaceOcrEvidence, admitProjectOcrEvidence } from '../../src/ocr-evidence.js';
 import { readFileSync } from 'node:fs';
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 // new Function bodies see the global scope; expose the locale helpers there.
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 
 const workspaceSource = readFileSync(new URL('../../src/workspace.js', import.meta.url), 'utf8');
 const editorSource = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');

@@ -1,5 +1,7 @@
 globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
 globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 // Native synthetic acceptance for collision-constrained balloon expansion.
 // Existing Chrome only; no user page, external assets, or browser profile.
 import assert from "node:assert/strict";
@@ -11,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readReceipt } from "./multi-page-receipt-reader.mjs";
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 const chrome = process.env.CHROME_BINARY;
 if (!chrome) throw Error("Set CHROME_BINARY to an existing Chrome executable");
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");

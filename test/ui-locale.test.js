@@ -1,21 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
-import {
-  DEFAULT_UI_LOCALE,
-  UI_I18N_ATTRS,
-  UI_LOCALE_STORAGE_KEY,
-  UI_LOCALES,
-  applyUiLocale,
-  catalogKeys,
-  hasUiKey,
-  missingUiKeys,
-  normalizeUiLocale,
-  readUiLocale,
-  resolveUiLocale,
-  uiText,
-  writeUiLocale,
-} from "../src/ui-locale.js";
+import { DEFAULT_UI_LOCALE, UI_I18N_ATTRS, UI_LOCALE_STORAGE_KEY, UI_LOCALES, applyUiLocale, catalogKeys, hasUiKey, missingUiKeys, normalizeUiLocale, readUiLocale, resolveUiLocale, uiText, writeUiLocale } from "../src/ui-locale.js";
 
 const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
