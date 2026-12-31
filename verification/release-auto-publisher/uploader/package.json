@@ -1,1 +1,1 @@
-{"name":"manga-translator-release-uploader","version":"1.0.0","private":true,"dependencies":{"wrangler":"4.176.1"}}
+{"name":"manga-translator-release-uploader","version":"1.0.0","private":true,"dependencies":{"wrangler":"4.176.1"},"overrides":{"miniflare@5.20261217.0":{"ws":"8.23.4"}}}
