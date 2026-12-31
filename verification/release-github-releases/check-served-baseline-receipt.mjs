@@ -33,7 +33,7 @@ for(const [from,to,b,a] of [
  ['row[k]===expected[k]','true',bytes({...row,artifactId:602}),authority(bytes({...row,artifactId:602}))],
 ]){
  assert.equal(source.split(from).length,2);
- const mutated=source.replace(from,to).replace("from 'node:crypto'","from 'node:crypto'");
+ const mutated=source.replace(from,to);
  const {verifyServedBaselineReceipt:run}=await import('data:text/javascript;base64,'+Buffer.from(mutated).toString('base64'));
  assert.throws(()=>verifyServedBaselineReceipt(b,expected,a),/UNVERIFIED/);
  assert.equal(run(b,expected,a).servedBaselineVerified,true);mutants++;

@@ -10,13 +10,14 @@ import os
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from urllib.parse import urlsplit
+from fixture_routes import fixture_routes, route_for
 from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 if not __debug__:
     raise SystemExit("Run browser verification without Python optimization")
-ROOT = Path(os.environ.get("MANGA_AUTOSAVE_TEST_ROOT", Path(__file__).resolve().parents[2])).resolve()
+ROOT = Path(os.environ.get("MANGA_AUTOSAVE_TEST_ROOT", Path(__file__).resolve().parents[2]))
+ROUTES = fixture_routes(ROOT)
 BASELINE = os.environ.get("MANGA_AUTOSAVE_BASELINE") == "1"
 SEED = """async()=> {
  const {makeProject,makeChapter}=await import('/src/workspace-model.js');
@@ -92,23 +93,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/probe":
-            content, media = b"<!doctype html><title>Fixture seed</title>", "text/html"
-        elif path == "/":
-            content, media = (ROOT / "index.html").read_bytes(), "text/html"
-        elif path == "/vendor/jszip-3.10.2-jszip.min.js":
-            content = (ROOT / "node_modules/jszip/dist/jszip.min.js").read_bytes()
-            media = "text/javascript"
-        elif path.startswith("/src/") and path.count("/") == 2 and path.endswith((".js", ".css")):
-            file = (ROOT / path.lstrip("/")).resolve()
-            if file.parent != ROOT / "src" or not file.is_file():
-                self.send_error(404)
-                return
-            content, media = file.read_bytes(), "text/css" if file.suffix == ".css" else "text/javascript"
-        else:
+        entry = route_for(self.path, ROUTES)
+        if entry is None:
             self.send_error(404)
             return
+        content, media = entry
         self.send_response(200)
         self.send_header("Content-Type", media)
         self.send_header("Cache-Control", "no-store")

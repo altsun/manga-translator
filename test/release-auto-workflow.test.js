@@ -37,9 +37,10 @@ test('generated workflow has dual activation, last-step credential and no versio
   const raw=readFileSync(new URL('../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
   const y=raw.replaceAll('\r\n','\n');
   const {generateAutomaticCandidate,generateAutomaticBeforeReceipt}=await import('../verification/release-auto-publisher/generate-candidate.mjs');
-  const sha=b=>createHash('sha256').update(b).digest('hex');
-  assert.equal(sha(generateAutomaticBeforeReceipt()),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
-  assert.equal(sha(y),'c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848');
+  // Public workflow bytes, not passwords or credentials; this is an exact content digest.
+  const workflowContentDigest=publicWorkflowBytes=>createHash('sha256').update(publicWorkflowBytes,'utf8').digest('hex');
+  assert.equal(workflowContentDigest(generateAutomaticBeforeReceipt()),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+  assert.equal(workflowContentDigest(y),'c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848');
   assert.equal(generateAutomaticCandidate(),readFileSync(new URL('../verification/release-github-releases/original-release-with-receipt.staged.yml',import.meta.url),'utf8').replaceAll('\r\n','\n'));
   const check=active=>{
     assert.equal(active,generateAutomaticCandidate());
@@ -102,7 +103,7 @@ test('generated workflow has dual activation, last-step credential and no versio
   try{
     const mutant=await import(mutantURL.href);
     const generated=mutant.generateAutomaticCandidate();
-    assert.equal(sha(generated),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+    assert.equal(workflowContentDigest(generated),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
     assert.notEqual(generated,y);
     assert.throws(()=>check(generated));
   }finally{unlinkSync(mutantURL);}
