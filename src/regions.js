@@ -8,20 +8,20 @@ import {
 import { uiTextIn } from "./ui-locale.js";
 
 export const FONT_FAMILIES = [
-  { label: uiTextIn(null, "be-vietnam-pro-khuyen-nghi"), value: "'Be Vietnam Pro', 'Noto Sans', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "be-vietnam-pro-khuyen-nghi"); }, value: "'Be Vietnam Pro', 'Noto Sans', sans-serif", vietnamese: true },
   { label: "M PLUS Rounded 1c (manga)", value: "'M PLUS Rounded 1c', 'Noto Sans JP', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "baloo-2-bo-tron"), value: "'Baloo 2', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "patrick-hand-viet-tay"), value: "'Patrick Hand', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "pangolin-viet-tay-gon"), value: "'Pangolin', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "itim-viet-tay-mem"), value: "'Itim', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "playpen-sans-viet-tay-tu-nhien"), value: "'Playpen Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "shantell-sans-viet-tay-hoat-hinh"), value: "'Shantell Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "fuzzy-bubbles-bong-bong"), value: "'Fuzzy Bubbles', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "mali-viet-tay"), value: "'Mali', 'Be Vietnam Pro', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "nunito-bo-tron"), value: "'Nunito', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "baloo-2-bo-tron"); }, value: "'Baloo 2', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "patrick-hand-viet-tay"); }, value: "'Patrick Hand', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "pangolin-viet-tay-gon"); }, value: "'Pangolin', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "itim-viet-tay-mem"); }, value: "'Itim', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "playpen-sans-viet-tay-tu-nhien"); }, value: "'Playpen Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "shantell-sans-viet-tay-hoat-hinh"); }, value: "'Shantell Sans', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "fuzzy-bubbles-bong-bong"); }, value: "'Fuzzy Bubbles', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "mali-viet-tay"); }, value: "'Mali', 'Be Vietnam Pro', sans-serif", vietnamese: true },
+  { get label() { return uiTextIn(null, "nunito-bo-tron"); }, value: "'Nunito', 'Be Vietnam Pro', sans-serif", vietnamese: true },
   { label: "Quicksand", value: "'Quicksand', 'Be Vietnam Pro', sans-serif", vietnamese: true },
   { label: "Noto Sans", value: "'Noto Sans', sans-serif", vietnamese: true },
-  { label: uiTextIn(null, "comic-neue-khong-co-tieng-viet"), value: "'Comic Neue', 'Be Vietnam Pro', sans-serif", vietnamese: false },
+  { get label() { return uiTextIn(null, "comic-neue-khong-co-tieng-viet"); }, value: "'Comic Neue', 'Be Vietnam Pro', sans-serif", vietnamese: false },
   { label: "system-ui", value: "system-ui, -apple-system, sans-serif", vietnamese: false },
 ];
 

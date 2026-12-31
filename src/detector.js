@@ -9,10 +9,10 @@ const DEFAULT_MODEL_URL =
 
 export const CLASSES = ["bubble", "text_bubble", "text_free"];
 export const CLASS_LABEL_VI = {
-  bubble: uiTextIn(null, "bong-bong"),
-  text_bubble: uiTextIn(null, "chu-trong-bong-bong"),
-  text_free: uiTextIn(null, "chu-ngoai-bong-bong"),
-  manual: uiTextIn(null, "vung-thu-cong"),
+  get bubble() { return uiTextIn(null, "bong-bong"); },
+  get text_bubble() { return uiTextIn(null, "chu-trong-bong-bong"); },
+  get text_free() { return uiTextIn(null, "chu-ngoai-bong-bong"); },
+  get manual() { return uiTextIn(null, "vung-thu-cong"); },
 };
 
 let ortReady = false;

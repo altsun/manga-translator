@@ -3,7 +3,7 @@ import { createState } from "./project.js";
 import { uid } from "./util.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
 import { normalizeTranslationProfile } from "./translation-profile.js";
-import { uiTextIn, uiTemplate } from "./ui-locale.js";
+import { uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 
 export const READER_SOURCE = "manga-reader";
 const CHAPTER_KINDS = new Set(["manual", "reader"]);
@@ -48,7 +48,7 @@ export function makeChapter({
     kind,
     sourceId,
     number: Number.isFinite(number) ? number : null,
-    title: title || (number != null ? uiTemplate("chuong-0-6", undefined, number) : uiTextIn(null, "chuong-nhap-tay-2")),
+    title: title || (number != null ? uiTemplateCanonical("chuong-0-6", number) : uiTextCanonical("chuong-nhap-tay-2")),
     createdAt,
     importedAt: null,
     fingerprint,
@@ -107,7 +107,7 @@ export function makeProject({
     || null;
   delete base.pages;
   bindActivePages(base);
-  if (!base.chapters.length && !suppliedChapters) ensureManualChapter(base, uiTextIn(null, "chuong-1-2"));
+  if (!base.chapters.length && !suppliedChapters) ensureManualChapter(base, uiTextCanonical("chuong-1-2"));
   return base;
 }
 
@@ -121,7 +121,7 @@ export function createReaderProject({ readerUrl, mangaSlug, language, name = "" 
   return makeProject({ id: readerProjectKey(source), name, source, chapters: [] });
 }
 
-export function ensureManualChapter(project, title = uiTextIn(null, "chuong-nhap-tay-3")) {
+export function ensureManualChapter(project, title = uiTextCanonical("chuong-nhap-tay-3")) {
   let chapter = activeChapter(project);
   if (chapter?.kind === "manual") return chapter;
   chapter = project.chapters.find((item) => item.kind === "manual");
@@ -133,7 +133,7 @@ export function ensureManualChapter(project, title = uiTextIn(null, "chuong-nhap
   return chapter;
 }
 
-export function addManualChapter(project, title = uiTextIn(null, "chuong-nhap-tay-4"), opts = {}) {
+export function addManualChapter(project, title = uiTextCanonical("chuong-nhap-tay-4"), opts = {}) {
   const chapter = makeChapter({ kind: "manual", title, ...opts });
   project.chapters.push(chapter);
   switchChapter(project, chapter.id);
@@ -305,7 +305,7 @@ export function hydrateProject(metadata, assets = []) {
     });
     return hydrated;
   });
-  if (!project.chapters.length) ensureManualChapter(project, uiTextIn(null, "chuong-1-3"));
+  if (!project.chapters.length) ensureManualChapter(project, uiTextCanonical("chuong-1-3"));
   const selectedChapter = project.chapters.find((chapter) => chapter.id === metadata.activeChapterId)
     || project.chapters[0];
   project.activeChapterId = selectedChapter.id;
@@ -331,7 +331,7 @@ export function migrateLegacyProject(legacy, name = "") {
   project.settings.autoFont = project.settings.autoFont !== false;
   if (legacy.display) Object.assign(project.display, structuredClone(legacy.display));
   const chapter = project.chapters[0];
-  chapter.title = uiTextIn(null, "chuong-cu");
+  chapter.title = uiTextCanonical("chuong-cu");
   chapter.pages = legacy.pages.map((page) => ({
     ...page,
     keepOriginal: normalizeKeepOriginal(page.keepOriginal),

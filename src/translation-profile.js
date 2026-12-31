@@ -1,67 +1,67 @@
 import { inferManualAddressRoles } from "./manual-address.js";
-import { uiTextIn, uiTemplate } from "./ui-locale.js";
+import { uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 
 export const PROFILE_TEXT_TYPES = ["dialogue", "narration", "sign", "sfx"];
 
 export const PROFILE_TEXT_TYPE_LABELS = {
-  dialogue: uiTextIn(null, "loi-thoai"),
-  narration: uiTextIn(null, "dan-truyen"),
-  sign: uiTextIn(null, "bien-chu-trong-canh"),
-  sfx: uiTextIn(null, "tu-tuong-thanh"),
+  get dialogue() { return uiTextIn(null, "loi-thoai"); },
+  get narration() { return uiTextIn(null, "dan-truyen"); },
+  get sign() { return uiTextIn(null, "bien-chu-trong-canh"); },
+  get sfx() { return uiTextIn(null, "tu-tuong-thanh"); },
 };
 
 export const STYLE_PRESETS = {
-  natural: uiTextIn(null, "tu-nhien-doi-thuong"),
-  formal: uiTextIn(null, "trang-trong-chin-chu"),
-  localized: uiTextIn(null, "viet-hoa-manh-giau-khau-ngu"),
-  custom: uiTextIn(null, "tuy-chinh"),
+  get natural() { return uiTextIn(null, "tu-nhien-doi-thuong"); },
+  get formal() { return uiTextIn(null, "trang-trong-chin-chu"); },
+  get localized() { return uiTextIn(null, "viet-hoa-manh-giau-khau-ngu"); },
+  get custom() { return uiTextIn(null, "tuy-chinh"); },
 };
 
 export const FORMALITY_LEVELS = {
-  casual: uiTextIn(null, "than-mat-khau-ngu"),
-  neutral: uiTextIn(null, "trung-tinh"),
-  formal: uiTextIn(null, "trang-trong"),
+  get casual() { return uiTextIn(null, "than-mat-khau-ngu"); },
+  get neutral() { return uiTextIn(null, "trung-tinh"); },
+  get formal() { return uiTextIn(null, "trang-trong"); },
 };
 
 export const FIDELITY_LEVELS = {
-  close: uiTextIn(null, "bam-sat-nghia-goc"),
-  balanced: uiTextIn(null, "can-bang"),
-  natural: uiTextIn(null, "uu-tien-tieng-viet-tu-nhien"),
+  get close() { return uiTextIn(null, "bam-sat-nghia-goc"); },
+  get balanced() { return uiTextIn(null, "can-bang"); },
+  get natural() { return uiTextIn(null, "uu-tien-tieng-viet-tu-nhien"); },
 };
 
 export const LOCALIZATION_LEVELS = {
-  low: uiTextIn(null, "it-viet-hoa"),
-  medium: uiTextIn(null, "vua-phai"),
-  high: uiTextIn(null, "viet-hoa-manh"),
+  get low() { return uiTextIn(null, "it-viet-hoa"); },
+  get medium() { return uiTextIn(null, "vua-phai"); },
+  get high() { return uiTextIn(null, "viet-hoa-manh"); },
 };
 
 export const HONORIFIC_MODES = {
-  keep: uiTextIn(null, "giu-hau-to-nhat-san-kun-chan"),
-  vietnamese: uiTextIn(null, "chuyen-thanh-cach-goi-viet"),
-  omit: uiTextIn(null, "luoc-bo-khi-khong-can-thiet"),
+  get keep() { return uiTextIn(null, "giu-hau-to-nhat-san-kun-chan"); },
+  get vietnamese() { return uiTextIn(null, "chuyen-thanh-cach-goi-viet"); },
+  get omit() { return uiTextIn(null, "luoc-bo-khi-khong-can-thiet"); },
 };
 
 export const ADDRESS_GROUPS = {
-  peer: uiTextIn(null, "ban-cung-vai-cung-tuoi"),
-  student: uiTextIn(null, "hoc-sinh"),
-  adult: uiTextIn(null, "nguoi-lon"),
-  teacher: uiTextIn(null, "giao-vien"),
-  family: uiTextIn(null, "gia-dinh"),
-  superior: uiTextIn(null, "cap-tren-dan-anh"),
-  subordinate: uiTextIn(null, "cap-duoi-dan-em"),
-  stranger: uiTextIn(null, "nguoi-la"),
-  other: uiTextIn(null, "nhom-khac"),
+  get peer() { return uiTextIn(null, "ban-cung-vai-cung-tuoi"); },
+  get student() { return uiTextIn(null, "hoc-sinh"); },
+  get adult() { return uiTextIn(null, "nguoi-lon"); },
+  get teacher() { return uiTextIn(null, "giao-vien"); },
+  get family() { return uiTextIn(null, "gia-dinh"); },
+  get superior() { return uiTextIn(null, "cap-tren-dan-anh"); },
+  get subordinate() { return uiTextIn(null, "cap-duoi-dan-em"); },
+  get stranger() { return uiTextIn(null, "nguoi-la"); },
+  get other() { return uiTextIn(null, "nhom-khac"); },
 };
 
 export const ENFORCEMENT_MODES = {
-  soft: uiTextIn(null, "uu-tien-2"),
-  locked: uiTextIn(null, "khoa-cung-2"),
+  get soft() { return uiTextIn(null, "uu-tien-2"); },
+  get locked() { return uiTextIn(null, "khoa-cung-2"); },
 };
 
 export const POLITENESS_LEVELS = {
-  casual: uiTextIn(null, "than-mat"),
-  neutral: uiTextIn(null, "trung-tinh-2"),
-  formal: uiTextIn(null, "lich-su-2"),
+  get casual() { return uiTextIn(null, "than-mat"); },
+  get neutral() { return uiTextIn(null, "trung-tinh-2"); },
+  get formal() { return uiTextIn(null, "lich-su-2"); },
 };
 
 const STYLE_PRESET_IDS = new Set(Object.keys(STYLE_PRESETS));
@@ -307,19 +307,19 @@ export function profileValidationErrors(profile) {
   const characterIds = new Set(normalized.characters.map((item) => item.id));
   for (const rule of normalized.addressRules) {
     if (rule.startChapter != null && rule.endChapter != null && rule.startChapter > rule.endChapter) {
-      errors.push(uiTemplate("quy-tac-0-chuong-bat-dau-lon-hon-chuong-ket-thuc", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-chuong-bat-dau-lon-hon-chuong-ket-thuc", undefined, rule.label || rule.id));
     }
     if (rule.speakerId && !characterIds.has(rule.speakerId)) {
-      errors.push(uiTemplate("quy-tac-0-khong-tim-thay-nguoi-noi", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-noi", undefined, rule.label || rule.id));
     }
     if (rule.listenerId && !characterIds.has(rule.listenerId)) {
-      errors.push(uiTemplate("quy-tac-0-khong-tim-thay-nguoi-nghe", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-nghe", undefined, rule.label || rule.id));
     }
     if (!rule.selfTerm && !rule.addressTerm) {
-      errors.push(uiTemplate("quy-tac-0-can-it-nhat-mot-cach-tu-xung-hoac-goi-", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-can-it-nhat-mot-cach-tu-xung-hoac-goi-", undefined, rule.label || rule.id));
     }
     if (rule.enforcement === "locked" && (!rule.selfTerm || !rule.addressTerm)) {
-      errors.push(uiTemplate("quy-tac-khoa-cung-0-can-du-ca-tu-xung-va-cach-go", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-khoa-cung-0-can-du-ca-tu-xung-va-cach-go", undefined, rule.label || rule.id));
     }
   }
   for (let i = 0; i < normalized.addressRules.length; i++) {
@@ -332,7 +332,7 @@ export function profileValidationErrors(profile) {
       const sameTarget = a.speakerId === b.speakerId && a.listenerId === b.listenerId &&
         a.listenerGroup === b.listenerGroup;
       if (sameTarget) {
-        errors.push(uiTemplate("hai-quy-tac-cung-pham-vi-dang-chong-lan-0-va-1", undefined, a.label || a.id, b.label || b.id));
+        errors.push(uiTemplateCanonical("hai-quy-tac-cung-pham-vi-dang-chong-lan-0-va-1", undefined, a.label || a.id, b.label || b.id));
       }
     }
   }
@@ -363,7 +363,7 @@ export function validateRegionTranslation({
       warnings.push({
         code: "locked-glossary",
         ruleId: entry.src,
-        message: uiTemplate("thuat-ngu-khoa-cung-0-phai-dung-1", undefined, entry.src, entry.dst),
+        message: uiTemplateCanonical("thuat-ngu-khoa-cung-0-phai-dung-1", undefined, entry.src, entry.dst),
       });
     }
   }
@@ -376,7 +376,7 @@ export function validateRegionTranslation({
     warnings.push({
       code: "address-conflict",
       ruleId: "",
-      message: uiTextIn(null, "nhieu-quy-tac-xung-ho-cung-do-cu-the-dang-chong-"),
+      get message() { return uiTextIn(null, "nhieu-quy-tac-xung-ho-cung-do-cu-the-dang-chong-"); },
     });
   } else if (resolved.rule?.enforcement === "locked") {
     const allowedSelf = declaredTerms(resolved.rule.selfTerm);
@@ -385,8 +385,8 @@ export function validateRegionTranslation({
       const inferred = inferManualAddressRoles({ source, text });
       const exact = (value) => value.normalize("NFC").toLocaleLowerCase("vi");
       for (const [role, allowed, label] of [
-        ["self", allowedSelf, uiTextIn(null, "tu-xung")],
-        ["listener", allowedAddress, uiTextIn(null, "goi-nguoi-nghe")],
+        ["self", allowedSelf, uiTextCanonical( "tu-xung")],
+        ["listener", allowedAddress, uiTextCanonical( "goi-nguoi-nghe")],
       ]) {
         if (!allowed.length) continue;
         const { status, term } = inferred[role];
@@ -394,13 +394,13 @@ export function validateRegionTranslation({
           warnings.push({
             code: `unverified-address-${role}`,
             ruleId: resolved.rule.id,
-            message: uiTemplate("chua-xac-minh-cach-0-sau-khi-sua-ban-dich", undefined, label),
+            message: uiTemplateCanonical("chua-xac-minh-cach-0-sau-khi-sua-ban-dich", undefined, label),
           });
         } else if (status === "explicit" && !allowed.some((value) => exact(value) === exact(term))) {
           warnings.push({
             code: `locked-address-${role}`,
             ruleId: resolved.rule.id,
-            message: uiTemplate("cach-0-1-trai-quy-tac-khoa-cung-2", undefined, label, term, allowed.join(" / ")),
+            message: uiTemplateCanonical("cach-0-1-trai-quy-tac-khoa-cung-2", undefined, label, term, allowed.join(" / ")),
           });
         }
       }
@@ -411,14 +411,14 @@ export function validateRegionTranslation({
         warnings.push({
           code: "locked-address-self",
           ruleId: resolved.rule.id,
-          message: uiTemplate("cach-tu-xung-0-trai-quy-tac-khoa-cung-1", undefined, usedSelf, allowedSelf.join(" / ")),
+          message: uiTemplateCanonical("cach-tu-xung-0-trai-quy-tac-khoa-cung-1", undefined, usedSelf, allowedSelf.join(" / ")),
         });
       }
       if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
         warnings.push({
           code: "locked-address-listener",
           ruleId: resolved.rule.id,
-          message: uiTemplate("cach-goi-0-trai-quy-tac-khoa-cung-1", undefined, usedAddress, allowedAddress.join(" / ")),
+          message: uiTemplateCanonical("cach-goi-0-trai-quy-tac-khoa-cung-1", undefined, usedAddress, allowedAddress.join(" / ")),
         });
       }
     }

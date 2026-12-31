@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 import { isReleaseChange, matchesKnownAllocation, nextPatch, writeVersionFiles } from '../../scripts/prepare-release.mjs';
 
 // Default remains the complete original oracle. Unit-test orchestration may
@@ -395,7 +396,6 @@ for (const command of [
 const bridge = join(toolsRoot, 'fixture-native-git.mjs');
 writeFileSync(bridge, `
 import { execFileSync } from 'node:child_process';
-import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 ${immutableQuery.toString()}
 const cache = new Map();
 const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));

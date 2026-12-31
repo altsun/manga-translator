@@ -72,7 +72,8 @@ import {
   needsAutoOcr,
   processAutomaticPage,
 } from "./automation.js";
-import { applyUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextIn } from "./ui-locale.js";import { APP_VERSION } from "./version.js";
+import { applyUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
+import { APP_VERSION } from "./version.js";
 import { BUILD_COMMIT } from "./build-info.js";
 import {
   buildRegions,
@@ -1363,7 +1364,9 @@ function renderChaptersUI() {
   const chapter = activeChapter(state);
   if (els.chapterStatus) {
     els.chapterStatus.textContent = chapter
-      ? uiTemplate("0-1-2-chuong", undefined, chapterProgressLabel(chapter), state.chapters.length)
+      ? state.chapters.length > 1
+        ? uiTemplate("0-1-2-chuong", undefined, chapterProgressLabel(chapter), state.chapters.indexOf(chapter) + 1, state.chapters.length)
+        : chapterProgressLabel(chapter)
       : uiTextIn(null, "chua-co-chuong");
   }
 }
@@ -1543,7 +1546,7 @@ async function changeChapter(chapterId) {
 }
 
 function addChapterInteractive() {
-  const suggested = uiTemplate("chuong-0-3", undefined, state.chapters.filter((chapter) => chapter.kind === "manual").length + 1);
+  const suggested = uiTemplateCanonical("chuong-0-3", state.chapters.filter((chapter) => chapter.kind === "manual").length + 1);
   const title = prompt(uiTextIn(null, "ten-chuong-nhap-tay-moi"), suggested);
   if (title === null) return;
   settlePendingTm(state);
@@ -1580,7 +1583,7 @@ async function deleteChapterInteractive() {
   const at = state.chapters.findIndex((item) => item.id === chapter.id);
   state.chapters.splice(at, 1);
   saveIndicator.touch(state);
-  if (!state.chapters.length) ensureManualChapter(state, uiTextIn(null, "chuong-1"));
+  if (!state.chapters.length) ensureManualChapter(state, uiTextCanonical("chuong-1"));
   else switchChapter(state, state.chapters[Math.min(at, state.chapters.length - 1)].id);
   selectedId = null;
   renderChaptersUI();
@@ -1630,7 +1633,9 @@ async function renderLibrary() {
     const meta = document.createElement("div");
     meta.className = "meta";
     const updated = row.updatedAt ? new Date(row.updatedAt).toLocaleString("vi-VN") : "";
-    meta.textContent = uiTemplate("0-1-trang-thieu-2-cap-nhat-3", undefined, row.chapterCount, row.pageCount, row.missingCount || 0, updated || "");
+    meta.textContent = uiTemplate("0-1-trang-thieu-2-cap-nhat-3", undefined, row.chapterCount, row.pageCount,
+      row.missingCount ? uiTemplate("0-1-thieu-2-trang", undefined, row.missingCount) : "",
+      updated ? uiTemplate("0-cap-nhat-1", undefined, updated) : "");
     meta.style.whiteSpace = "pre-line";
     const actions = document.createElement("div");
     actions.className = "card-actions";
@@ -2224,7 +2229,7 @@ function pumpThumbs() {
       });
   }
 }
-const STATUS_LABEL = { empty: uiTextIn(null, "chua-nhan-dien-4"), none: uiTextIn(null, "chua-dich-5"), partial: uiTextIn(null, "do-dang-4"), done: uiTextIn(null, "da-dich-4"), kept: uiTextIn(null, "giu-nguyen-trang-goc-3") };
+const STATUS_LABEL = { get empty() { return uiTextIn(null, "chua-nhan-dien-4"); }, get none() { return uiTextIn(null, "chua-dich-5"); }, get partial() { return uiTextIn(null, "do-dang-4"); }, get done() { return uiTextIn(null, "da-dich-4"); }, get kept() { return uiTextIn(null, "giu-nguyen-trang-goc-3"); } };
 
 function updatePageBadge(pageId) {
   const page = state.pages.find((p) => p.id === pageId);
@@ -2552,13 +2557,13 @@ function scheduleResult() {
   });
 }
 
-const RESULT_EMPTY_DEFAULT = uiTextIn(null, "chua-co-ban-dich-bam-dich");
+
 
 function updateResultEmpty() {
   if (!els.resultEmpty) return;
   const page = activePage();
   const kept = keepOriginalEnabled(page);
-  els.resultEmpty.innerHTML = kept ? uiTextIn(null, "dang-giu-nguyen-trang-goc-2") : RESULT_EMPTY_DEFAULT;
+  els.resultEmpty.innerHTML = kept ? uiTextIn(null, "dang-giu-nguyen-trang-goc-2") : uiTextIn(null, "chua-co-ban-dich-bam-dich");
   els.resultEmpty.classList.toggle("kept", kept);
   const hasText = !!(page && page.regions.some((r) => !r.style.keep && (r.text || "").trim()));
   els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && (kept || !hasText)));
@@ -4396,7 +4401,7 @@ const refresh = debounce(() => {
   persistSoon();
 }, 120);
 
-const LEGEND_NAME = { empty: uiTextIn(null, "chua-nhan-dien-5"), none: uiTextIn(null, "chua-dich-7"), partial: uiTextIn(null, "do-dang-5"), done: uiTextIn(null, "da-dich-5"), kept: uiTextIn(null, "giu-nguyen-trang-goc-4"), ai: uiTextIn(null, "da-xoa-chu-ai-3") };
+const LEGEND_NAME = { get empty() { return uiTextIn(null, "chua-nhan-dien-5"); }, get none() { return uiTextIn(null, "chua-dich-7"); }, get partial() { return uiTextIn(null, "do-dang-5"); }, get done() { return uiTextIn(null, "da-dich-5"); }, get kept() { return uiTextIn(null, "giu-nguyen-trang-goc-4"); }, get ai() { return uiTextIn(null, "da-xoa-chu-ai-3"); } };
 
 function updateLegendUI() {
   const f = state.display.filter || null;
@@ -4427,7 +4432,7 @@ function updatePageInfo() {
     else if (status === "kept") kept++;
   }
   const active = page
-    ? uiTemplate(keepOriginalEnabled(page) ? "0-1-px-2-3" : "0-1-px-2-3-4", undefined, page.width, page.height, keepOriginalEnabled(page) ? uiTextIn(null, "giu-nguyen-trang-goc") : "", page.regions.length)
+    ? uiTemplate(keepOriginalEnabled(page) ? "0-1-px-2-3-4" : "0-1-px-2-3", undefined, page.width, page.height, page.regions.length)
     : "";
   const translatedTotal = total - kept;
   const progress = translatedTotal
@@ -5997,12 +6002,12 @@ function closeUrlModal() {
 }
 
 const CLEANUP_REVIEW_REASON_TEXT = {
-  "fallback-mask": uiTextIn(null, "khong-tach-duoc-mat-na-bam-net-de-xuat-xoa-theo--2"),
-  "legacy-conflict": uiTextIn(null, "mat-na-bam-net-cham-net-ve-duoc-bao-ve-2"),
-  "no-supported-mask": uiTextIn(null, "khong-tao-duoc-mat-na-an-toan-2"),
-  "invalid-window": uiTextIn(null, "vung-can-tai-tao-khong-hop-le-2"),
-  "empty-model-mask": uiTextIn(null, "mat-na-dua-vao-model-bi-rong-2"),
-  "composite-failed": uiTextIn(null, "khong-ghep-duoc-ket-qua-tai-tao-2"),
+  get ["fallback-mask"]() { return uiTextIn(null, "khong-tach-duoc-mat-na-bam-net-de-xuat-xoa-theo--2"); },
+  get ["legacy-conflict"]() { return uiTextIn(null, "mat-na-bam-net-cham-net-ve-duoc-bao-ve-2"); },
+  get ["no-supported-mask"]() { return uiTextIn(null, "khong-tao-duoc-mat-na-an-toan-2"); },
+  get ["invalid-window"]() { return uiTextIn(null, "vung-can-tai-tao-khong-hop-le-2"); },
+  get ["empty-model-mask"]() { return uiTextIn(null, "mat-na-dua-vao-model-bi-rong-2"); },
+  get ["composite-failed"]() { return uiTextIn(null, "khong-ghep-duoc-ket-qua-tai-tao-2"); },
 };
 
 let cleanupReviewPage = null;
@@ -6767,7 +6772,7 @@ function quickPromoteToGlossary(region) {
   if (existing) {
     existing.dst = dst;
   } else {
-    state.glossary.push({ src, dst, note: uiTextIn(null, "luu-tu-trinh-dich-2"), enforcement: "soft" });
+    state.glossary.push({ src, dst, note: uiTextCanonical("luu-tu-trinh-dich-2"), enforcement: "soft" });
   }
   state.glossary = normalizeGlossaryEntries(state.glossary);
   applyGlossaryImpact(before);
@@ -6818,7 +6823,7 @@ function renderProfileStylePane() {
           <div class="profile-card-head"><b>${escapeHtml(PROFILE_TEXT_TYPE_LABELS[type])}</b></div>
           <div class="profile-grid">
             <label>Phong cách<select data-profile-type="${type}" data-profile-type-field="preset">${valuesHtml(choices, item.preset)}</select></label>
-            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder=uiTextIn(null, "tuy-chon-2")/></label>
+            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder="${escapeHtml(uiTextIn(null, "tuy-chon-2"))}"/></label>
           </div>
         </div>`;
       }).join("")}

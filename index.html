@@ -39,17 +39,17 @@
 
     <div class="group manual-group">
       <select id="ocrLang" class="compact" title="Ngôn ngữ gốc của truyện (cho OCR)" data-i18n-title="ngon-ngu-goc-cua-truyen-cho-ocr">
-        <option value="jpn"><span data-i18n="nhat">日本語 · Nhật</span></option>
-        <option value="chi_sim"><span data-i18n="gian-the">中文 (giản thể)</span></option>
-        <option value="chi_tra"><span data-i18n="phon-the">中文 (phồn thể)</span></option>
-        <option value="kor"><span data-i18n="han">한국어 · Hàn</span></option>
+        <option value="jpn" data-i18n="nhat">日本語 · Nhật</option>
+        <option value="chi_sim" data-i18n="gian-the">中文 (giản thể)</option>
+        <option value="chi_tra" data-i18n="phon-the">中文 (phồn thể)</option>
+        <option value="kor" data-i18n="han">한국어 · Hàn</option>
         <option value="eng">English</option>
-        <option value="vie"><span data-i18n="tieng-viet">Tiếng Việt</span></option>
+        <option value="vie" data-i18n="tieng-viet">Tiếng Việt</option>
       </select>
       <button id="btnOcr" title="OCR cơ bản (chữ sạch) — chỉ cần cho dịch Offline; chữ truyện cách điệu nên dùng Gemini" data-i18n-title="ocr-co-ban-chu-sach-chi-can-cho-dich-off"><i data-lucide="scan-text"></i>OCR</button>
       <select id="transDir" class="compact" title="Chiều dịch gợi ý" data-i18n-title="chieu-dich-goi-y">
-        <option value="en-vi"><span data-i18n="anh-viet">Anh → Việt</span></option>
-        <option value="vi-en"><span data-i18n="viet-anh">Việt → Anh</span></option>
+        <option value="en-vi" data-i18n="anh-viet">Anh → Việt</option>
+        <option value="vi-en" data-i18n="viet-anh">Việt → Anh</option>
       </select>
       <button id="btnKey" class="primary hidden" title="Nhập Gemini API key để dịch (đọc chữ từ ảnh, không cần OCR)" data-i18n-title="nhap-gemini-api-key-de-dich-doc-chu-tu-a"><i data-lucide="key-round"></i><span data-i18n="nhap-gemini-key">Nhập Gemini key</span></button>
     </div>
@@ -59,7 +59,7 @@
       <label class="ui-locale" title="Ngôn ngữ giao diện" data-i18n-title="ngon-ngu-giao-dien">
         <i data-lucide="globe" aria-hidden="true"></i>
         <select id="uiLocale" title="Ngôn ngữ giao diện" aria-label="Ngôn ngữ giao diện" data-i18n-title="ngon-ngu-giao-dien-2" data-i18n-aria-label="ngon-ngu-giao-dien-3">
-          <option value="vi"><span data-i18n="tieng-viet-2">Tiếng Việt</span></option>
+          <option value="vi" data-i18n="tieng-viet-2">Tiếng Việt</option>
           <option value="en">English</option>
         </select>
       </label>
@@ -105,8 +105,8 @@
     <label class="menu-inline">
       <span><span data-i18n="nguon-dich-cho-nut-dich">Nguồn dịch cho nút “Dịch”</span></span>
       <select id="transProvider">
-        <option value="offline"><span data-i18n="offline-mien-phi-anh-viet">Offline — miễn phí (Anh↔Việt)</span></option>
-        <option value="gemini"><span data-i18n="gemini-doc-chu-dich-ngu-canh">Gemini — đọc chữ + dịch ngữ cảnh</span></option>
+        <option value="offline" data-i18n="offline-mien-phi-anh-viet">Offline — miễn phí (Anh↔Việt)</option>
+        <option value="gemini" data-i18n="gemini-doc-chu-dich-ngu-canh">Gemini — đọc chữ + dịch ngữ cảnh</option>
       </select>
     </label>
     <label class="menu-inline" id="geminiKeyRow">
@@ -134,11 +134,11 @@
     <label class="menu-inline" title="Vị trí thanh công cụ giữa các khung" data-i18n-title="vi-tri-thanh-cong-cu-giua-cac-khung">
       <span><span data-i18n="vi-tri-thanh-cong-cu">Vị trí thanh công cụ</span></span>
       <select id="toolsPos">
-        <option value="center"><span data-i18n="giua-2-khung">Giữa 2 khung</span></option>
-        <option value="top"><span data-i18n="tren">Trên</span></option>
-        <option value="bottom"><span data-i18n="duoi">Dưới</span></option>
-        <option value="left"><span data-i18n="trai">Trái</span></option>
-        <option value="right"><span data-i18n="phai">Phải</span></option>
+        <option value="center" data-i18n="giua-2-khung">Giữa 2 khung</option>
+        <option value="top" data-i18n="tren">Trên</option>
+        <option value="bottom" data-i18n="duoi">Dưới</option>
+        <option value="left" data-i18n="trai">Trái</option>
+        <option value="right" data-i18n="phai">Phải</option>
       </select>
     </label>
     <button id="btnTheme"><span data-i18n="nen-toi">Nền tối</span></button>

@@ -2,8 +2,8 @@ import { uiTextIn, uiTemplate } from "./ui-locale.js";
 const TF_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/+esm";
 
 export const DIRECTIONS = {
-  "en-vi": { label: uiTextIn(null, "anh-viet-2"), model: "Xenova/opus-mt-en-vi" },
-  "vi-en": { label: uiTextIn(null, "viet-anh-2"), model: "Xenova/opus-mt-vi-en" },
+  "en-vi": { get label() { return uiTextIn(null, "anh-viet-2"); }, model: "Xenova/opus-mt-en-vi" },
+  "vi-en": { get label() { return uiTextIn(null, "viet-anh-2"); }, model: "Xenova/opus-mt-vi-en" },
 };
 
 let tfPromise = null;

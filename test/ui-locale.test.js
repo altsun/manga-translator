@@ -214,8 +214,8 @@ test("the language selector is present, accessible and lists both locales", () =
   const block = select.slice(0, select.indexOf("</select>"));
   assert.match(block, /aria-label="[^"]+"/, "select needs an accessible name");
   assert.match(block, /title="[^"]+"/, "select needs a title");
-  assert.match(block, /<option value="vi">/, "vi option missing");
-  assert.match(block, /<option value="en">/, "en option missing");
+  assert.match(block, /<option value="vi"[\s>]/, "vi option missing");
+  assert.match(block, /<option value="en"[\s>]/, "en option missing");
 });
 
 test("UI locale storage key cannot collide with theme, keys or project settings", () => {
@@ -224,4 +224,53 @@ test("UI locale storage key cannot collide with theme, keys or project settings"
   assert.match(main, /uiLocale: \$\("uiLocale"\)/);
   // The UI preference must not be written through any project/settings path.
   assert.doesNotMatch(main, /mt-ui-locale/);
+});
+
+test("every catalog key referenced in src resolves in both catalogs", () => {
+  const dir = new URL("../src/", import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "ui-locale.js");
+  const nonKeys = new Set(["project", "locked", "region"]);
+  const spans = (src) => {
+    const out = [];
+    const re = /ui(?:TextIn|Text|Template)\(/g;
+    let m;
+    while ((m = re.exec(src))) {
+      let i = m.index + m[0].length;
+      let depth = 1;
+      while (i < src.length && depth > 0) {
+        const c = src[i];
+        if (c === "(") depth++;
+        else if (c === ")") depth--;
+        i++;
+      }
+      out.push(src.slice(m.index + m[0].length, i - 1));
+    }
+    return out;
+  };
+  const missing = [];
+  for (const f of files) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    for (const inner of spans(src)) {
+      for (const q of inner.matchAll(/"([a-z0-9][a-z0-9-]*)"/g)) {
+        const key = q[1];
+        if (nonKeys.has(key)) continue;
+        if (!hasUiKey("vi", key) || !hasUiKey("en", key)) missing.push(`${key} (${f})`);
+      }
+    }
+  }
+  assert.deepEqual(missing, [], "locale keys used in src must exist in both catalogs");
+});
+
+test("modules that call a locale helper import it", () => {
+  const dir = new URL("../src/", import.meta.url);
+  const helpers = ["uiText", "uiTemplate", "uiTextIn", "uiTextCanonical", "uiTemplateCanonical"];
+  const missing = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js") && n !== "ui-locale.js")) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    const importBlock = src.split("\n").filter((l) => l.includes("ui-locale.js")).join("\n");
+    for (const h of helpers) {
+      if (new RegExp(`\\b${h}\\(`).test(src) && !importBlock.includes(h)) missing.push(`${h} in ${f}`);
+    }
+  }
+  assert.deepEqual(missing, [], "a module that calls a locale helper must import it");
 });

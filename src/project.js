@@ -218,7 +218,7 @@ const zipExt = (mime) => (mime.includes("jpeg") ? "jpg" : mime.includes("webp") 
 // Page IDs are opaque metadata; they never form a ZIP filename.
 export function preflightProjectExportPages(pages, { chapter = null, allowPending = false, ocrSettings } = {}) {
   const fail = (code, message, index = null) => {
-    const location = index == null ? "" : " trang " + (index + 1);
+    const location = index == null ? "" : uiTemplate("trang-0-location", undefined, index + 1);
     const chapterLabel = chapter == null ? "" : uiTextIn(null, "chuong-3") + chapter + ")";
     const error = new Error(uiTextIn(null, "khong-the-xuat-project") + location + chapterLabel + ": " + message + ".");
     error.code = code;
