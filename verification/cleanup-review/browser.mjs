@@ -1,6 +1,7 @@
 // End-to-end cleanup review smoke in an installed headless Chrome/ChromeDriver.
 // Only loopback assets are served; external hosts are mapped to NOTFOUND.
 import assert from "node:assert/strict";
+import { projectFixtureHtml } from "../fixture-html.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -34,9 +35,7 @@ const server = createServer(async (req, res) => {
     }
     let body = await readFile(file);
     if (rel === "index.html") {
-      body = Buffer.from(String(body)
-        .replace(/<link[^>]*fonts\.googleapis\.com[\s\S]*?>/g, "")
-        .replace(/<script[^>]*cdn\.jsdelivr\.net[^>]*><\/script>/g, ""), "utf8");
+      body = Buffer.from(projectFixtureHtml(String(body)).html, "utf8");
     }
     res.writeHead(200, {
       "Content-Type": contentTypes[extname(file)] || "application/octet-stream",

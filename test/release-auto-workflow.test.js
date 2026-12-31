@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { readProposedBaseline } from '../verification/release-auto-publisher/run-automatic-build-gate.mjs';
 import { projectSignerJobs } from '../verification/release-auto-publisher/signer-job-census.mjs';
 const origin='https://manga-translator-altsun.pages.dev', source='1'.repeat(40);
@@ -37,10 +36,23 @@ test('generated workflow has dual activation, last-step credential and no versio
   const raw=readFileSync(new URL('../.github/workflows/release-attestation.yml',import.meta.url),'utf8');
   const y=raw.replaceAll('\r\n','\n');
   const {generateAutomaticCandidate,generateAutomaticBeforeReceipt}=await import('../verification/release-auto-publisher/generate-candidate.mjs');
-  const sha=b=>createHash('sha256').update(b).digest('hex');
-  assert.equal(sha(generateAutomaticBeforeReceipt()),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
-  assert.equal(sha(y),'c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848');
-  assert.equal(generateAutomaticCandidate(),readFileSync(new URL('../verification/release-github-releases/original-release-with-receipt.staged.yml',import.meta.url),'utf8').replaceAll('\r\n','\n'));
+  // Exact public workflow byte fixtures, independently frozen against the
+  // existing SHA256 content identities (see verification receipt).
+  const historical=readFileSync(new URL('../verification/release-auto-publisher/automatic-before-receipt.fixture.txt',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  const reviewed=readFileSync(new URL('../verification/release-github-releases/original-release-with-receipt.staged.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
+  assert.equal(generateAutomaticBeforeReceipt(),historical);
+  assert.equal(y,reviewed);
+  assert.equal(generateAutomaticCandidate(),reviewed);
+  // CI already uses Python for the existing verification tools. Require the
+  // independent original digest oracle; do not silently skip fixture drift.
+  const {execFileSync}=await import('node:child_process');
+  const {fileURLToPath}=await import('node:url');
+  const digestProof=fileURLToPath(new URL('../verification/codeql-verifier-fixes/check-fixture-digests.py',import.meta.url));
+  const python=process.platform==='win32'?'python':'python3';
+  const ordinary=execFileSync(python,['-B',digestProof],{encoding:'utf8',timeout:10000});
+  const optimized=execFileSync(python,['-B','-O',digestProof],{encoding:'utf8',timeout:10000});
+  assert.equal(ordinary,optimized);
+  assert.equal(ordinary.trim(),'6 exact fixture positives; 9 byte-drift refusals; 1 nonvacuous omission mutant; FP/FN 0');
   const check=active=>{
     assert.equal(active,generateAutomaticCandidate());
     assert.match(active,/branches: \[fork-main\]/u);assert.match(active,/cancel-in-progress: false/u);
@@ -102,7 +114,7 @@ test('generated workflow has dual activation, last-step credential and no versio
   try{
     const mutant=await import(mutantURL.href);
     const generated=mutant.generateAutomaticCandidate();
-    assert.equal(sha(generated),'5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e');
+    assert.equal(generated,historical);
     assert.notEqual(generated,y);
     assert.throws(()=>check(generated));
   }finally{unlinkSync(mutantURL);}

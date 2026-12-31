@@ -5,6 +5,7 @@
  * box metrics as a separate engine-level regression.
  */
 import assert from "node:assert/strict";
+import { projectFixtureHtml } from "../fixture-html.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -40,11 +41,7 @@ window.lucide = {
 `;
 
 function fixtureHtml() {
-  return readFileSync(new URL("../../index.html", import.meta.url), "utf8")
-    .replace(/<link\s+rel="preconnect"[^>]*>\s*/g, "")
-    .replace(/<link\s+href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/gs, "")
-    .replace(/<script[^>]+src="https:\/\/cdn\.jsdelivr\.net[^"]+"[^>]*><\/script>\s*/g, "")
-    .replace("</head>", `<script src="/fixture-lucide.js"></script></head>`);
+  return projectFixtureHtml(readFileSync(new URL("../../index.html", import.meta.url), "utf8"), {lucide:true}).html;
 }
 
 const server = createServer(async (req, res) => {

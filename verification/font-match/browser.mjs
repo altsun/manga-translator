@@ -5,6 +5,7 @@
  * checks that the on-device matcher recovers the same family and weight.
  */
 import assert from "node:assert/strict";
+import { projectFixtureHtml } from "../fixture-html.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -15,13 +16,7 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const mount = new URL("../../", import.meta.url);
 const indexHtml = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
-const fontHref = /href="(https:\/\/fonts\.googleapis\.com\/css2\?[^"]+)"/u
-  .exec(indexHtml)?.[1]?.replaceAll("&amp;", "&");
-assert.ok(fontHref, "index.html must declare the Google Fonts stylesheet");
-const appHtml = indexHtml
-  .replace(/<link rel="preconnect"[^>]*>\s*/gu, "")
-  .replace(/<link\s+href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/gsu, "")
-  .replace(/<script[^>]+src="https:\/\/cdn\.jsdelivr\.net[^"]+"[^>]*><\/script>\s*/gu, "");
+const { html:appHtml, fontHref } = projectFixtureHtml(indexHtml);
 
 const fixture = `<!doctype html><html lang="vi"><meta charset="utf-8">
 <link rel="stylesheet" href="${fontHref}">

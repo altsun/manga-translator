@@ -2,18 +2,32 @@
 import assert from "node:assert/strict";
 import {readFileSync, statSync} from "node:fs";
 import {createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {deflateRawSync,deflateSync} from "node:zlib";
 import vm from "node:vm";
+// Exact reviewed generated prefix, with only the CSP content digest replaced
+// by a literal sentinel. Any tag, attribute or text drift is refused.
+const EXPECTED_PREFIX="<!doctype html><html lang=vi><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; script-src 'sha256-DIGEST' blob:; connect-src 'none'; img-src 'none'; style-src 'none'; object-src 'none'; worker-src 'none'; child-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\"><title>Kiểm tra Manga Translator ngoại tuyến</title><h1>Kiểm tra trang 13–14 (chỉ đọc, ngoại tuyến)</h1><p>Mở file HTML này trong Chrome. Cậu có thể ngắt Wi-Fi để yên tâm hơn, nhưng không bắt buộc. Chọn file .mtproj đang có; không cần xuất file mới. Không tải ảnh lên, lưu sửa đổi, hay gọi AI.</p><p>Kết quả chỉ là số đo mặt nạ và tái tạo phẳng ở từng vùng độc lập. Không đánh giá khỏi lem/chất lượng thật khi thiếu nhãn độc lập; không đo ảnh JPEG/WebP, vùng chồng, lớp cọ hoặc đường chạy model.</p><label>File dự án <input id=project type=file accept=.mtproj></label><pre id=result role=status></pre><p>Mã nguồn Manga Translator cố định tại ff54c5c5c6ec8f2c33f99110f9c7a78c423d5bba</p>";
+export function verifyGeneratedHtml(html){
+  const opening='<script>',closing='</script></html>';
+  const index=html.indexOf(opening);
+  assert.ok(index>0&&html.indexOf(opening,index+opening.length)===-1&&html.endsWith(closing),'unexpected generated script envelope');
+  const prefix=html.slice(0,index),script=html.slice(index+opening.length,-closing.length);
+  assert.ok(script.length>0&&!script.toLowerCase().includes('</script'),'unexpected script boundary');
+  const subject=createHash('sha256').update(script).digest('base64');
+  const cspSubject="script-src 'sha256-"+subject+"'";
+  const at=prefix.indexOf(cspSubject);
+  assert.ok(at>=0&&prefix.indexOf(cspSubject,at+cspSubject.length)===-1,'CSP script digest mismatch');
+  const normalized=prefix.slice(0,at)+"script-src 'sha256-DIGEST'"+prefix.slice(at+cspSubject.length);
+  assert.equal(normalized,EXPECTED_PREFIX,'unexpected generated markup or CSP policy');
+  return {script,subject};
+}
+
+async function main(){
 const html=readFileSync("manga-origins-local-check.html","utf8");
-const match=/<script>([\s\S]+)<\/script>/.exec(html);
-const hash=createHash("sha256").update(match[1]).digest("base64");
-assert.ok(html.includes("'sha256-"+hash+"'"));
-assert.equal((html.match(/<script>/g)||[]).length,1);
-for(const forbidden of ["connect-src","img-src","object-src","worker-src","form-action","frame-src"])assert.ok(html.includes(forbidden+" 'none'"));
-assert.ok(!/<(form|img|iframe|a)(\s|>)/i.test(html));
-assert.equal((html.match(/<input\b/g)||[]).length,1);
+verifyGeneratedHtml(html);
 const core=readFileSync("core.js","utf8"), c={Uint8Array,Uint32Array,DataView,Blob,DecompressionStream,TextDecoder,TextEncoder};
 vm.createContext(c);vm.runInContext(core+"\n globalThis.api={crc32,indexZip,unpack,pngBounds,chosenPages,imagePath,pathHeader,relativePathProblem};",c);
 // Independent bounded state model and executable negative control for selection budgets.
@@ -308,3 +322,6 @@ if(process.argv.includes("--write-synthetic-only")){
  ]));
 }
 console.log({status:"PASS",controls:"CSP hash, single chooser, strict headers/paths, truncation and caps, CRC, APNG/PNG bounds, approved positional pages only",size:statSync("manga-origins-local-check.html").size});
+
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await main();

@@ -6,9 +6,10 @@ import { once } from "node:events";
 import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { instrumentInpaint } from "./instrument-inpaint.mjs";
+import { fixtureRoutes } from "./fixture-routes.mjs";
 
 const args = process.argv.slice(2);
 const workspace = args.length === 1 && args[0] === "--workspace-page-ids";
@@ -22,9 +23,8 @@ if ((!workspace && !instrumented && args.length !== 0 && (args.length !== 2 || a
   throw new Error("Usage: node verification/cleanup-baseline/chromedriver.mjs [--split dev|holdout|all|--line-mask|--line-mask-holdout|--mask-compare|--workspace-page-ids]");
 }
 const repo = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
-const roots = [resolve(repo, "src"), resolve(repo, "verification", "cleanup-baseline")];
+const routes = await fixtureRoutes(repo, workspace);
 const workspaceProbe = "/verification/formal/workspace-page-id-probe.mjs";
-const zipAsset = "/vendor/jszip-3.10.2-jszip.min.js";
 const probe = workspace ? workspaceProbe
   : maskCompare ? "/verification/cleanup-baseline/mask-compare-probe.mjs"
     : lineCandidate ? "/verification/cleanup-baseline/line-probe.mjs"
@@ -56,29 +56,10 @@ const server = createServer(async (req, res) => {
     return res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
       "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(candidateSource);
   }
-  if (workspace && (url === workspaceProbe || url === zipAsset)) {
-    try {
-      const local = url === workspaceProbe ? "." + workspaceProbe : "node_modules/jszip/dist/jszip.min.js";
-      const file = await realpath(resolve(repo, local));
-      if (!file.startsWith(repo + sep)) return reject();
-      return res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
-        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(await readFile(file));
-    } catch {
-      return reject();
-    }
-  }
-  if (!/^\/(?:src|verification\/cleanup-baseline)(?:\/[a-zA-Z0-9_-]+)*\/[a-zA-Z0-9_-]+\.m?js$/.test(url)) {
-    return reject();
-  }
-  try {
-    const file = await realpath(resolve(repo, "." + url));
-    if (!roots.some(root => file.startsWith(root + sep))) return reject();
-    const body = await readFile(file);
-    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
-      "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(body);
-  } catch {
-    reject();
-  }
+  const body=routes.get(url);
+  if (body === undefined) return reject();
+  return res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8",
+    "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }).end(body);
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
