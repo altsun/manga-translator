@@ -6,8 +6,17 @@ import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import {deflateSync} from "node:zlib";
 import {readFileSync} from "node:fs";
-import {runInNewContext} from "node:vm";
+import {runInNewContext as vmRunWithLocale } from "node:vm";
 import JSZip from "jszip";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+
+// Source slices executed here call the UI locale helpers; expose them on the sandbox.
+function runInNewContext(code, sandbox) {
+  sandbox.uiTextIn = uiTextIn;
+  sandbox.uiTemplate = uiTemplate;
+  return vmRunWithLocale(code, sandbox);
+}
+
 
 const model = await import("../../src/workspace-model.js");
 const currentURL=new URL("../../src/workspace.js",import.meta.url);

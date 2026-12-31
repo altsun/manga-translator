@@ -1,8 +1,11 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { reconcileGeminiHearts, sameGeminiHeartMarks } from "../../src/gemini-hearts.js";
 import { mergeGeminiResults, normalizeGeminiKeyedMap } from "../../src/gemini-batch.js";
 import { fitText, regionBounds } from "../../src/regions.js";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 
 const box = { x: 20, y: 30, w: 60, h: 60 };
 const sources = [

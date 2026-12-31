@@ -1,3 +1,4 @@
+import { uiTextIn } from "./ui-locale.js";
 let _counter = 0;
 export function uid(prefix = "id") {
   _counter += 1;
@@ -61,7 +62,7 @@ export function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Không tải được ảnh"));
+    img.onerror = () => reject(new Error(uiTextIn(null, "khong-tai-duoc-anh")));
     img.src = src;
   });
 }

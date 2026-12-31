@@ -1,3 +1,4 @@
+import { uiTemplate } from "./ui-locale.js";
 import {
   AUTO_FIT_HYPHEN_RATIO,
   fitText,
@@ -538,7 +539,7 @@ function repairPaperNumberGhosts(ctx, originalImage, regions) {
 // Canvas dimensions and getContext() can both succeed even when the backing
 // raster cannot be drawn (browser size limits or memory pressure).
 export function pageCanvasContext(canvas, width, height) {
-  const message = `Trình duyệt không tạo được khung ảnh ${width}×${height}px.`;
+  const message = uiTemplate("trinh-duyet-khong-tao-duoc-khung-anh-0-1-px", undefined, width, height);
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new Error(message);
   try {
     canvas.width = width;
@@ -557,7 +558,7 @@ export function pageCanvasContext(canvas, width, height) {
 }
 
 export function assertPageCanvasAlive(ctx, width, height) {
-  if (ctx.isContextLost?.()) throw new Error(`Trình duyệt đã mất khung ảnh ${width}×${height}px.`);
+  if (ctx.isContextLost?.()) throw new Error(uiTemplate("trinh-duyet-da-mat-khung-anh-0-1-px", undefined, width, height));
 }
 
 export function renderPage(image, regions, { skipErase = false, originalImage = null, preferredSize } = {}) {
@@ -604,10 +605,10 @@ export async function exportPageBlob(image, regions, { type = "image/png", quali
   try {
     blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   } catch (cause) {
-    throw new Error(`Không mã hóa được ảnh ${canvas.width}×${canvas.height}px.`, { cause });
+    throw new Error(uiTemplate("khong-ma-hoa-duoc-anh-0-1-px", undefined, canvas.width, canvas.height), { cause });
   }
   if (!blob?.size || blob.type !== type) {
-    throw new Error(`Không mã hóa được ảnh ${canvas.width}×${canvas.height}px.`);
+    throw new Error(uiTemplate("khong-ma-hoa-duoc-anh-0-1-px-2", undefined, canvas.width, canvas.height));
   }
   return blob;
 }

@@ -1,4 +1,5 @@
 import { geminiHeartOnly, reconcileGeminiHearts } from "./gemini-hearts.js";
+import { uiTextIn } from "./ui-locale.js";
 
 export const GEMINI_BATCH_SIZE = 12;
 export const GEMINI_MAX_PASSES = 4;
@@ -126,11 +127,11 @@ export async function translateGeminiTargets({
   maxPasses = GEMINI_MAX_PASSES,
 }) {
   if (typeof runBatch !== "function" || typeof applyUpdates !== "function") {
-    throw new TypeError("runBatch và applyUpdates phải là hàm.");
+    throw new TypeError(uiTextIn(null, "runbatch-va-applyupdates-phai-la-ham"));
   }
   if (!Number.isInteger(batchSize) || batchSize <= 0 ||
       !Number.isInteger(maxPasses) || maxPasses <= 0) {
-    throw new RangeError("batchSize và maxPasses phải là số nguyên dương.");
+    throw new RangeError(uiTextIn(null, "batchsize-va-maxpasses-phai-la-so-nguyen-duong"));
   }
   let pending = geminiTargets(targets);
   let translated = 0;

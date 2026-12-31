@@ -1,3 +1,5 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import { withCanvasProbe } from "../canvas-probe-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,6 +8,7 @@ import { computeLayout, renderPage } from "../../src/render.js";
 import { blendInpaintRegion } from "../../src/inpaint.js";
 import { automaticMessage } from "../../src/automation.js";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 
 const source = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const code = source.slice(source.indexOf("let autoRunning = false;"),

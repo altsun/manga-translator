@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { sameGeminiHeartMarks } from "../src/gemini-hearts.js";
+import { uiText, uiTemplate, uiTextIn } from "../src/ui-locale.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const extract = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
@@ -19,6 +20,9 @@ function fixture(source = imageSource + thumbsSource) {
   const paints = [];
   let saved = 0;
   const ctx = {
+    uiText,
+    uiTextIn,
+    uiTemplate,
     state: null,
     URL: {
       createObjectURL(blob) {
@@ -112,6 +116,9 @@ test("pending TM updates are applied once to their owning state, never a replace
     const old = { tm: [] }, replacement = { tm: [] };
     let timer;
     const ctx = { state: old, sameGeminiHeartMarks, schedulePersist() {}, debounce(fn) {
+    uiText,
+    uiTextIn,
+    uiTemplate,
       timer = fn;
       const schedule = () => {};
       schedule.cancel = () => {};
@@ -141,6 +148,9 @@ test("mismatched heart edits cannot enter TM across timer, checkpoint, or projec
     const active = { tm: [] }, replacement = { tm: [] };
     let timer;
     const ctx = { state: active, sameGeminiHeartMarks, schedulePersist() {
+    uiText,
+    uiTextIn,
+    uiTemplate,
       assert.fail("rejecting a memory entry must not schedule a memory save");
     }, debounce(fn) {
       timer = fn;

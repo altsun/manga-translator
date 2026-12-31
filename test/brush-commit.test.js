@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { canvasToBlob } from "../src/util.js";
 import { brushCommitSource } from "../src/brush-surface.js";
+import { uiText, uiTemplate, uiTextIn } from "../src/ui-locale.js";
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const handler = main.match(/^async function applyBrush\(\) \{[\s\S]*?^\}/m)?.[0];
@@ -19,6 +20,9 @@ async function checkTrace(initial, trace, source = handler, detachOnEncode = fal
   const effects = [], bases = [];
   let status, step;
   const env = {
+    uiText,
+    uiTextIn,
+    uiTemplate,
     state: { pages: [page] }, projectOpen: { active: false },
     activePage: () => page, keepOriginalEnabled: () => false, busy: false,
     setBusy: v => { env.busy = v; },

@@ -1,8 +1,11 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { activeProfileWarnings, normalizeTranslationProfile, profileValidationErrors,
   validateRegionTranslation } from '../../src/translation-profile.js';
 import { loadCorpus, metrics, policy } from './oracle.mjs';
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 
 const profileFields = {
   characters: [...new Set(Object.values(policy.pair).flat())].map(id=>({

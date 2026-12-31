@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { runInNewContext as vmRunWithLocale } from "node:vm";
 import { exportPageBlob, pageCanvasContext, assertPageCanvasAlive } from "../../src/render.js";
 import { keepOriginalEnabled, pageRenderPolicy } from "../../src/page-policy.js";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+
+// Source slices executed here call the UI locale helpers; expose them on the sandbox.
+function runInNewContext(code, sandbox) {
+  sandbox.uiTextIn = uiTextIn;
+  sandbox.uiTemplate = uiTemplate;
+  return vmRunWithLocale(code, sandbox);
+}
+
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8");
 const handlers = main.slice(main.indexOf("function pageRasterError("), main.indexOf("function maybeNameProject("))
@@ -77,6 +86,7 @@ async function observe(source, input, action, selected = 0) {
   };
   Object.defineProperty(chapter, "pages", { get: () => globals.state.pages });
   const before = JSON.stringify(pages);
+  Object.assign(globals, { uiTextIn, uiTemplate });
   await runInNewContext(source + "\n" + action + "()", globals);
   const firstBad = action === "exportPng" ? (input[selected] === "ok" ? -1 : selected) : input.findIndex(x => x !== "ok");
   assert.equal(exports.length, firstBad < 0 ? 1 : 0, "never download on failure");
@@ -98,7 +108,7 @@ for (const a of outcomes) for (const b of outcomes) for (const c of outcomes) {
 }
 await assert.rejects(observe(handlers.replace("throw new Error(pageRasterError(page, err), { cause: err });",
   "return null;"), ["ok","null-blob","ok"], "exportZip"), /never download/);
-await assert.rejects(observe(handlers.replace("setStatus(`Lỗi xuất PNG: ${err.message}`);",
+await assert.rejects(observe(handlers.replace("setStatus(uiTemplate(\"loi-xuat-png-0\", undefined, err.message));",
   'setStatus("Đã xuất PNG.", false, true);'), ["silent","ok","ok"], "exportPng"), /only on success/);
 console.log(`Raster failure: ${outcomes.length} renderer outcomes, ${cases} handler traces, two broken handlers rejected.`);
 

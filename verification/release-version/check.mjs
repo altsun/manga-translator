@@ -1,3 +1,5 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -393,6 +395,7 @@ for (const command of [
 const bridge = join(toolsRoot, 'fixture-native-git.mjs');
 writeFileSync(bridge, `
 import { execFileSync } from 'node:child_process';
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 ${immutableQuery.toString()}
 const cache = new Map();
 const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));

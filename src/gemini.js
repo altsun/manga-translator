@@ -4,6 +4,7 @@ import {
   normalizeGlossaryEntries,
 } from "./translation-profile.js";
 import { regionBounds } from "./regions.js";
+import { uiTextIn } from "./ui-locale.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 export const GEMINI_CONTEXT_MASK_RATIO = 0.08;
@@ -262,7 +263,7 @@ export async function geminiProfileAssistant({
     proposal = match ? JSON.parse(match[0]) : null;
   }
   if (!proposal || typeof proposal !== "object" || Array.isArray(proposal)) {
-    throw new Error("Gemini không trả về hồ sơ JSON hợp lệ.");
+    throw new Error(uiTextIn(null, "gemini-khong-tra-ve-ho-so-json-hop-le"));
   }
   return { proposal, usage: data?.usageMetadata || null };
 }

@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { runInNewContext as vmRunWithLocale } from "node:vm";
 import { cleanupCrop, chooseCleanup, fallbackEraseShape } from "../../src/cleanup-policy.js";
 import { inkMaskRuns } from "../../src/ink-mask.js";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { pathShape } from "../../src/regions.js";
 import { width, height, scene, scenes, score } from "./cleanup-scenes.mjs";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
+
+// Source slices executed here call the UI locale helpers; expose them on the sandbox.
+function runInNewContext(code, sandbox) {
+  sandbox.uiTextIn = uiTextIn;
+  sandbox.uiTemplate = uiTemplate;
+  return vmRunWithLocale(code, sandbox);
+}
+
 
 // Exhaust every non-empty 3x3 binary glyph for each labelled scene. Capture
 // the actual path, not just the row runs, so translation into page space counts.

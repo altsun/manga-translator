@@ -72,7 +72,7 @@ import {
   needsAutoOcr,
   processAutomaticPage,
 } from "./automation.js";
-import { APP_VERSION } from "./version.js";
+import { applyUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextIn } from "./ui-locale.js";import { APP_VERSION } from "./version.js";
 import { BUILD_COMMIT } from "./build-info.js";
 import {
   buildRegions,
@@ -304,7 +304,7 @@ const els = {
   resultStage: $("resultStage"),
   resultCanvas: $("resultCanvas"),
   btnTheme: $("btnTheme"),
-  btnMenu: $("btnMenu"),
+  btnMenu: $("btnMenu"),  uiLocale: $("uiLocale"),
   topMenu: $("topMenu"),
   btnAddUrl: $("btnAddUrl"),
   urlModal: $("urlModal"),
@@ -360,6 +360,25 @@ function refreshIcons() {
   }
 }
 
+function applyUiLocaleSelection(locale) {
+  const resolved = applyUiLocale(document, locale);
+  if (els.uiLocale) els.uiLocale.value = resolved;
+  if (els.btnTheme) applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  return resolved;
+}
+
+function initUiLocale() {
+  const initial = readUiLocale();
+  if (els.uiLocale) {
+    els.uiLocale.value = initial;
+    els.uiLocale.addEventListener("change", () => {
+      const chosen = writeUiLocale(els.uiLocale.value);
+      applyUiLocaleSelection(chosen);
+    });
+  }
+  return applyUiLocaleSelection(initial);
+}
+
 function applyTheme(mode) {
   const next = mode === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = next;
@@ -370,8 +389,10 @@ function applyTheme(mode) {
   }
   if (els.btnTheme) {
     els.btnTheme.innerHTML =
-      next === "dark" ? '<i data-lucide="sun"></i>Nền sáng' : '<i data-lucide="moon"></i>Nền tối';
-    els.btnTheme.title = next === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối";
+      next === "dark"
+        ? '<i data-lucide="sun"></i>' + uiTextIn(null, "nen-sang")
+        : '<i data-lucide="moon"></i>' + uiTextIn(null, "nen-toi");
+    els.btnTheme.title = next === "dark" ? uiTextIn(null, "chuyen-sang-giao-dien-sang-2") : uiTextIn(null, "chuyen-sang-giao-dien-toi-2");
     refreshIcons();
   }
 }
@@ -382,11 +403,11 @@ const saveIndicator = createSaveIndicator(({ status, failure, retry }) => {
   const button = $("btnRetrySave");
   const group = label.parentElement;
   const text = {
-    unconfirmed: "Lưu cục bộ",
-    dirty: "Thay đổi chưa lưu",
-    saving: "Đang lưu…",
-    failed: "Thay đổi chưa lưu",
-    saved: "Đã lưu cục bộ",
+    unconfirmed: uiTextIn(null, "luu-cuc-bo-3"),
+    dirty: uiTextIn(null, "thay-doi-chua-luu-2"),
+    saving: uiTextIn(null, "dang-luu-2"),
+    failed: uiTextIn(null, "thay-doi-chua-luu-2"),
+    saved: uiTextIn(null, "da-luu-cuc-bo-2"),
   }[status];
   if (label.textContent !== text) label.textContent = text;
   group.dataset.state = status;
@@ -515,9 +536,9 @@ function saveKeyModal() {
   persistSoon();
   if (val) {
     refreshGeminiModels();
-    setStatus("Đã lưu Gemini key.", false, true);
+    setStatus(uiTextIn(null, "da-luu-gemini-key-2"), false, true);
   } else {
-    setStatus("Đã xoá Gemini key.");
+    setStatus(uiTextIn(null, "da-xoa-gemini-key-2"));
   }
   closeKeyModal();
 }
@@ -531,13 +552,13 @@ function syncOcrButton() {
     b.disabled = busy || gem;
     b.style.display = gem ? "none" : "";
     b.title = gem
-      ? "Không cần khi dịch bằng Gemini (Gemini đọc chữ từ ảnh)"
-      : "OCR cơ bản — chỉ hợp chữ sạch/đánh máy. Chữ truyện cách điệu nên dùng Gemini.";
+      ? uiTextIn(null, "khong-can-khi-dich-bang-gemini-gemini-doc-chu-tu-2")
+      : uiTextIn(null, "ocr-co-ban-chi-hop-chu-sach-danh-may-chu-truyen--2");
   }
   if (sel) {
     sel.disabled = busy || gem;
     sel.style.display = gem ? "none" : "";
-    sel.title = gem ? "Không cần khi dùng Gemini" : "Ngôn ngữ gốc của truyện (cho OCR)";
+    sel.title = gem ? uiTextIn(null, "khong-can-khi-dung-gemini-2") : uiTextIn(null, "ngon-ngu-goc-cua-truyen-cho-ocr-3");
   }
 }
 
@@ -613,7 +634,7 @@ function updateGeminiUsageUI() {
   const over = s.rpm >= L.rpm || s.tpm >= L.tpm || s.rpd >= L.rpd;
   const near = s.rpm >= L.rpm * 0.8 || s.tpm >= L.tpm * 0.8 || s.rpd >= L.rpd * 0.8;
   els.geminiUsage.style.color = over ? "var(--danger)" : near ? "#d97706" : "";
-  els.geminiUsage.textContent = `Đã dùng: RPD ${s.rpd}/${L.rpd} · RPM ${s.rpm}/${L.rpm} · TPM ${fmtCount(s.tpm)}/${fmtCount(L.tpm)}`;
+  els.geminiUsage.textContent = uiTemplate("da-dung-rpd-0-1-rpm-2-3-tpm-4-5", undefined, s.rpd, L.rpd, s.rpm, L.rpm, fmtCount(s.tpm), fmtCount(L.tpm));
 }
 
 const GEMINI_COOLDOWN_KEY = "mt-gemini-cooldown";
@@ -641,7 +662,7 @@ function startGeminiCooldown(ms) {
       }
       if (els.geminiCountdown) els.geminiCountdown.style.display = "none";
       els.btnTranslate.disabled = busy;
-      setStatus("Gemini đã hết thời gian chờ, có thể dịch lại.", false, true);
+      setStatus(uiTextIn(null, "gemini-da-het-thoi-gian-cho-co-the-dich-lai-2"), false, true);
       return;
     }
     const s = Math.ceil(left / 1000);
@@ -651,7 +672,7 @@ function startGeminiCooldown(ms) {
     const txt = `${hh ? hh + "h" : ""}${mm ? mm + "m" : ""}${ss}s`;
     if (els.geminiCountdown) {
       els.geminiCountdown.style.display = "";
-      els.geminiCountdown.textContent = `Gemini bị giới hạn — thử lại sau ${txt}`;
+      els.geminiCountdown.textContent = uiTemplate("gemini-bi-gioi-han-thu-lai-sau-0", undefined, txt);
     }
     els.btnTranslate.disabled = true;
   };
@@ -719,7 +740,7 @@ async function refreshGeminiModels() {
     geminiModelsLoaded = true;
     persistSoon();
   } catch (err) {
-    if (state === project) setStatus(`Không lấy được danh sách model Gemini: ${err.message}`);
+    if (state === project) setStatus(uiTemplate("khong-lay-duoc-danh-sach-model-gemini-0", undefined, err.message));
   }
 }
 
@@ -790,23 +811,23 @@ function applyPresetToRegion(r, preset) {
   renderFields();
   refresh();
   schedulePersist();
-  setStatus(`Đã áp kiểu “${preset.name}”.`, false, true);
+  setStatus(uiTemplate("da-ap-kieu-0", undefined, preset.name), false, true);
 }
 function savePresetFromCurrent(r) {
-  const name = (prompt("Tên kiểu chữ:", "") || "").trim();
+  const name = (prompt(uiTextIn(null, "ten-kieu-chu-2"), "") || "").trim();
   if (!name) return;
   if (!state.styles) state.styles = [];
       if (!state.palette) state.palette = [];
   state.styles.push({ id: presetId(), name, style: pickPresetStyle({ ...r.style, size: effectiveTextSize(r, globalTextStyle().size) }) });
   renderFields();
   schedulePersist();
-  setStatus(`Đã lưu kiểu “${name}”.`, false, true);
+  setStatus(uiTemplate("da-luu-kieu-0", undefined, name), false, true);
 }
 function deletePreset(id) {
   state.styles = (state.styles || []).filter((s) => s.id !== id);
   renderFields();
   schedulePersist();
-  setStatus("Đã xoá kiểu chữ.");
+  setStatus(uiTextIn(null, "da-xoa-kieu-chu-2"));
 }
 
 function fontStack(name) {
@@ -845,26 +866,26 @@ async function matchFontsInteractive(regions = null, { forceStyle = true } = {})
   const page = activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi tự chọn font.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--9"));
     return;
   }
   const targets = regions || page.regions;
   if (!targets.some((region) => fontMatchText(region))) {
-    setStatus("Cần có nguyên văn (OCR hoặc nhập tay) để so khớp font với bản gốc.");
+    setStatus(uiTextIn(null, "can-co-nguyen-van-ocr-hoac-nhap-tay-de-so-khop-f"));
     return;
   }
   const project = state;
   setBusy(true);
   try {
     const { img } = await getPageImage(page);
-    setStatus("Đang so khớp nét chữ với bản gốc…", true);
+    setStatus(uiTextIn(null, "dang-so-khop-net-chu-voi-ban-goc"), true);
     const found = await findFontMatchesInImage(img, targets, {
       onlyStale: false,
       yieldBetween: nextFrame,
     });
     if (state !== project || !project.pages.includes(page)) return;
     if (!found.matches.length) {
-      setStatus("Không đủ nét chữ Latin rõ để so khớp font; giữ nguyên font hiện tại.");
+      setStatus(uiTextIn(null, "khong-du-net-chu-latin-ro-de-so-khop-font-giu-ng"));
       return;
     }
     const changed = applyFontMatches(found.matches, { forceStyle });
@@ -873,20 +894,22 @@ async function matchFontsInteractive(regions = null, { forceStyle = true } = {})
     const pick = found.matches.find((match) => match.pick?.accepted)?.pick
       || found.matches[0].pick;
     const summary = targets.length === 1
-      ? pick ? `${fontFamilyName(pick.family)} ${pick.weight}` : "kiểu chữ gốc"
-      : `cho ${found.matches.length}/${found.eligible} vùng`;
+      ? pick ? `${fontFamilyName(pick.family)} ${pick.weight}` : uiTextIn(null, "kieu-chu-goc")
+      : uiTemplate("cho-0-1-vung", undefined, found.matches.length, found.eligible);
     setStatus(
       targets.length === 1
         ? pick?.accepted
-          ? `Đã tự chọn ${summary} theo nét chữ gốc (độ khớp ${pick.confidence}%).`
-          : "Đã lấy màu, viền và độ nghiêng từ bản gốc; font hiện tại được giữ vì không đủ nét giống font có sẵn."
-        : `Đã tự khớp kiểu chữ theo bản gốc ${summary}${changed ? ` (đổi ${changed} vùng)` : ""}.`,
+          ? uiTemplate("da-tu-chon-0-theo-net-chu-goc-do-khop-1", undefined, summary, pick.confidence)
+          : uiTextIn(null, "da-lay-mau-vien-va-do-nghieng-tu-ban-goc-font-hi")
+        : (changed
+            ? uiTemplate("da-tu-khop-kieu-chu-theo-ban-goc-0-doi-1-vung", undefined, summary, changed)
+            : uiTemplate("da-tu-khop-kieu-chu-theo-ban-goc-0", undefined, summary)),
       false,
       true,
     );
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi tự khớp kiểu chữ: ${err.message}`);
+    setStatus(uiTemplate("loi-tu-khop-kieu-chu-0", undefined, err.message));
   } finally {
     setBusy(false);
   }
@@ -937,7 +960,7 @@ async function refreshLocalFontOptions() {
 
 async function loadLocalFonts() {
   if (!("queryLocalFonts" in window)) {
-    throw new Error("Trình duyệt không hỗ trợ đọc font trong máy (chỉ Chrome/Edge).");
+    throw new Error(uiTextIn(null, "trinh-duyet-khong-ho-tro-doc-font-trong-may-chi-"));
   }
   const fonts = await window.queryLocalFonts();
   localFontData = fonts;
@@ -973,7 +996,7 @@ function resetProjectStyle() {
   renderFields();
   if (state.display.compare) renderResult();
   persistSoon();
-  setStatus("Đã khôi phục kiểu chữ mặc định của ứng dụng cho toàn dự án.", false, true);
+  setStatus(uiTextIn(null, "da-khoi-phuc-kieu-chu-mac-dinh-cua-ung-dung-cho-"), false, true);
 }
 
 function enforceTranslationFontPolicy() {
@@ -1076,10 +1099,10 @@ function renderGlobalFields() {
       const names = await loadLocalFonts();
       els.globalFields.querySelector("#gFontCustom")?.focus();
       setStatus(names.length
-        ? "Gõ hoặc chọn font từ gợi ý."
+        ? uiTextIn(null, "go-hoac-chon-font-tu-goi-y-2")
         : isForeignToVietnamese(translationDirection())
-          ? "Không có font máy nào hỗ trợ đủ chữ tiếng Việt."
-          : "Không tìm thấy font trên máy.");
+          ? uiTextIn(null, "khong-co-font-may-nao-ho-tro-du-chu-tieng-viet-2")
+          : uiTextIn(null, "khong-tim-thay-font-tren-may-2"));
     } catch (err) {
       setStatus(err.message);
     }
@@ -1160,7 +1183,7 @@ function nudgeStart() {
   nudgedStart = true;
   setTimeout(() => {
     if (busy) return;
-    setStatus("Bước tiếp theo: bấm “Nhận diện” để tìm bong bóng, rồi “Dịch”.", false, true);
+    setStatus(uiTextIn(null, "buoc-tiep-theo-bam-nhan-dien-de-tim-bong-bong-ro"), false, true);
     const b = $("btnDetect");
     if (b) {
       b.classList.add("pulse");
@@ -1274,14 +1297,14 @@ function undo() {
   if (hIndex > 0) {
     hIndex--;
     applySnapshot(history[hIndex]);
-    setStatus("Hoàn tác.", false, true);
+    setStatus(uiTextIn(null, "hoan-tac-3"), false, true);
   }
 }
 function redo() {
   if (hIndex >= 0 && hIndex < history.length - 1) {
     hIndex++;
     applySnapshot(history[hIndex]);
-    setStatus("Làm lại.", false, true);
+    setStatus(uiTextIn(null, "lam-lai-3"), false, true);
   }
 }
 function updateUndoUI() {
@@ -1302,19 +1325,19 @@ function projectRealPages(project = state) {
 }
 
 function chapterLabel(chapter, index = 0) {
-  if (!chapter) return "Chưa có chương";
+  if (!chapter) return uiTextIn(null, "chua-co-chuong");
   if (chapter.title && chapter.title.trim()) return chapter.title.trim();
-  if (chapter.number != null) return `Chương ${chapter.number}`;
-  return index ? `Chương ${index + 1}` : "Chương nhập tay";
+  if (chapter.number != null) return uiTemplate("chuong-0", undefined, chapter.number);
+  return index ? uiTemplate("chuong-0-2", undefined, index + 1) : uiTextIn(null, "chuong-nhap-tay");
 }
 
 function chapterProgressLabel(chapter) {
   const total = chapter.pages.length;
   const missing = chapterMissingCount(chapter);
   if (chapter.kind === "reader") {
-    if (!total) return "chưa có trang";
-    if (missing) return `${total - missing}/${total} trang · thiếu ${missing}`;
-    return `${total} trang · đã đủ`;
+    if (!total) return uiTextIn(null, "chua-co-trang");
+    if (missing) return uiTemplate("0-1-trang-thieu-2", undefined, total - missing, total, missing);
+    return uiTemplate("0-trang-da-du", undefined, total);
   }
   return `${chapterPageCount(chapter)} trang`;
 }
@@ -1326,12 +1349,12 @@ function renderChaptersUI() {
     select.replaceChildren();
     chapters.forEach((chapter, index) => {
       const option = document.createElement("option");
-      const prefix = chapter.kind === "reader" ? "Reader" : "Nhập tay";
+      const prefix = chapter.kind === "reader" ? "Reader" : uiTextIn(null, "nhap-tay");
       const missing = chapterMissingCount(chapter);
       option.value = chapter.id;
-      option.textContent = `${prefix} · ${chapterLabel(chapter, index)}${
-        chapter.kind === "reader" && missing ? ` · thiếu ${missing}` : ""
-      }`;
+      option.textContent = chapter.kind === "reader" && missing
+        ? uiTemplate("0-1-thieu-2", undefined, prefix, chapterLabel(chapter, index), missing)
+        : uiTemplate("0-1", undefined, prefix, chapterLabel(chapter, index));
       option.selected = chapter.id === state.activeChapterId;
       select.appendChild(option);
     });
@@ -1340,8 +1363,8 @@ function renderChaptersUI() {
   const chapter = activeChapter(state);
   if (els.chapterStatus) {
     els.chapterStatus.textContent = chapter
-      ? `${chapterProgressLabel(chapter)}${state.chapters.length > 1 ? ` · ${state.chapters.indexOf(chapter) + 1}/${state.chapters.length} chương` : ""}`
-      : "Chưa có chương";
+      ? uiTemplate("0-1-2-chuong", undefined, chapterProgressLabel(chapter), state.chapters.length)
+      : uiTextIn(null, "chua-co-chuong");
   }
 }
 
@@ -1351,7 +1374,7 @@ function cleanupRecoveryWarningMessages(project) {
     for (const [pageIndex, page] of (chapter.pages || []).entries()) {
       if (page.cleanupReviewRecoveryMissing || page.cleanupReviewRecoveryDeferred ||
           page.cleanupReviewRecoveryOmitted) {
-        warnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: bản sao lưu thiếu nền đã xoá chưa khôi phục được (hết thời gian đọc ảnh).`);
+        warnings.push(uiTemplate("chuong-0-trang-1-ban-sao-luu-thieu-nen-da-xoa-ch", undefined, chapterIndex + 1, pageIndex + 1));
       }
     }
   }
@@ -1361,7 +1384,7 @@ function cleanupRecoveryWarningMessages(project) {
 async function retryDeferredRecovery(project) {
   const entries = project?.deferredRecovery || [];
   if (!entries.length) return;
-  if (!confirm(`Có ${entries.length} trang chưa khôi phục được nền đã xoá do giới hạn thời gian đọc ảnh.\n\nOK = thử lại ngay (giới hạn 20 giây cho việc đọc ảnh, chưa tính thời gian giải nén file) · Cancel = bỏ qua và giữ bản sao lưu gốc.`)) return;
+  if (!confirm(uiTemplate("co-0-trang-chua-khoi-phuc-duoc-nen-da-xoa-do-gio", undefined, entries.length))) return;
   const budget = archiveDecodeBudget(decodeArchiveImage, { total: 20_000, perImage: 20_000 });
   let restored = 0;
   const recoveryKey = (page) => JSON.stringify({
@@ -1381,12 +1404,12 @@ async function retryDeferredRecovery(project) {
       await persistProject(project);
     } catch (err) {
       reportAutosaveError(err);
-      setStatus(`Đã khôi phục nền cho ${restored} trang trong bộ nhớ nhưng chưa lưu được — hãy giữ bản sao lưu gốc và thử lưu lại.`);
+      setStatus(uiTemplate("da-khoi-phuc-nen-cho-0-trang-trong-bo-nho-nhung-", undefined, restored));
       return;
     }
     renderPages();
     if (state.activeId) renderResult();
-    setStatus(failure || `Đã khôi phục nền đã xoá cho ${restored} trang từ bản sao lưu đang mở.`, false, !failure);
+    setStatus(failure || uiTemplate("da-khoi-phuc-nen-da-xoa-cho-0-trang-tu-ban-sao-l", undefined, restored), false, !failure);
   };
   for (const item of entries) {
     if (project !== state || budget.remaining <= 0) break;
@@ -1409,7 +1432,7 @@ async function retryDeferredRecovery(project) {
       }
       if (![size?.width, size?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
           size.width !== current.width || size.height !== current.height) {
-        throw new Error("Ảnh nền đã xoá có kích thước không khớp trang.");
+        throw new Error(uiTextIn(null, "anh-nen-da-xoa-co-kich-thuoc-khong-khop-trang"));
       }
       current.cleanBlob = blob;
       delete current.cleanupReviewRecoveryMissing;
@@ -1420,7 +1443,7 @@ async function retryDeferredRecovery(project) {
       restored++;
     } catch (err) {
       if (err?.name === "TimeoutError") continue;
-      await finalize(`Không thử lại được nền đã xoá: ${err.message}`);
+      await finalize(uiTemplate("khong-thu-lai-duoc-nen-da-xoa-0", undefined, err.message));
       return;
     }
   }
@@ -1499,7 +1522,7 @@ async function activateProject(next, message = "", { rememberSelection = true, t
   const recoveryWarnings = typeof cleanupRecoveryWarningMessages === "function"
     ? cleanupRecoveryWarningMessages(state) : [];
   if (recoveryWarnings.length) {
-    const warning = `Cảnh báo: ${recoveryWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`;
+    const warning = uiTemplate("canh-bao-0-hay-giu-ban-sao-luu-goc-de-thu-lai-tr", undefined, recoveryWarnings.join(" "));
     setStatus(message ? `${message} ${warning}` : warning);
   } else if (message) setStatus(message, false, true);
   refreshIcons();
@@ -1520,8 +1543,8 @@ async function changeChapter(chapterId) {
 }
 
 function addChapterInteractive() {
-  const suggested = `Chương ${state.chapters.filter((chapter) => chapter.kind === "manual").length + 1}`;
-  const title = prompt("Tên chương nhập tay mới:", suggested);
+  const suggested = uiTemplate("chuong-0-3", undefined, state.chapters.filter((chapter) => chapter.kind === "manual").length + 1);
+  const title = prompt(uiTextIn(null, "ten-chuong-nhap-tay-moi"), suggested);
   if (title === null) return;
   settlePendingTm(state);
   addManualChapter(state, title.trim() || suggested);
@@ -1531,13 +1554,13 @@ function addChapterInteractive() {
   renderActive();
   renderPages();
   schedulePersist();
-  setStatus("Đã tạo chương nhập tay mới.", false, true);
+  setStatus(uiTextIn(null, "da-tao-chuong-nhap-tay-moi"), false, true);
 }
 
 async function renameChapterInteractive() {
   const chapter = activeChapter(state);
   if (!chapter) return;
-  const title = prompt("Đổi tên chương:", chapter.title || "");
+  const title = prompt(uiTextIn(null, "doi-ten-chuong"), chapter.title || "");
   if (title === null) return;
   chapter.title = title.trim() || chapter.title;
   renderChaptersUI();
@@ -1549,7 +1572,7 @@ async function deleteChapterInteractive() {
   if (!chapter) return;
   const real = chapter.pages.filter((page) => !page.pending);
   const translated = real.some((page) => (page.regions || []).some((region) => (region.text || "").trim()));
-  if (!confirm(`Xoá chương "${chapterLabel(chapter)}" khỏi project?${translated ? "\nChương này đã có bản dịch chưa xuất." : ""}`)) return;
+  if (!confirm(translated ? uiTemplate("xoa-chuong-0-khoi-project-1-chuong-nay-da-co-ban-dich-chua-xuat", undefined, chapterLabel(chapter)) : uiTemplate("xoa-chuong-0-khoi-project", undefined, chapterLabel(chapter)))) return;
   for (const page of real) {
     dropPageImage(page.id);
     dropCleanImage(page.id);
@@ -1557,7 +1580,7 @@ async function deleteChapterInteractive() {
   const at = state.chapters.findIndex((item) => item.id === chapter.id);
   state.chapters.splice(at, 1);
   saveIndicator.touch(state);
-  if (!state.chapters.length) ensureManualChapter(state, "Chương 1");
+  if (!state.chapters.length) ensureManualChapter(state, uiTextIn(null, "chuong-1"));
   else switchChapter(state, state.chapters[Math.min(at, state.chapters.length - 1)].id);
   selectedId = null;
   renderChaptersUI();
@@ -1575,13 +1598,13 @@ function closeLibrary() {
 async function renderLibrary() {
   if (!els.libraryList) return;
   const token = ++libraryRenderToken;
-  els.libraryStatus.textContent = "Đang đọc thư viện…";
+  els.libraryStatus.textContent = uiTextIn(null, "dang-doc-thu-vien");
   let rows;
   try {
     rows = await listProjectSummaries();
   } catch (err) {
     if (token !== libraryRenderToken) return;
-    els.libraryStatus.textContent = `Không đọc được thư viện: ${err.message}`;
+    els.libraryStatus.textContent = uiTemplate("khong-doc-duoc-thu-vien-0", undefined, err.message);
     return;
   }
   if (token !== libraryRenderToken) return;
@@ -1590,7 +1613,7 @@ async function renderLibrary() {
   if (!rows.length) {
     const empty = document.createElement("div");
     empty.className = "library-empty";
-    empty.textContent = "Chưa có project nào. Tạo project trống hoặc nhập từ manga-reader / file .mtproj.";
+    empty.textContent = uiTextIn(null, "chua-co-project-nao-tao-project-trong-hoac-nhap-");
     els.libraryList.appendChild(empty);
     return;
   }
@@ -1598,24 +1621,22 @@ async function renderLibrary() {
     const card = document.createElement("article");
     card.className = `library-card${row.id === state.id ? " active" : ""}`;
     const title = document.createElement("h3");
-    title.textContent = row.name || "Truyện chưa đặt tên";
+    title.textContent = row.name || uiTextIn(null, "truyen-chua-dat-ten");
     const pill = document.createElement("span");
     pill.className = "pill";
     pill.textContent = row.source?.kind === "reader"
       ? `manga-reader · ${row.source.language?.toUpperCase() || "?"}`
-      : "Cục bộ / nhập tay";
+      : uiTextIn(null, "cuc-bo-nhap-tay");
     const meta = document.createElement("div");
     meta.className = "meta";
     const updated = row.updatedAt ? new Date(row.updatedAt).toLocaleString("vi-VN") : "";
-    meta.textContent = `${row.chapterCount} chương · ${row.pageCount} trang${
-      row.missingCount ? ` · thiếu ${row.missingCount} trang` : ""
-    }${updated ? `\nCập nhật: ${updated}` : ""}`;
+    meta.textContent = uiTemplate("0-1-trang-thieu-2-cap-nhat-3", undefined, row.chapterCount, row.pageCount, row.missingCount || 0, updated || "");
     meta.style.whiteSpace = "pre-line";
     const actions = document.createElement("div");
     actions.className = "card-actions";
     const open = document.createElement("button");
     open.className = "primary open";
-    open.textContent = row.id === state.id ? "Đang mở" : "Mở project";
+    open.textContent = row.id === state.id ? uiTextIn(null, "dang-mo") : uiTextIn(null, "mo-project-2");
     open.addEventListener("click", async () => {
       if (row.id === state.id) { closeLibrary(); return; }
       open.disabled = true;
@@ -1625,32 +1646,32 @@ async function renderLibrary() {
         settlePendingTm(outgoing);
         if (hasAuthoredWorkspaceContent(outgoing) || saveIndicator.view().unsaved) await persistProject(outgoing);
         const next = await loadProjectById(row.id);
-        if (!next) throw new Error("Project không còn tồn tại.");
+        if (!next) throw new Error(uiTextIn(null, "project-khong-con-ton-tai"));
         if (epoch !== saveIndicator.epoch() || (saveIndicator.view().unsaved &&
             !(outgoing === refusedRestoreDraft && !hasAuthoredWorkspaceContent(outgoing)))) {
-          throw new Error("Project đang mở còn thay đổi chờ lưu. Hãy lưu lại trước khi chuyển.");
+          throw new Error(uiTextIn(null, "project-dang-mo-con-thay-doi-cho-luu-hay-luu-lai-2"));
         }
         closeLibrary();
-        await activateProject(next, `Đã mở ${next.name || "project"}.`);
+        await activateProject(next, uiTemplate("da-mo-0", undefined, next.name || "project"));
       } catch (err) {
-        els.libraryStatus.textContent = `Lỗi mở project: ${err.message}`;
+        els.libraryStatus.textContent = uiTemplate("loi-mo-project-0", undefined, err.message);
         open.disabled = false;
       }
     });
     const del = document.createElement("button");
     del.className = "danger";
-    del.textContent = "Xoá";
+    del.textContent = uiTextIn(null, "xoa");
     del.addEventListener("click", async () => {
-      if (!confirm(`Xoá project "${row.name}" khỏi trình duyệt? Thao tác này không thể hoàn tác.`)) return;
+      if (!confirm(uiTemplate("xoa-project-0-khoi-trinh-duyet-thao-tac-nay-khon", undefined, row.name))) return;
       try {
         await deleteProjectById(row.id);
         if (row.id === state.id) {
           const next = await restoreWorkspace();
-          await activateProject(next || makeProject(), next ? "" : "Đã tạo project mới.");
+          await activateProject(next || makeProject(), next ? "" : uiTextIn(null, "da-tao-project-moi"));
         }
         await renderLibrary();
       } catch (err) {
-        els.libraryStatus.textContent = `Lỗi xoá project: ${err.message}`;
+        els.libraryStatus.textContent = uiTemplate("loi-xoa-project-0", undefined, err.message);
       }
     });
     actions.append(open, del);
@@ -1680,9 +1701,9 @@ function readerChapterState(project, chapterId) {
   if (!chapter) return { key: "missing", text: "", chapter: null };
   const total = chapter.pages.length;
   const missing = chapterMissingCount(chapter);
-  if (chapterIsComplete(chapter)) return { key: "complete", text: `Đã có đủ ${total} trang`, chapter };
-  if (missing) return { key: "partial", text: `Thiếu ${missing}/${total} trang`, chapter };
-  return { key: "partial", text: `Chưa đủ dữ liệu ${total} trang`, chapter };
+  if (chapterIsComplete(chapter)) return { key: "complete", text: uiTemplate("da-co-du-0-trang", undefined, total), chapter };
+  if (missing) return { key: "partial", text: uiTemplate("thieu-0-1-trang", undefined, missing, total), chapter };
+  return { key: "partial", text: uiTemplate("chua-du-du-lieu-0-trang", undefined, total), chapter };
 }
 
 function updateTransferControls() {
@@ -1690,8 +1711,8 @@ function updateTransferControls() {
   if (els.transferImport) {
     els.transferImport.disabled = transferBusy || !transferManifest || count === 0;
     els.transferImport.textContent = transferBusy
-      ? "Đang nhập…"
-      : count ? `Tải ${count} chương đã chọn` : "Chọn chương để tải";
+      ? uiTextIn(null, "dang-nhap")
+      : count ? uiTemplate("tai-0-chuong-da-chon", undefined, count) : uiTextIn(null, "chon-chuong-de-tai");
   }
   for (const button of [els.transferSelectAll, els.transferSelectMissing, els.transferSelectNone]) {
     if (button) button.disabled = transferBusy || !transferManifest;
@@ -1719,12 +1740,12 @@ function renderTransferPicker() {
     });
     const title = document.createElement("span");
     title.className = "title";
-    title.textContent = chapter.title || (chapter.number != null ? `Chương ${chapter.number}` : "Chương");
+    title.textContent = chapter.title || (chapter.number != null ? uiTemplate("chuong-0-4", undefined, chapter.number) : uiTextIn(null, "chuong-2"));
     const status = document.createElement("span");
     status.className = `state ${state.key === "complete" ? "complete" : state.key === "partial" ? "partial" : ""}`;
     status.textContent = state.chapter
       ? state.text
-      : `${chapter.pageCount} trang · chưa nhập`;
+      : uiTemplate("0-trang-chua-nhap", undefined, chapter.pageCount);
     row.append(input, title, status);
     els.transferChapterList.appendChild(row);
   }
@@ -1744,8 +1765,8 @@ function openTransferModal() {
   transferProjectExisted = false;
   transferSelected = new Set();
   transferBusy = false;
-  els.transferTitle.textContent = "Nhập từ manga-reader";
-  els.transferSummary.textContent = "Đang xác minh liên kết chuyển…";
+  els.transferTitle.textContent = uiTextIn(null, "nhap-tu-manga-reader-2");
+  els.transferSummary.textContent = uiTextIn(null, "dang-xac-minh-lien-ket-chuyen-2");
   els.transferChapterList.replaceChildren();
   els.transferTools.classList.add("hidden");
   showTransferMessage("");
@@ -1789,17 +1810,17 @@ function showTransferDestinationRecovery(err, { staleOpen = false } = {}) {
   transferProject = null;
   transferProjectExisted = false;
   transferSelected = new Set();
-  els.transferTitle.textContent = "Chưa mở được project cục bộ";
+  els.transferTitle.textContent = uiTextIn(null, "chua-mo-duoc-project-cuc-bo");
   els.transferSummary.textContent = staleOpen
-    ? "Liên kết đã xác minh, nhưng cửa sổ này đang mở bản project cũ không còn trong Thư viện."
+    ? uiTextIn(null, "lien-ket-da-xac-minh-nhung-cua-so-nay-dang-mo-ba")
     : err?.code === "reader-outgoing-save-pending"
-      ? "Project đang mở còn thay đổi chờ lưu. Trình dịch vẫn giữ project đó; hãy chờ lưu xong rồi tạo liên kết mới."
+      ? uiTextIn(null, "project-dang-mo-con-thay-doi-cho-luu-trinh-dich-")
       : isWorkspaceIdentityConflict(err)
-      ? "Liên kết đã xác minh, nhưng project trong trình duyệt có mã trang bị trùng."
-      : "Liên kết đã xác minh, nhưng chưa đọc được dữ liệu của project trong trình duyệt.";
+      ? uiTextIn(null, "lien-ket-da-xac-minh-nhung-project-trong-trinh-d")
+      : uiTextIn(null, "lien-ket-da-xac-minh-nhung-chua-doc-duoc-du-lieu");
   els.transferChapterList.replaceChildren();
   els.transferTools.classList.add("hidden");
-  showTransferMessage("Hãy lưu hoặc xuất các thay đổi đang mở. Kiểm tra project trong Thư viện; chỉ xoá project khi có bản sao mở được. Sau khi xử lý, hãy mở lại trình dịch và tạo liên kết mới từ manga-reader.", "error");
+  showTransferMessage(uiTextIn(null, "hay-luu-hoac-xuat-cac-thay-doi-dang-mo-kiem-tra-"), "error");
   updateTransferControls();
 }
 
@@ -1812,7 +1833,7 @@ function isStaleOpenTransferDestination(project, existing) {
 async function activateReaderDestination(project, existing, generation, nameHint = "") {
   if (generation !== transferGeneration) return null;
   if (state === project) return project;
-  if (!projectOpen.begin()) throw new Error("Đang mở project khác. Hãy lưu công việc và tạo liên kết mới.");
+  if (!projectOpen.begin()) throw new Error(uiTextIn(null, "dang-mo-project-khac-hay-luu-cong-viec-va-tao-li"));
   const outgoing = state;
   const wasInert = document.body.inert;
   let ready = null;
@@ -1824,17 +1845,17 @@ async function activateReaderDestination(project, existing, generation, nameHint
     if (generation !== transferGeneration || state !== outgoing) return null;
     const next = existing ? await loadProjectById(project.id) : project;
     if (generation !== transferGeneration || state !== outgoing) return null;
-    if (!next) throw new Error("Project đích không còn trong Thư viện.");
+    if (!next) throw new Error(uiTextIn(null, "project-dich-khong-con-trong-thu-vien"));
     if (!(next.name || "").trim() && nameHint) next.name = nameHint;
     // Deferrals still belong to the outgoing editor at this exact point.
     // Do not turn them into writes to the new destination. The importer
     // already checkpoints a newly selected destination before chapter work.
     if (projectOpen.hasDeferred) {
-      throw Object.assign(new Error("Project đang mở có thay đổi chờ lưu."), { code: "reader-outgoing-save-pending" });
+      throw Object.assign(new Error(uiTextIn(null, "project-dang-mo-co-thay-doi-cho-luu")), { code: "reader-outgoing-save-pending" });
     }
     // activateProject changes state before its first await. Keep the gate
     // in saving phase while the new editor renders so new deferrals survive.
-    await activateProject(next, "Đang mở project từ manga-reader…");
+    await activateProject(next, uiTextIn(null, "dang-mo-project-tu-manga-reader"));
     if (state !== next) return null;
     ready = next;
     return next;
@@ -1890,10 +1911,8 @@ async function openRedeemedTransfer(manifest, generation) {
   if (manifest.focusChapter && manifest.chapters.some((chapter) => chapter.id === manifest.focusChapter)) {
     transferSelected = new Set([manifest.focusChapter]);
   }
-  els.transferTitle.textContent = `Nhập từ ${manifest.manga.title || manifest.manga.slug}`;
-  els.transferSummary.textContent = `${manifest.language.toUpperCase()} · ${manifest.chapters.length} chương có thể nhập · ${
-    existing ? "project đã có sẽ được bổ sung" : "tạo project mới"
-  }`;
+  els.transferTitle.textContent = uiTemplate("nhap-tu-0", undefined, manifest.manga.title || manifest.manga.slug);
+  els.transferSummary.textContent = uiTemplate(existing ? "0-1-chuong-co-the-nhap-2-project-da-co-se-duoc-bo-sung" : "0-1-chuong-co-the-nhap-2-tao-project-moi", undefined, manifest.language.toUpperCase(), manifest.chapters.length);
   els.transferTools.classList.remove("hidden");
   renderTransferPicker();
 }
@@ -1906,12 +1925,12 @@ async function handleReaderFeedbackHash() {
     payload = parseReaderFeedbackHash(hash);
   } catch (error) {
     window.history.replaceState(null, "", location.pathname + location.search);
-    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+    setStatus(uiTemplate("khong-mo-duoc-phan-hoi-reader-0", undefined, error.message));
     return;
   }
   if (!payload) return;
   if (busy || !projectOpen.begin()) {
-    setStatus("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết phản hồi reader.");
+    setStatus(uiTextIn(null, "dang-co-tac-vu-khac-chay-hay-hoan-tat-roi-mo-lai"));
     return;
   }
   const wasInert = document.body.inert;
@@ -1926,28 +1945,28 @@ async function handleReaderFeedbackHash() {
     if (payload.projectId !== state.id) {
       const next = await loadProjectById(payload.projectId);
       if (!next) {
-        throw new Error("Không tìm thấy project được phản hồi trong thư viện trình duyệt này.");
+        throw new Error(uiTextIn(null, "khong-tim-thay-project-duoc-phan-hoi-trong-thu-v"));
       }
       project = next;
     }
     const target = resolveReaderFeedbackTarget(buildReaderFeedbackLayer(project), payload);
     const chapter = project.chapters.find((item) => item.id === target.chapterId);
-    if (!chapter) throw new Error("Không còn chương tương ứng.");
+    if (!chapter) throw new Error(uiTextIn(null, "khong-con-chuong-tuong-ung"));
     switchChapter(project, target.chapterId);
     project.activeId = target.pageId;
     chapter.activePageId = target.pageId;
     projectOpen.publish();
-    await activateProject(project, `Đã mở phản hồi reader cho vùng ${target.regionId}.`, {
+    await activateProject(project, uiTemplate("da-mo-phan-hoi-reader-cho-vung-0", undefined, target.regionId), {
       throwOnError: true,
     });
     if (state !== project || activePage()?.id !== target.pageId ||
         !activePage().regions.some((region) => region.id === target.regionId)) {
-      throw new Error("Trang đang mở đã thay đổi trước khi vùng phản hồi sẵn sàng.");
+      throw new Error(uiTextIn(null, "trang-dang-mo-da-thay-doi-truoc-khi-vung-phan-ho"));
     }
     select(target.regionId);
-    setStatus(`Đã mở vùng ${target.regionId} từ phản hồi reader.`, false, true);
+    setStatus(uiTemplate("da-mo-vung-0-tu-phan-hoi-reader", undefined, target.regionId), false, true);
   } catch (error) {
-    setStatus(`Không mở được phản hồi reader: ${error.message}`);
+    setStatus(uiTemplate("khong-mo-duoc-phan-hoi-reader-0-2", undefined, error.message));
   } finally {
     const pending = projectOpen.finish();
     document.body.inert = wasInert;
@@ -1967,32 +1986,32 @@ async function handleTransferHash() {
   // A busy local handoff cannot adopt another redeemed session. Remove the
   // raw code from the address bar but leave it unredeemed for an explicit reopen.
   if (projectOpen.active) {
-    setStatus("Đang chuyển project. Khi thao tác xong, hãy mở lại liên kết gốc: mã này chưa được đổi.");
+    setStatus(uiTextIn(null, "dang-chuyen-project-khi-thao-tac-xong-hay-mo-lai"));
     return;
   }
   const launch = parseTransferLaunchHash(hash);
   if (transferBusy || busy) {
-    alert("Đang có tác vụ khác chạy. Hãy hoàn tất rồi mở lại liên kết chuyển từ manga-reader.");
+    alert(uiTextIn(null, "dang-co-tac-vu-khac-chay-hay-hoan-tat-roi-mo-lai-2"));
     return;
   }
   els.topMenu?.classList.add("hidden");
   openTransferModal();
   const generation = transferGeneration;
   if (!launch) {
-    els.transferTitle.textContent = "Liên kết chuyển không hợp lệ";
-    els.transferSummary.textContent = "Mã chuyển hoặc địa chỉ manga-reader không đúng.";
-    showTransferMessage("Hãy quay lại trang quản lý truyện và bấm tạo liên kết mới.", "error");
+    els.transferTitle.textContent = uiTextIn(null, "lien-ket-chuyen-khong-hop-le");
+    els.transferSummary.textContent = uiTextIn(null, "ma-chuyen-hoac-dia-chi-manga-reader-khong-dung");
+    showTransferMessage(uiTextIn(null, "hay-quay-lai-trang-quan-ly-truyen-va-bam-tao-lie"), "error");
     return;
   }
   try {
-    els.transferSummary.textContent = "Đang đổi mã dùng một lần thành phiên nhập…";
+    els.transferSummary.textContent = uiTextIn(null, "dang-doi-ma-dung-mot-lan-thanh-phien-nhap");
     const manifest = await redeemTransfer(launch.readerOrigin, launch.code);
     await openRedeemedTransfer(manifest, generation);
   } catch (err) {
     if (generation !== transferGeneration) return;
-    els.transferTitle.textContent = "Không mở được liên kết chuyển";
-    els.transferSummary.textContent = "Phiên chuyển không hợp lệ, đã dùng, hết hạn hoặc không kết nối được.";
-    showTransferMessage(err?.message || "Không kết nối được manga-reader.", "error");
+    els.transferTitle.textContent = uiTextIn(null, "khong-mo-duoc-lien-ket-chuyen");
+    els.transferSummary.textContent = uiTextIn(null, "phien-chuyen-khong-hop-le-da-dung-het-han-hoac-k");
+    showTransferMessage(err?.message || uiTextIn(null, "khong-ket-noi-duoc-manga-reader"), "error");
   }
 }
 
@@ -2031,8 +2050,8 @@ async function startTransferImport() {
       makePage: createPageFromBlob,
       persist: persistProject,
       confirmReplace: (chapter, detail) => confirm(
-        `Chương "${chapterLabel(chapter)}" đã thay đổi trên manga-reader (${chapter.pages.length} → ${detail.pages.length} trang).\n\n`
-        + "Cập nhật sẽ thay toàn bộ ảnh và XOÁ bản dịch hiện có của chương này. Tiếp tục?",
+        uiTemplate("chuong-0-da-thay-doi-tren-manga-reader-1-2-trang", undefined, chapterLabel(chapter), chapter.pages.length, detail.pages.length)
+        + uiTextIn(null, "cap-nhat-se-thay-toan-bo-anh-va-xoa-ban-dich-hie"),
       ),
       onReplace: (chapter) => {
         for (const page of chapter.pages.filter((item) => !item.pending)) {
@@ -2041,10 +2060,10 @@ async function startTransferImport() {
         }
       },
       onChapterStart: (meta) => {
-        showTransferMessage(`Đang kiểm tra và tải ${meta.title || `chương ${meta.number}`}…`);
+        showTransferMessage(uiTemplate("dang-kiem-tra-va-tai-0", undefined, meta.title || uiTemplate("chuong-0-7", undefined, meta.number)));
       },
       onProgress: ({ index, total, remaining }, meta = null) => {
-        showTransferMessage(`Trang ${Math.min(index + 1, total)}/${total} · còn thiếu ${remaining} trang…`);
+        showTransferMessage(uiTemplate("trang-0-1-con-thieu-2-trang", undefined, Math.min(index + 1, total), total, remaining));
       },
     });
     renderChaptersUI();
@@ -2062,23 +2081,23 @@ async function startTransferImport() {
       }).map((chapter) => chapter.id));
       renderTransferPicker();
       const advice = firstError?.status === 410 || firstError?.status === 401 || firstError?.status === 429
-        ? "Phiên đã hết hạn hoặc chạm hạn mức; các phần đã tải vẫn được giữ. Hãy tạo liên kết mới từ manga-reader để tải bù."
+        ? uiTextIn(null, "phien-da-het-han-hoac-cham-han-muc-cac-phan-da-t")
         : firstError?.name === "QuotaExceededError"
-          ? "Trình duyệt hết dung lượng; dữ liệu đã ghi vẫn an toàn. Hãy xuất hoặc xoá bớt rồi tạo liên kết mới để tải tiếp."
-          : kept ? "Một số chương đã đổi trên nguồn nhưng được giữ nguyên snapshot cũ theo lựa chọn của bạn."
-            : "Một số trang chưa tải được. Bấm tải lại khi phiên còn hiệu lực hoặc tạo liên kết mới từ manga-reader.";
-      showTransferMessage(`Đủ ${complete} · còn thiếu ${partial + failed} · giữ bản cũ ${kept}. ${advice}`, partial || failed ? "error" : "");
+          ? uiTextIn(null, "trinh-duyet-het-dung-luong-du-lieu-da-ghi-van-an")
+          : kept ? uiTextIn(null, "mot-so-chuong-da-doi-tren-nguon-nhung-duoc-giu-n")
+            : uiTextIn(null, "mot-so-trang-chua-tai-duoc-bam-tai-lai-khi-phien");
+      showTransferMessage(uiTemplate("du-0-con-thieu-1-giu-ban-cu-2-3", undefined, complete, partial + failed, kept, advice), partial || failed ? "error" : "");
     } else {
-      showTransferMessage(`Đã nhập đủ ${complete} chương và lưu vào project.`, "");
+      showTransferMessage(uiTemplate("da-nhap-du-0-chuong-va-luu-vao-project", undefined, complete), "");
       transferBusy = false;
       setBusy(false);
       closeTransferModal();
-      setStatus(`Đã nhập ${complete} chương từ manga-reader.`, false, true);
+      setStatus(uiTemplate("da-nhap-0-chuong-tu-manga-reader", undefined, complete), false, true);
       return;
     }
   } catch (err) {
     console.error(err);
-    showTransferMessage(err?.message || "Không nhập được chương từ manga-reader.", "error");
+    showTransferMessage(err?.message || uiTextIn(null, "khong-nhap-duoc-chuong-tu-manga-reader"), "error");
   } finally {
     transferBusy = false;
     setBusy(false);
@@ -2121,7 +2140,7 @@ async function renderPages() {
       const div = document.createElement("div");
       div.className = "page-thumb pending";
       div.dataset.id = page.id;
-      div.title = "Trang chưa tải được — mở lại liên kết từ manga-reader để tải bù";
+      div.title = uiTextIn(null, "trang-chua-tai-duoc-mo-lai-lien-ket-tu-manga-rea-2");
       div.innerHTML = `<span class="missing-label">Thiếu trang ${i + 1}</span><span class="num">!</span>`;
       els.pagesList.appendChild(div);
       continue;
@@ -2205,7 +2224,7 @@ function pumpThumbs() {
       });
   }
 }
-const STATUS_LABEL = { empty: "chưa nhận diện", none: "chưa dịch", partial: "dở dang", done: "đã dịch", kept: "giữ nguyên trang gốc" };
+const STATUS_LABEL = { empty: uiTextIn(null, "chua-nhan-dien-4"), none: uiTextIn(null, "chua-dich-5"), partial: uiTextIn(null, "do-dang-4"), done: uiTextIn(null, "da-dich-4"), kept: uiTextIn(null, "giu-nguyen-trang-goc-3") };
 
 function updatePageBadge(pageId) {
   const page = state.pages.find((p) => p.id === pageId);
@@ -2227,7 +2246,7 @@ function updatePageBadge(pageId) {
       el.appendChild(badge);
     }
     badge.textContent = count;
-    badge.title = `${count} vùng đã dịch`;
+    badge.title = uiTemplate("0-vung-da-dich", undefined, count);
   } else if (badge) {
     badge.remove();
   }
@@ -2246,10 +2265,10 @@ function syncPageKeepUI() {
     els.btnKeepPage.setAttribute("aria-pressed", String(kept));
     els.btnKeepPage.classList.toggle("active", kept);
     els.btnKeepPage.title = kept
-      ? "Đang giữ nguyên trang này — bấm để bỏ chế độ giữ nguyên"
-      : "Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc";
+      ? uiTextIn(null, "dang-giu-nguyen-trang-nay-bam-de-bo-che-do-giu-n-2")
+      : uiTextIn(null, "giu-nguyen-trang-dang-xem-bo-qua-tu-dong-khong-d-2");
   }
-  if (els.btnKeepPageLabel) els.btnKeepPageLabel.textContent = kept ? "Đang giữ gốc" : "Giữ nguyên trang";
+  if (els.btnKeepPageLabel) els.btnKeepPageLabel.textContent = kept ? uiTextIn(null, "dang-giu-goc-2") : uiTextIn(null, "giu-nguyen-trang-4");
 }
 
 function leavePageEditModes() {
@@ -2270,9 +2289,9 @@ function resetActivePage() {
   if (!ready()) return;
   const index = state.pages.indexOf(page);
   const n = index + 1;
-  if (!confirm(`Đặt lại trang ${n} “${page.name}” về ảnh gốc?\n\n` +
-      "Xoá toàn bộ vùng chữ, OCR, bản dịch, nền đã xử lý và nét cọ; tắt Giữ nguyên trang. " +
-      "Không ảnh hưởng đến các trang khác, bảng thuật ngữ hay bộ nhớ dịch.")) return;
+  if (!confirm(uiTemplate("dat-lai-trang-0-1-ve-anh-goc-n-n", undefined, n, page.name) +
+      uiTextIn(null, "xoa-toan-bo-vung-chu-ocr-ban-dich-nen-da-xu-ly-v-2") +
+      uiTextIn(null, "khong-anh-huong-den-cac-trang-khac-bang-thuat-ng-2"))) return;
   if (!ready() || state.pages[index] !== page) return;
 
   // Capture even the last keystroke. A delayed duplicate checkpoint would
@@ -2295,11 +2314,11 @@ function resetActivePage() {
   leavePageEditModes();
   if (!imageDisplay.rebind(page, restored, els.pageImg)) void renderActive();
   renderAll();
-  setStatus(`Đã đặt lại trang ${n}. Chọn Hoàn tác để khôi phục chỉnh sửa.`, false, true);
+  setStatus(uiTemplate("da-dat-lai-trang-0-chon-hoan-tac-de-khoi-phuc-ch", undefined, n), false, true);
   persistProject(project).catch((err) => {
     if (state !== project || !project.pages.includes(restored)) return;
     setStatus(err?.name === "ProjectRevisionConflict" ? err.message
-      : "Chưa lưu được thay đổi. Hãy xuất project trước khi đóng hoặc chọn Hoàn tác.");
+      : uiTextIn(null, "chua-luu-duoc-thay-doi-hay-xuat-project-truoc-kh-2"));
   });
 }
 
@@ -2307,7 +2326,7 @@ function togglePageKeep() {
   const page = activePage();
   if (!page || projectOpen.active) return;
   if (busy || queueRunning || autoRunning) {
-    setStatus("Đang xử lý — đợi xong rồi đổi chế độ giữ nguyên trang.");
+    setStatus(uiTextIn(null, "dang-xu-ly-doi-xong-roi-doi-che-do-giu-nguyen-tr-2"));
     return;
   }
   page.keepOriginal = !keepOriginalEnabled(page);
@@ -2323,8 +2342,8 @@ function togglePageKeep() {
   syncPageKeepUI();
   const n = pageNumber(page.id);
   setStatus(page.keepOriginal
-    ? `Đã giữ nguyên trang ${n}: bỏ qua tự động và xuất đúng ảnh gốc.`
-    : `Đã tắt giữ nguyên trang ${n}: trang dùng bản dịch/nền đã xử lý khi xem và xuất.`, false, true);
+    ? uiTemplate("da-giu-nguyen-trang-0-bo-qua-tu-dong-va-xuat-dun", undefined, n)
+    : uiTemplate("da-tat-giu-nguyen-trang-0-trang-dung-ban-dich-ne", undefined, n), false, true);
 }
 
 async function setActivePage(id) {
@@ -2360,17 +2379,17 @@ async function renderActive({ throwOnError = false } = {}) {
   }
   els.panes.classList.remove("empty");
   els.emptyHint.classList.add("hidden");
-  setStatus("Đang tải trang…", true);
+  setStatus(uiTextIn(null, "dang-tai-trang-2"), true);
   let img;
   try {
     ({ img } = await getPageImage(page));
   } catch (err) {
     if (throwOnError) throw err;
-    if (imageDisplay.isCurrent(ticket, activePage())) setStatus(`Lỗi tải trang: ${err.message}`);
+    if (imageDisplay.isCurrent(ticket, activePage())) setStatus(uiTemplate("loi-tai-trang-0", undefined, err.message));
     return;
   }
   if (!imageDisplay.commit(ticket, activePage(), img)) {
-    if (throwOnError) throw new Error("Trang đang mở đã thay đổi.");
+    if (throwOnError) throw new Error(uiTextIn(null, "trang-dang-mo-da-thay-doi-2"));
     return;
   }
   els.pageImg.src = img.src;
@@ -2378,8 +2397,8 @@ async function renderActive({ throwOnError = false } = {}) {
   page.height = img.naturalHeight;
   if (!page.thumb) page.thumb = makeThumb(img);
   applyScale();
-  els.pageInfo.textContent = `${img.naturalWidth}×${img.naturalHeight}px · ${page.regions.length} vùng`;
-  if (!throwOnError) setStatus("Sẵn sàng");
+  els.pageInfo.textContent = uiTemplate("0-1-px-2-vung", undefined, img.naturalWidth, img.naturalHeight, page.regions.length);
+  if (!throwOnError) setStatus(uiTextIn(null, "san-sang-3"));
   renderOverlay();
   renderRegionsList();
   renderFields();
@@ -2403,7 +2422,7 @@ function buildZoomSelect() {
   const sel = els.zoomSelect;
   if (!sel) return;
   const presets = [
-    ["fit", "Vừa khung"],
+    ["fit", uiTextIn(null, "vua-khung-3")],
     ["0.5", "50%"],
     ["0.75", "75%"],
     ["1", "100%"],
@@ -2493,7 +2512,7 @@ function zoomToRegion(r) {
     sc.scrollLeft = rtl ? left - maxX : left; // RTL Chrome: 0 = mép phải, -max = mép trái
     sc.scrollTop = top;
   });
-  setStatus(`Đã zoom vào vùng (${Math.round(s * 100)}%). Bấm “Vừa” để xem toàn trang.`);
+  setStatus(uiTemplate("da-zoom-vao-vung-0-bam-vua-de-xem-toan-trang", undefined, Math.round(s * 100)));
 }
 
 /* ---------------- Result (khung đối chiếu) ---------------- */
@@ -2533,13 +2552,13 @@ function scheduleResult() {
   });
 }
 
-const RESULT_EMPTY_DEFAULT = 'Chưa có bản dịch — bấm <b>Dịch</b>';
+const RESULT_EMPTY_DEFAULT = uiTextIn(null, "chua-co-ban-dich-bam-dich");
 
 function updateResultEmpty() {
   if (!els.resultEmpty) return;
   const page = activePage();
   const kept = keepOriginalEnabled(page);
-  els.resultEmpty.innerHTML = kept ? "Đang giữ nguyên trang gốc" : RESULT_EMPTY_DEFAULT;
+  els.resultEmpty.innerHTML = kept ? uiTextIn(null, "dang-giu-nguyen-trang-goc-2") : RESULT_EMPTY_DEFAULT;
   els.resultEmpty.classList.toggle("kept", kept);
   const hasText = !!(page && page.regions.some((r) => !r.style.keep && (r.text || "").trim()));
   els.resultEmpty.classList.toggle("hidden", !(state.display.compare && page && (kept || !hasText)));
@@ -2566,14 +2585,14 @@ async function renderResult({ throwOnError = false } = {}) {
     const img = keepOriginal ? (await getPageImage(page)).img : await workingImage(page);
     const originalImage = render.skipErase ? (await getPageImage(page)).img : null;
     if (!isCurrent()) {
-      if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
+      if (throwOnError) throw new Error(uiTextIn(null, "trang-doi-chieu-da-thay-doi-2"));
       return;
     }
     const canvas = renderPage(img, render.regions, { skipErase: render.skipErase, originalImage, preferredSize: globalTextStyle().size });
     const target = previewRasterSize(canvas.width, canvas.height, scale, dpr);
     const previewCanvas = await downsamplePreview(canvas, target.width, target.height);
     if (!isCurrent()) {
-      if (throwOnError) throw new Error("Trang đối chiếu đã thay đổi.");
+      if (throwOnError) throw new Error(uiTextIn(null, "trang-doi-chieu-da-thay-doi-2"));
       return;
     }
     const ctx = pageCanvasContext(els.resultCanvas, previewCanvas.width, previewCanvas.height);
@@ -2589,7 +2608,7 @@ async function renderResult({ throwOnError = false } = {}) {
     if (current) clearResultRaster();
     const message = pageRasterError(page, err);
     if (throwOnError) throw new Error(message, { cause: err });
-    if (current) setStatus(`Lỗi hiển thị đối chiếu: ${message}`);
+    if (current) setStatus(uiTemplate("loi-hien-thi-doi-chieu-0", undefined, message));
   }
 }
 
@@ -2719,7 +2738,7 @@ function renderResultRegions(page, scale) {
     guide.setAttribute("tabindex", "0");
     guide.setAttribute("role", "button");
     guide.setAttribute("aria-pressed", String(selected));
-    guide.setAttribute("aria-label", r.text?.trim() || r.source?.trim() || "Chọn vùng dịch");
+    guide.setAttribute("aria-label", r.text?.trim() || r.source?.trim() || uiTextIn(null, "chon-vung-dich-2"));
     guide.style.cursor = r.style.keep ? "pointer" : "move";
     if (translated.shape === "quad") svg.appendChild(guide);
     else nodes.push(guide);
@@ -2858,9 +2877,7 @@ function renderOverlay() {
     if (r.cls !== "text_bubble" || showRegionLabels) {
       const tag = document.createElement("span");
       tag.className = "tag";
-      tag.textContent = `${r.style.keep ? "Giữ nguyên · " : ""}${CLASS_LABEL_VI[r.cls] || r.cls}${
-        r.source ? " • " + r.source.slice(0, 18) : ""
-      }`;
+      tag.textContent = uiTemplate("0-1-2", undefined, r.style.keep ? uiTextIn(null, "giu-nguyen-3") : "", CLASS_LABEL_VI[r.cls] || r.cls, r.source ? " • " + r.source.slice(0, 18) : "");
       box.appendChild(tag);
     }
     for (const dir of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
@@ -2872,7 +2889,7 @@ function renderOverlay() {
     const rh = document.createElement("div");
     rh.className = "handle rot";
     rh.dataset.dir = "rot";
-    rh.title = "Xoay (giữ Shift để bắt góc 15°)";
+    rh.title = uiTextIn(null, "xoay-giu-shift-de-bat-goc-15-2");
     box.appendChild(rh);
     frag.appendChild(box);
   }
@@ -2892,7 +2909,7 @@ function syncOverflowWarning(r = activeRegion(), titles) {
     titles ??= tableTitleLayouts(page.regions, page, preferred);
     overflows = !titles.has(r) && computeLayout(r, preferred, page, titles).overflow;
   }
-  const message = overflows ? "Chữ chưa vừa khung. Hãy rút gọn câu hoặc nới vùng chữ." : "";
+  const message = overflows ? uiTextIn(null, "chu-chua-vua-khung-hay-rut-gon-cau-hoac-noi-vung-2") : "";
   if (notice.textContent !== message) notice.textContent = message;
 }
 
@@ -3017,7 +3034,7 @@ function normalizeBrushBase(image, page) {
 }
 function setBrushMode(on) {
   if (on && keepOriginalEnabled(activePage())) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dùng cọ tẩy.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--10"));
     return;
   }
   brushMode = on;
@@ -3060,11 +3077,11 @@ async function applyBrush() {
   const page = activePage();
   const strokes = (page && page.brushMask && page.brushMask.strokes) || [];
   if (page && keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi xoá bằng cọ.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--11"));
     return;
   }
   if (!page || !strokes.length) {
-    setStatus("Chưa tô vùng nào.");
+    setStatus(uiTextIn(null, "chua-to-vung-nao-2"));
     return;
   }
   if (busy || projectOpen.active) return;
@@ -3077,36 +3094,36 @@ async function applyBrush() {
     page.brushMask === brushMask && JSON.stringify(brushMask.strokes) === strokesKey;
   setBusy(true);
   try {
-    setStatus("Đang chuẩn bị xoá vùng đã tô…", true);
+    setStatus(uiTextIn(null, "dang-chuan-bi-xoa-vung-da-to-2"), true);
     const rawBase = brushCommitSource(!!page.cleanBlob) === "clean"
       ? (await getCleanImage(page)).img
       : (await getPageImage(page)).img;
     const base = typeof normalizeBrushBase === "function"
       ? normalizeBrushBase(rawBase, page) : rawBase;
-    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-hoac-net-co-da-thay-doi-hay-thu-lai-2"));
     const mask = strokesToCanvas(page);
     const protectWindow = typeof brushProtectWindow === "function" ? brushProtectWindow(page, mask) : null;
     if (protectWindow && typeof brushTouchesKeptReview === "function" &&
         brushTouchesKeptReview(page, protectWindow)) {
-      setStatus("Nét cọ chạm vùng đã giữ bản gốc. Hoàn tác quyết định giữ hoặc tô tránh vùng đó.");
+      setStatus(uiTextIn(null, "net-co-cham-vung-da-giu-ban-goc-hoan-tac-quyet-d-2"));
       return;
     }
     const out = await inpaintRaster(base, mask, {
       onProgress: ({ phase, ratio }) => {
-        if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
-        else if (phase === "inpaint") setStatus("Đang xoá & tái tạo vùng đã tô…", true);
-        else setStatus("Đang khởi tạo model…", true);
+        if (phase === "download") setStatus(uiTemplate("dang-tai-model-xoa-chu-0", undefined, Math.round(ratio * 100)), true);
+        else if (phase === "inpaint") setStatus(uiTextIn(null, "dang-xoa-tai-tao-vung-da-to-2"), true);
+        else setStatus(uiTextIn(null, "dang-khoi-tao-model-2"), true);
       },
     });
     if (out) {
       const cleaned = await canvasToBlob(out, "image/png");
-      if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
+      if (!cleaned?.size || cleaned.type !== "image/png") throw new Error(uiTextIn(null, "khong-tao-duoc-anh-nen-sach-2"));
       if (protectWindow && typeof brushTouchesKeptReview === "function" &&
           brushTouchesKeptReview(page, protectWindow)) {
-        setStatus("Nét cọ chạm vùng đã giữ bản gốc trong lúc xử lý. Chưa thay đổi ảnh.");
+        setStatus(uiTextIn(null, "net-co-cham-vung-da-giu-ban-goc-trong-luc-xu-ly--2"));
         return;
       }
-      if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+      if (!canPublish()) throw new Error(uiTextIn(null, "trang-hoac-net-co-da-thay-doi-hay-thu-lai-2"));
       page.cleanBlob = cleaned;
       delete page.cleanupReviewRecoveryMissing;
       delete page.cleanupReviewRecoveryDeferred;
@@ -3129,13 +3146,13 @@ async function applyBrush() {
       renderResult();
       renderPages();
       schedulePersist();
-      setStatus("Đã xoá vùng đã tô.", false, true);
+      setStatus(uiTextIn(null, "da-xoa-vung-da-to-2"), false, true);
     } else {
-      setStatus("Không có vùng để xoá.");
+      setStatus(uiTextIn(null, "khong-co-vung-de-xoa-2"));
     }
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi xoá cọ: ${err.message}`);
+    setStatus(uiTemplate("loi-xoa-co-0", undefined, err.message));
   } finally {
     setBusy(false);
   }
@@ -3149,17 +3166,17 @@ async function applyFlatBrush() {
   const strokes = page?.brushMask?.strokes;
   if (!page || pageActionsBlocked() || keepOriginalEnabled(page) || currentStroke || drag || drawStart) return;
   if (!strokes?.length) {
-    setStatus("Chưa tô vùng có vệt cần dọn.");
+    setStatus(uiTextIn(null, "chua-to-vung-co-vet-can-don-2"));
     return;
   }
   const { cleanBlob, imageBlob, brushMask, width, height } = page;
   if (!cleanBlob) {
-    setStatus("Chưa có nền đã xoá chữ để dọn vệt. Thao tác này giữ nguyên phần còn lại của nền đã lưu.");
+    setStatus(uiTextIn(null, "chua-co-nen-da-xoa-chu-de-don-vet-thao-tac-nay-g-2"));
     return;
   }
   const crop = flatBrushBounds(strokes, width, height);
   if (!crop) {
-    setStatus("Hãy tô một vùng nhỏ trên nền trắng, không sát mép trang.");
+    setStatus(uiTextIn(null, "hay-to-mot-vung-nho-tren-nen-trang-khong-sat-mep-2"));
     return;
   }
   const touchesKept = () => page.regions.some(region => {
@@ -3171,11 +3188,11 @@ async function applyFlatBrush() {
   const touchesKeptReview = () => typeof brushTouchesKeptReview === "function" &&
     brushTouchesKeptReview(page, crop);
   if (touchesKept()) {
-    setStatus("Nét cọ ở sát vùng Giữ nguyên. Chưa thay đổi ảnh.");
+    setStatus(uiTextIn(null, "net-co-o-sat-vung-giu-nguyen-chua-thay-doi-anh-2"));
     return;
   }
   if (touchesKeptReview()) {
-    setStatus("Nét cọ ở sát vùng đã giữ bản gốc. Chưa thay đổi ảnh.");
+    setStatus(uiTextIn(null, "net-co-o-sat-vung-da-giu-ban-goc-chua-thay-doi-a-2"));
     return;
   }
   const strokesKey = JSON.stringify(strokes);
@@ -3187,19 +3204,19 @@ async function applyFlatBrush() {
     page.brushMask === brushMask && JSON.stringify(brushMask.strokes) === strokesKey;
   setBusy(true);
   try {
-    setStatus("Đang kiểm tra nền trắng quanh nét cọ…", true);
+    setStatus(uiTextIn(null, "dang-kiem-tra-nen-trang-quanh-net-co-2"), true);
     const { img } = await getCleanImage(page);
-    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-hoac-net-co-da-thay-doi-hay-thu-lai-2"));
     const canvas = repairFlatBrush(img, strokesToCanvas(page, crop), crop, width, height);
     if (!canvas) {
-      setStatus("Không thấy vệt xám trên nền trắng đều hoặc ảnh nền không cùng kích thước. Chưa thay đổi ảnh.");
+      setStatus(uiTextIn(null, "khong-thay-vet-xam-tren-nen-trang-deu-hoac-anh-n-2"));
       return;
     }
     const cleaned = await canvasToBlob(canvas, "image/png");
-    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
-    if (!canPublish()) throw new Error("Trang hoặc nét cọ đã thay đổi. Hãy thử lại.");
+    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error(uiTextIn(null, "khong-tao-duoc-anh-nen-sach-2"));
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-hoac-net-co-da-thay-doi-hay-thu-lai-2"));
     if (touchesKeptReview()) {
-      setStatus("Nét cọ chạm vùng đã giữ bản gốc trong lúc xử lý. Chưa thay đổi ảnh.");
+      setStatus(uiTextIn(null, "net-co-cham-vung-da-giu-ban-goc-trong-luc-xu-ly--2"));
       return;
     }
 
@@ -3243,11 +3260,11 @@ async function applyFlatBrush() {
     renderBrush();
     renderResult();
     renderPages();
-    setStatus("Đã dọn vệt trong nét cọ. Chọn Hoàn tác để khôi phục.", false, true);
+    setStatus(uiTextIn(null, "da-don-vet-trong-net-co-chon-hoan-tac-de-khoi-ph-2"), false, true);
     void persistProject(project).catch(reportAutosaveError);
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi dọn vệt: ${err.message}`);
+    setStatus(uiTemplate("loi-don-vet-0", undefined, err.message));
   } finally {
     setBusy(false);
   }
@@ -3647,7 +3664,7 @@ function toggleKeep() {
   if (activePage()) updatePageBadge(activePage().id);
   updatePageInfo();
   schedulePersist();
-  setStatus(r.style.keep ? "Đã giữ nguyên vùng (không dịch/xoá)." : "Đã bỏ giữ nguyên.", false, true);
+  setStatus(r.style.keep ? uiTextIn(null, "da-giu-nguyen-vung-khong-dich-xoa-2") : uiTextIn(null, "da-bo-giu-nguyen-2"), false, true);
 }
 
 document.addEventListener("keydown", (e) => {
@@ -3705,11 +3722,11 @@ function deleteRegion(id) {
   if (!page) return;
   const target = page.regions.find((region) => region.id === id);
   if (target?.cleanupReview?.status === "pending") {
-    setStatus("Vùng đang chờ duyệt nền — hãy dùng Duyệt nền để dùng kết quả, giữ bản gốc hoặc thử lại trước khi xoá vùng.");
+    setStatus(uiTextIn(null, "vung-dang-cho-duyet-nen-hay-dung-duyet-nen-de-du-2"));
     return;
   }
   if (target?.cleanupReview?.status === "kept" && typeof confirm === "function" && !confirm(
-    "Vùng này đang được giữ bản gốc từ Duyệt nền. Xoá vùng sẽ bỏ quyết định giữ và lớp bảo vệ trước các thao tác xoá chữ/ cọ sau này.\n\nOK = vẫn xoá · Cancel = giữ lại.",
+    uiTextIn(null, "vung-nay-dang-duoc-giu-ban-goc-tu-duyet-nen-xoa--2"),
   )) return;
   page.regions = page.regions.filter((r) => r.id !== id);
   if (selectedId === id) selectedId = null;
@@ -3727,7 +3744,7 @@ function renderRegionsList() {
   const page = activePage();
   els.regionList.innerHTML = "";
   if (!page || !page.regions.length) {
-    els.regionList.innerHTML = '<p class="muted" style="padding:6px">Chưa có vùng nào.</p>';
+    els.regionList.innerHTML = uiTextIn(null, "chua-co-vung-nao");
     return;
   }
   page.regions.forEach((r, i) => {
@@ -3735,11 +3752,11 @@ function renderRegionsList() {
     const warnings = activeProfileWarnings(r).length;
     div.className = "region-item" + (r.id === selectedId ? " active" : "") + (r.style.keep ? " keep" : "") +
       (r.profileStale ? " stale" : "") + (warnings ? " warning" : "") + (r.manual ? " manual-edit" : "");
-    const dst = r.style.keep ? "— giữ nguyên —" : r.text || "— chưa dịch —";
+    const dst = r.style.keep ? uiTextIn(null, "giu-nguyen-2") : r.text || uiTextIn(null, "chua-dich-6");
     const badges = [
-      r.manual ? '<span class="badge-profile">tay</span>' : "",
-      r.profileStale ? '<span class="badge-profile">cần dịch lại</span>' : "",
-      warnings ? `<span class="badge-profile">${warnings} cảnh báo</span>` : "",
+      r.manual ? uiTextIn(null, "tay") : "",
+      r.profileStale ? uiTextIn(null, "can-dich-lai") : "",
+      warnings ? uiTemplate("0-canh-bao", undefined, warnings) : "",
     ].join("");
     div.innerHTML = `<span class="src">${i + 1}. ${escapeHtml(r.source || CLASS_LABEL_VI[r.cls] || r.cls)}</span>
       <span class="dst">${escapeHtml(dst)}${badges}</span>`;
@@ -3751,7 +3768,7 @@ function renderRegionsList() {
 function renderFields() {
   const r = activeRegion();
   if (!r) {
-    els.fields.innerHTML = '<p class="muted">Chọn một vùng trên ảnh để nhập bản dịch.</p>';
+    els.fields.innerHTML = uiTextIn(null, "chon-mot-vung-tren-anh-de-nhap-ban-dich-2");
     return;
   }
   // Giữ nguyên focus + vị trí con trỏ khi dựng lại (tránh mất focus lúc hàng đợi chạy).
@@ -3784,12 +3801,12 @@ function renderFields() {
     chapterNumber,
   });
   const ruleNote = addressResolution.conflict
-    ? "Xung đột quy tắc xưng hô — mở Hồ sơ dịch để xử lý."
+    ? uiTextIn(null, "xung-dot-quy-tac-xung-ho-mo-ho-so-dich-de-xu-ly-2")
     : addressResolution.rule
-      ? `${addressResolution.rule.label || "Quy tắc"} · ${addressResolution.rule.enforcement === "locked" ? "khóa cứng" : "ưu tiên"} · tự xưng “${addressResolution.rule.selfTerm || "…"}”, gọi “${addressResolution.rule.addressTerm || "…"}”`
+      ? uiTemplate("0-1-tu-xung-2-goi-3", undefined, addressResolution.rule.label || uiTextIn(null, "quy-tac"), addressResolution.rule.enforcement === "locked" ? uiTextIn(null, "khoa-cung") : uiTextIn(null, "uu-tien"), addressResolution.rule.selfTerm || "…", addressResolution.rule.addressTerm || "…")
       : "";
   const characterOptions = (selected) => [
-    '<option value="">— chưa gán —</option>',
+    uiTextIn(null, "chua-gan"),
     ...profileState.characters.map((character) =>
       `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name)}</option>`),
   ].join("");
@@ -4027,7 +4044,7 @@ function renderFields() {
         renderFields();
         refresh();
         schedulePersist();
-        setStatus(`Đã bỏ kiểu “${preset.name}”, về kiểu chung.`, false, true);
+        setStatus(uiTemplate("da-bo-kieu-0-ve-kieu-chung", undefined, preset.name), false, true);
       } else {
         applyPresetToRegion(r, preset);
       }
@@ -4086,14 +4103,14 @@ function renderFields() {
     renderFields();
     renderRegionsList();
     persistSoon();
-    setStatus(r.assignmentConfirmed ? "Đã xác nhận người nói/người nghe cho bong bóng." : "Hãy chọn ít nhất một nhân vật trước khi xác nhận.", false, r.assignmentConfirmed);
+    setStatus(r.assignmentConfirmed ? uiTextIn(null, "da-xac-nhan-nguoi-noi-nguoi-nghe-cho-bong-bong-2") : uiTextIn(null, "hay-chon-it-nhat-mot-nhan-vat-truoc-khi-xac-nhan-2"), false, r.assignmentConfirmed);
   });
   on("#btnOpenProfileFromField", "click", () => openProfileModal());
   on("#btnQuickAddressRule", "click", () => {
     profileDraft = normalizeTranslationProfile(state.translationProfile);
     profileDraft.addressRules.push({
       id: uid("rule"),
-      label: r.assignmentConfirmed ? "Từ bong bóng đã xác nhận" : "Từ bong bóng đang sửa",
+      label: r.assignmentConfirmed ? uiTextIn(null, "tu-bong-bong-da-xac-nhan-2") : uiTextIn(null, "tu-bong-bong-dang-sua-2"),
       speakerId: r.speakerId || "",
       listenerId: r.listenerId || "",
       listenerGroup: "",
@@ -4104,7 +4121,7 @@ function renderFields() {
       endChapter: null,
     });
     openProfileModal("address");
-    setProfileStatus("Đã điền sẵn quy tắc từ bong bóng. Chọn phạm vi chương/mức thực thi rồi bấm “Áp dụng thay đổi”.");
+    setProfileStatus(uiTextIn(null, "da-dien-san-quy-tac-tu-bong-bong-chon-pham-vi-ch-2"));
   });
   on("#btnQuickGlossary", "click", () => quickPromoteToGlossary(r));
   on("#btnAcceptWarnings", "click", () => {
@@ -4112,7 +4129,7 @@ function renderFields() {
     renderFields();
     renderRegionsList();
     persistSoon();
-    setStatus("Đã chấp nhận ngoại lệ cho cảnh báo của bong bóng này.", false, true);
+    setStatus(uiTextIn(null, "da-chap-nhan-ngoai-le-cho-canh-bao-cua-bong-bong-2"), false, true);
   });
   on("#btnDialogueExceptions", "click", () => { void reviewDialogueExceptions(); });
   on("#fldSource", "input", (e) => {
@@ -4194,10 +4211,10 @@ function renderFields() {
       const names = await loadLocalFonts();
       els.fields.querySelector("#fldFontCustom")?.focus();
       setStatus(names.length
-        ? "Gõ hoặc chọn font từ gợi ý."
+        ? uiTextIn(null, "go-hoac-chon-font-tu-goi-y-2")
         : isForeignToVietnamese(translationDirection())
-          ? "Không có font máy nào hỗ trợ đủ chữ tiếng Việt."
-          : "Không tìm thấy font trên máy.");
+          ? uiTextIn(null, "khong-co-font-may-nao-ho-tro-du-chu-tieng-viet-2")
+          : uiTextIn(null, "khong-tim-thay-font-tren-may-2"));
     } catch (err) {
       setStatus(err.message);
     }
@@ -4211,7 +4228,7 @@ function renderFields() {
     }
     renderOverlay();
     schedulePersist();
-    setStatus("Đã đổi kiểu chữ cho tất cả vùng.", false, true);
+    setStatus(uiTextIn(null, "da-doi-kieu-chu-cho-tat-ca-vung-2"), false, true);
   });
   on("#btnFontFromSource", "click", () => matchFontsInteractive([r]));
   on("#fldSize", "input", (e) => {
@@ -4379,7 +4396,7 @@ const refresh = debounce(() => {
   persistSoon();
 }, 120);
 
-const LEGEND_NAME = { empty: "Chưa nhận diện", none: "Chưa dịch", partial: "Dở dang", done: "Đã dịch", kept: "Giữ nguyên trang gốc", ai: "Đã xoá chữ AI" };
+const LEGEND_NAME = { empty: uiTextIn(null, "chua-nhan-dien-5"), none: uiTextIn(null, "chua-dich-7"), partial: uiTextIn(null, "do-dang-5"), done: uiTextIn(null, "da-dich-5"), kept: uiTextIn(null, "giu-nguyen-trang-goc-4"), ai: uiTextIn(null, "da-xoa-chu-ai-3") };
 
 function updateLegendUI() {
   const f = state.display.filter || null;
@@ -4410,12 +4427,12 @@ function updatePageInfo() {
     else if (status === "kept") kept++;
   }
   const active = page
-    ? `${page.width}×${page.height}px · ${keepOriginalEnabled(page) ? "giữ nguyên trang gốc" : `${page.regions.length} vùng`} · `
+    ? uiTemplate(keepOriginalEnabled(page) ? "0-1-px-2-3" : "0-1-px-2-3-4", undefined, page.width, page.height, keepOriginalEnabled(page) ? uiTextIn(null, "giu-nguyen-trang-goc") : "", page.regions.length)
     : "";
   const translatedTotal = total - kept;
   const progress = translatedTotal
-    ? `${done}/${translatedTotal} trang đã dịch${kept ? ` · ${kept} giữ gốc` : ""}`
-    : `${kept} trang giữ gốc`;
+    ? uiTemplate(kept ? "0-1-trang-da-dich-2-giu-goc" : "0-1-trang-da-dich", undefined, done, translatedTotal, kept)
+    : uiTemplate("0-trang-giu-goc", undefined, kept);
   els.pageInfo.textContent = total ? `${active}${progress}` : "";
 }
 
@@ -4425,17 +4442,17 @@ async function runDetect(pageArg, { canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi nhận diện.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--12"));
     return;
   }
   if (typeof cleanupReviewRegions === "function" && cleanupReviewRegions(page).length) {
-    setStatus("Còn vùng đang chờ duyệt nền — hãy dùng Duyệt nền trước khi nhận diện lại.");
+    setStatus(uiTextIn(null, "con-vung-dang-cho-duyet-nen-hay-dung-duyet-nen-t-2"));
     return;
   }
   const hasKeptReview = typeof cleanupReviewRegions === "function" &&
     (page.regions || []).some((region) => region.cleanupReview?.status === "kept");
   if (hasKeptReview && typeof confirm === "function" && !confirm(
-    "Nhận diện lại sẽ thay danh sách vùng và bỏ bảo vệ các vùng đã giữ bản gốc từ Duyệt nền.\n\nOK = tiếp tục · Cancel = quay lại.",
+    uiTextIn(null, "nhan-dien-lai-se-thay-danh-sach-vung-va-bo-bao-v-2"),
   )) return;
   const startImageBlob = page.imageBlob;
   const startCleanBlob = page.cleanBlob;
@@ -4444,19 +4461,19 @@ async function runDetect(pageArg, { canPublish } = {}) {
   try {
     const { img } = await getPageImage(page);
     if (canPublish && !canPublish()) return false;
-    setStatus("Đang tải model nhận diện…", true);
+    setStatus(uiTextIn(null, "dang-tai-model-nhan-dien-2"), true);
     const dets = await detect(img, {
       threshold: Number(els.threshold.value),
       onProgress: ({ phase, ratio }) => {
-        if (phase === "download") setStatus(`Đang tải model… ${Math.round(ratio * 100)}%`, true);
-        else setStatus("Đang khởi tạo model…", true);
+        if (phase === "download") setStatus(uiTemplate("dang-tai-model-0", undefined, Math.round(ratio * 100)), true);
+        else setStatus(uiTextIn(null, "dang-khoi-tao-model-2"), true);
       },
     });
-    setStatus(`Nhận diện xong: ${dets.length} đối tượng. Đang tạo vùng…`, true);
+    setStatus(uiTemplate("nhan-dien-xong-0-doi-tuong-dang-tao-vung", undefined, dets.length), true);
     if (canPublish && !canPublish()) return false;
     if (page.imageBlob !== startImageBlob || page.cleanBlob !== startCleanBlob ||
         (typeof cleanupReviewRegions === "function" && cleanupReviewRegions(page).length)) {
-      setStatus("Trang đã thay đổi trong lúc nhận diện — chưa thay thế vùng. Hãy thử lại.");
+      setStatus(uiTextIn(null, "trang-da-thay-doi-trong-luc-nhan-dien-chua-thay--2"));
       return false;
     }
     const splitDets = splitImageTextDetectionRows(img, dets);
@@ -4468,11 +4485,11 @@ async function runDetect(pageArg, { canPublish } = {}) {
     if (!bgMode) renderPages();
     schedulePersist();
     const ep = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
-    setStatus(`Đã tạo ${regions.length} vùng dịch (${Math.round(performance.now() - t0)}ms · ${ep}).`, false, true);
+    setStatus(uiTemplate("da-tao-0-vung-dich-1-ms-2", undefined, regions.length, Math.round(performance.now() - t0), ep), false, true);
     return true;
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi nhận diện: ${err.message}`);
+    setStatus(uiTemplate("loi-nhan-dien-0", undefined, err.message));
     return false;
   } finally {
     setBusy(false);
@@ -4534,11 +4551,11 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi OCR.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--13"));
     return;
   }
   if (!page.regions.length) {
-    setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
+    setStatus(uiTextIn(null, "chua-co-vung-nao-hay-bam-nhan-dien-truoc-2"));
     return;
   }
   const startImageBlob=page.imageBlob;
@@ -4558,7 +4575,7 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
       let failed = 0;
       const results = new Map();
       for (let i = 0; i < targets.length; i++) {
-        setStatus(`OCR theo vùng ${i + 1}/${targets.length}…`, true);
+        setStatus(uiTemplate("ocr-theo-vung-0-1", undefined, i + 1, targets.length), true);
         const r = targets[i];
         try {
           if (canPublish && !canPublish()) return false;
@@ -4604,7 +4621,7 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
       if (failed) {
         opUI();
         schedulePersist();
-        setStatus(`OCR lỗi ${failed} vùng. Chỉnh nguyên văn hoặc thử lại.`);
+        setStatus(uiTemplate("ocr-loi-0-vung-chinh-nguyen-van-hoac-thu-lai", undefined, failed));
         return false;
       }
     } else {
@@ -4655,18 +4672,18 @@ async function runOcr(pageArg, { missingOnly = false, canPublish } = {}) {
     opUI();
     schedulePersist();
     const garbled = page.regions.filter((r) => looksGarbled(r.source)).length;
-    const fontNote = fontMatchCount ? ` · tự khớp kiểu chữ ${fontMatchCount} vùng` : "";
+    const fontNote = fontMatchCount ? uiTemplate("tu-khop-kieu-chu-0-vung", undefined, fontMatchCount) : "";
     if (garbled >= Math.max(2, Math.ceil(page.regions.length * 0.4))) {
       setStatus(
-        `OCR xong nhưng ${garbled} vùng có vẻ sai — kiểm tra "Ngôn ngữ" phải đúng ngôn ngữ GỐC của truyện.${fontNote}`,
+        uiTemplate("ocr-xong-nhung-0-vung-co-ve-sai-kiem-tra-ngon-ng", undefined, garbled, fontNote),
       );
     } else {
-      setStatus(`OCR xong (${lang}, ${mode === "region" ? "theo vùng" : "cả trang"}). Chỉnh lại nguyên văn nếu cần.${fontNote}`, false, true);
+      setStatus(uiTemplate("ocr-xong-0-1-chinh-lai-nguyen-van-neu-can-2", undefined, lang, mode === "region" ? uiTextIn(null, "theo-vung") : uiTextIn(null, "ca-trang"), fontNote), false, true);
     }
     return true;
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi OCR: ${err.message}`);
+    setStatus(uiTemplate("loi-ocr-0", undefined, err.message));
     return false;
   } finally {
     setBusy(false);
@@ -4754,7 +4771,7 @@ function applyTranslationMemory(matches, page = null) {
 async function runTranslate(pageArg, options) {
   const page = pageArg || activePage();
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi dịch.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--14"));
     return;
   }
   const provider = state.settings.transProvider || "offline";
@@ -4792,11 +4809,11 @@ async function runAuto() {
   const page = activePage();
   if (!page || busy || autoRunning || queueRunning) return;
   if (!state.pages.length) {
-    setStatus("Chưa có trang nào. Thêm ảnh trước.");
+    setStatus(uiTextIn(null, "chua-co-trang-nao-them-anh-truoc-2"));
     return;
   }
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang này đang được giữ nguyên — bấm “Giữ nguyên trang” để tắt trước khi tự động xử lý.");
+    setStatus(uiTextIn(null, "trang-nay-dang-duoc-giu-nguyen-bam-giu-nguyen-tr-2"));
     return;
   }
   autoRunning = true;
@@ -4807,7 +4824,7 @@ async function runAuto() {
     setStatus(automaticMessage(result), false, result.status === "done");
   } catch (err) {
     console.error(err);
-    setStatus(`Tự động lỗi: ${err.message}`);
+    setStatus(uiTemplate("tu-dong-loi-0", undefined, err.message));
   } finally {
     autoRunning = false;
     els.btnAuto.disabled = busy;
@@ -4835,9 +4852,7 @@ function updateQueueUI() {
   els.queueInfo.classList.remove("hidden");
   const waiting = queue.map((id) => pageNumber(id)).filter((n) => n > 0);
   const cur = queueCurrent ? pageNumber(queueCurrent.id) : 0;
-  els.queueText.textContent = `Tự động: trang ${cur} · ${queueDone}/${queueTotal}${
-    waiting.length ? ` · chờ: ${waiting.slice(0, 10).join(", ")}${waiting.length > 10 ? "…" : ""}` : ""
-  }`;
+  els.queueText.textContent = uiTemplate(waiting.length ? "tu-dong-trang-0-1-2-cho-3" : "tu-dong-trang-0-1-2", undefined, cur, queueDone, queueTotal, waiting.slice(0, 10).join(", ") + (waiting.length > 10 ? "…" : ""));
   if (els.qbarFill) els.qbarFill.style.width = `${queueTotal ? Math.round((queueDone / queueTotal) * 100) : 0}%`;
 }
 
@@ -4859,7 +4874,7 @@ function queueAutoAll() {
   if (busy || autoRunning || queueRunning) return;
   const ids = state.pages.filter(needsAutomation).map((p) => p.id);
   if (!ids.length) {
-    setStatus("Không còn trang chờ dịch. Nếu cần xoá chữ, chọn Tự động trang.");
+    setStatus(uiTextIn(null, "khong-con-trang-cho-dich-neu-can-xoa-chu-chon-tu-2"));
     return;
   }
   queueAutoPages(ids);
@@ -4867,7 +4882,7 @@ function queueAutoAll() {
 function cancelQueue() {
   queueCancel = true;
   queue = [];
-  setStatus("Đang dừng hàng đợi (trang đang chạy sẽ hoàn tất)…");
+  setStatus(uiTextIn(null, "dang-dung-hang-doi-trang-dang-chay-se-hoan-tat-2"));
   updateQueueUI();
 }
 async function runQueue() {
@@ -4887,7 +4902,7 @@ async function runQueue() {
       const id = queue.shift();
       const page = state.pages.find((p) => p.id === id && !p.pending);
       if (!page) {
-        notes.push("Bỏ qua trang đã thay đổi.");
+        notes.push(uiTextIn(null, "bo-qua-trang-da-thay-doi-2"));
         continue;
       }
       queueCurrent = page;
@@ -4898,12 +4913,12 @@ async function runQueue() {
         else notes.push(`Trang ${pageNumber(id)}: ${automaticMessage(result)}`);
       } catch (err) {
         console.error(err);
-        notes.push(`Trang ${pageNumber(id)}: lỗi tự động.`);
+        notes.push(uiTemplate("trang-0-loi-tu-dong", undefined, pageNumber(id)));
       }
       queueDone++;
       updateQueueUI();
     }
-    const summary = queueCancel ? "Đã dừng hàng đợi." : `Tự động: hoàn tất ${completed}/${queueTotal} trang.`;
+    const summary = queueCancel ? uiTextIn(null, "da-dung-hang-doi-2") : uiTemplate("tu-dong-hoan-tat-0-1-trang", undefined, completed, queueTotal);
     setStatus([summary, ...notes].join(" "), false, !queueCancel && completed === queueTotal);
   } finally {
     bgMode = false;
@@ -4946,15 +4961,15 @@ async function runOfflineTranslate(pageArg, { canPublish } = {}) {
     applyTranslationMemory(matches);
     opUI();
     schedulePersist();
-    setStatus("Không có vùng nào cần dịch (cần OCR nguyên văn trước, hoặc đã khớp TM/mọi vùng đã dịch).");
+    setStatus(uiTextIn(null, "khong-co-vung-nao-can-dich-can-ocr-nguyen-van-tr-2"));
     return true;
   }
   setBusy(true);
   try {
-    setStatus("Đang tải model dịch (chỉ lần đầu)…", true);
+    setStatus(uiTextIn(null, "dang-tai-model-dich-chi-lan-dau-2"), true);
     const texts = targets.map((r) => (r.source || "").replace(/\s*\n\s*/g, " ").trim());
     const out = await translateBatch(texts, dir, ({ ratio }) =>
-      setStatus(`Đang tải model dịch… ${Math.round(ratio * 100)}%`, true),
+      setStatus(uiTemplate("dang-tai-model-dich-0", undefined, Math.round(ratio * 100)), true),
     );
     if (canPublish && !canPublish()) return false;
     if (canPublish) applyTranslationMemory(matches);
@@ -4976,11 +4991,11 @@ async function runOfflineTranslate(pageArg, { canPublish } = {}) {
     opUI();
     schedulePersist();
     const translated = targets.filter((r) => (r.text || "").trim()).length;
-    setStatus(`Đã gợi ý dịch ${translated}/${targets.length} vùng (${DIRECTIONS[dir]?.label || dir}). Sửa lại nếu cần.`, false, translated === targets.length);
+    setStatus(uiTemplate("da-goi-y-dich-0-1-vung-2-sua-lai-neu-can", undefined, translated, targets.length, DIRECTIONS[dir]?.label || dir), false, translated === targets.length);
     return true;
   } catch (err) {
     console.error(err);
-    setStatus(`Lỗi dịch: ${err.message}`);
+    setStatus(uiTemplate("loi-dich-0", undefined, err.message));
     return false;
   } finally {
     setBusy(false);
@@ -5065,7 +5080,7 @@ async function callGeminiWithRetry(opts, modelOrder, count) {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         setStatus(
-          `Đang gửi ${count} vùng cho Gemini (${model})${attempt > 1 ? ` — thử lại ${attempt}` : ""}…`,
+          uiTemplate(attempt > 1 ? "dang-gui-0-vung-cho-gemini-0-thu-lai-1" : "dang-gui-0-vung-cho-gemini-0", undefined, count, model, attempt),
           true,
         );
         return await geminiTranslatePage({ ...opts, model });
@@ -5087,9 +5102,9 @@ async function callGeminiWithRetry(opts, modelOrder, count) {
         throw e; // lỗi cứng (key sai, model sai…) -> dừng
       }
     }
-    if (mi < modelOrder.length - 1) setStatus(`Model ${model} không dùng được, thử model khác…`, true);
+    if (mi < modelOrder.length - 1) setStatus(uiTemplate("model-0-khong-dung-duoc-thu-model-khac", undefined, model), true);
   }
-  const err = new Error(errs.join(" | ") || "Không model nào dùng được");
+  const err = new Error(errs.join(" | ") || uiTextIn(null, "khong-model-nao-dung-duoc-2"));
   if (retryDelay) err.retryDelay = retryDelay;
   throw err;
 }
@@ -5099,11 +5114,11 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
   if (!page || busy) return;
   const key = (els.geminiKey.value || "").trim();
   if (!key) {
-    setStatus("Chưa có Gemini API key — mở menu ⋯ để nhập.");
+    setStatus(uiTextIn(null, "chua-co-gemini-api-key-mo-menu-de-nhap-2"));
     return;
   }
   if (!page.regions.length) {
-    setStatus("Chưa có vùng nào. Bấm “Nhận diện” trước.");
+    setStatus(uiTextIn(null, "chua-co-vung-nao-bam-nhan-dien-truoc-2"));
     return;
   }
   const matches = translationMemoryMatches(page, { checkGeminiHearts: true });
@@ -5116,12 +5131,12 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     renderRegionsList();
     renderFields();
     schedulePersist();
-    setStatus("Mọi vùng đã có bản dịch (kể cả khớp từ TM).");
+    setStatus(uiTextIn(null, "moi-vung-da-co-ban-dich-ke-ca-khop-tu-tm-2"));
     return true;
   }
   const current = () => !canPublish || canPublish();
   const requireCurrent = () => {
-    if (!current()) throw new Error("Trang hoặc nguồn dịch đã thay đổi.");
+    if (!current()) throw new Error(uiTextIn(null, "trang-hoac-nguon-dich-da-thay-doi-2"));
   };
   const staged = [];
   let completed = 0;
@@ -5176,7 +5191,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
   };
   setBusy(true);
   try {
-    setStatus(`Đang gửi ${targets.length} vùng cho Gemini…`, true);
+    setStatus(uiTemplate("dang-gui-0-vung-cho-gemini", undefined, targets.length), true);
     const dir = els.transDir.value;
     const chapter = activeChapter(state);
     const chapterNumber = chapterNumberForPage(page);
@@ -5231,7 +5246,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
       onPass: ({ pass, translated, missing }) => {
         if (current() && missing) {
           setStatus(
-            `Gemini đã dịch ${translated}/${targets.length} vùng — còn ${missing}, đang dịch bù (lượt ${pass + 1})…`,
+            uiTemplate("gemini-da-dich-0-1-vung-con-2-dang-dich-bu-luot-", undefined, translated, targets.length, missing, pass + 1),
             true,
           );
         }
@@ -5276,7 +5291,7 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
           onlyStale: true,
         });
         if (fontResult.matches.length) {
-          fontNote = ` Đã tự khớp kiểu chữ cho ${fontResult.matches.length} vùng.`;
+          fontNote = uiTemplate("da-tu-khop-kieu-chu-cho-0-vung", undefined, fontResult.matches.length);
           opUI();
         }
       }
@@ -5284,16 +5299,16 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     if (canPublish && (staged.length || matches.size)) publish(staged.splice(0), true);
     if (stagedFontMatches.length) {
       applyFontMatches(stagedFontMatches);
-      fontNote = ` Đã tự khớp kiểu chữ cho ${stagedFontMatches.length} vùng.`;
+      fontNote = uiTemplate("da-tu-khop-kieu-chu-cho-0-vung-2", undefined, stagedFontMatches.length);
       opUI();
     }
     const missing = outcome.remaining.length;
     if (missing) {
       setStatus(
-        `Gemini đã dịch ${completed}/${targets.length} vùng — còn ${missing} vùng dở dang. Bấm “Dịch” để thử lại.${fontNote}`,
+        uiTemplate("gemini-da-dich-0-1-vung-con-2-vung-do-dang-bam-d", undefined, completed, targets.length, missing, fontNote),
       );
     } else {
-      setStatus(`Gemini đã dịch ${completed}/${targets.length} vùng. Sửa lại nếu cần.${fontNote}`, false, completed === targets.length);
+      setStatus(uiTemplate("gemini-da-dich-0-1-vung-sua-lai-neu-can-2", undefined, completed, targets.length, fontNote), false, completed === targets.length);
     }
     return true;
   } catch (err) {
@@ -5303,11 +5318,11 @@ async function runGeminiTranslate(pageArg, { canPublish } = {}) {
     const m = err.message || "";
     if (err.retryDelay) startGeminiCooldown(parseDuration(err.retryDelay));
     if (/quota|rate limit|exceeded|429/i.test(m)) {
-      setStatus("Gemini hết quota/giới hạn — xem đồng hồ đếm ngược trong menu ⋯.");
+      setStatus(uiTextIn(null, "gemini-het-quota-gioi-han-xem-dong-ho-dem-nguoc--2"));
     } else if (/high demand|overload|unavailable|temporar|try again|503/i.test(m)) {
-      setStatus("Model Gemini đang quá tải — thử lại sau ít phút hoặc chọn model khác.");
+      setStatus(uiTextIn(null, "model-gemini-dang-qua-tai-thu-lai-sau-it-phut-ho-2"));
     } else {
-      setStatus(`Lỗi Gemini: ${m}`);
+      setStatus(uiTemplate("loi-gemini-0", undefined, m));
     }
     return false;
   } finally {
@@ -5322,11 +5337,11 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
   const page = pageArg || activePage();
   if (!page || busy) return;
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi xoá chữ.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--15"));
     return;
   }
   if (!page.regions.length) {
-    setStatus("Chưa có vùng nào. Hãy bấm “Nhận diện” trước.");
+    setStatus(uiTextIn(null, "chua-co-vung-nao-hay-bam-nhan-dien-truoc-2"));
     return;
   }
   // AI rebuilds from the original. A saved raster can include hand-applied
@@ -5347,8 +5362,8 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     (!automatic || ((!autoCurrent || autoCurrent()) && !cleanBlob && page.regions.length > 0 &&
       !page.regions.some(r => !r.style?.keep && !(r.text || "").trim())));
   if (!canPublish()) return { failed: true };
-  if (cleanBlob && !confirm("Xoá chữ AI lại từ ảnh gốc? Nền đã lưu và các chỉnh sửa bằng cọ đã áp dụng sẽ bị thay thế.")) {
-    setStatus("Đã giữ nguyên nền đang lưu.");
+  if (cleanBlob && !confirm(uiTextIn(null, "xoa-chu-ai-lai-tu-anh-goc-nen-da-luu-va-cac-chin-2"))) {
+    setStatus(uiTextIn(null, "da-giu-nguyen-nen-dang-luu-2"));
     return { cancelled: true };
   }
   const tInpaint0 = performance.now();
@@ -5356,18 +5371,18 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
   let reviewRollback = null;
   setBusy(true);
   try {
-    setStatus("Đang kiểm tra vùng chữ cần xoá…", true);
+    setStatus(uiTextIn(null, "dang-kiem-tra-vung-chu-can-xoa-2"), true);
     const { img } = await getPageImage(page);
-    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     const { canvas, processed, skipped, flat, fallback, outcomes = [] } = await inpaintImage(img, page.regions, {
       onProgress: ({ phase, ratio }) => {
-        if (phase === "download") setStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`, true);
-        else if (phase === "cache") setStatus("Model đã có trong cache.", true);
-        else if (phase === "inpaint") setStatus(`Đang xoá chữ & tái tạo nền… ${Math.round(ratio * 100)}%`, true);
-        else setStatus("Đang khởi tạo model xoá chữ…", true);
+        if (phase === "download") setStatus(uiTemplate("dang-tai-model-xoa-chu-0-2", undefined, Math.round(ratio * 100)), true);
+        else if (phase === "cache") setStatus(uiTextIn(null, "model-da-co-trong-cache-2"), true);
+        else if (phase === "inpaint") setStatus(uiTemplate("dang-xoa-chu-tai-tao-nen-0", undefined, Math.round(ratio * 100)), true);
+        else setStatus(uiTextIn(null, "dang-khoi-tao-model-xoa-chu-2"), true);
       },
     });
-    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     const reviewCount = outcomes.filter((outcome) => outcome?.review).length;
     const automaticSkips = automatic && skipped >= 1;
     const publishesNewRaster = processed > 0 && !automaticSkips &&
@@ -5397,11 +5412,11 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
       }
       if (keepsOldMarkers) {
         const failedCount = Math.max(skipped, reviewCount);
-        if (failedCount) setStatus(`Không tạo được vùng xoá mới cho ${failedCount} vùng. Giữ nguyên nền và quyết định cũ; hãy dùng Cọ tẩy hoặc chạy lại Xoá chữ AI khi vùng đã sẵn sàng.`);
-        else setStatus("Không có vùng nào cần xoá chữ.");
-      } else if (skipped) setStatus(`Giữ nguyên nền đang lưu: ${skipped} vùng khó tách chữ. ${reviewCount ? "Hãy mở Duyệt nền để xem đề xuất." : "Có thể dùng Cọ tẩy."}`);
-      else if (reviewCount) setStatus(`Giữ nguyên nền đang lưu: ${reviewCount} vùng cần duyệt đề xuất xoá chữ.`);
-      else setStatus("Không có vùng nào cần xoá chữ.");
+        if (failedCount) setStatus(uiTemplate("khong-tao-duoc-vung-xoa-moi-cho-0-vung-giu-nguye", undefined, failedCount));
+        else setStatus(uiTextIn(null, "khong-co-vung-nao-can-xoa-chu-2"));
+      } else if (skipped) setStatus(uiTemplate(reviewCount ? "giu-nguyen-nen-dang-luu-0-vung-kho-tach-chu-1-hay-mo-duyet-nen" : "giu-nguyen-nen-dang-luu-0-vung-kho-tach-chu-1-co-the-dung-co-tay", undefined, skipped));
+      else if (reviewCount) setStatus(uiTemplate("giu-nguyen-nen-dang-luu-0-vung-can-duyet-de-xuat", undefined, reviewCount));
+      else setStatus(uiTextIn(null, "khong-co-vung-nao-can-xoa-chu-2"));
       if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
       return { skipped, processed, review: reviewCount };
     }
@@ -5410,13 +5425,13 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
       if (typeof clearCleanupRetry === "function") clearCleanupRetry(page);
       if (typeof renderRegionsList === "function") renderRegionsList();
       schedulePersist();
-      setStatus(`Giữ nguyên nền đang lưu: ${reviewCount} vùng cần duyệt đề xuất xoá chữ.`);
+      setStatus(uiTemplate("giu-nguyen-nen-dang-luu-0-vung-can-duyet-de-xuat-2", undefined, reviewCount));
       if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
       return { skipped, processed, review: reviewCount };
     }
     const cleaned = await canvasToBlob(canvas, "image/png");
-    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error("Không tạo được ảnh nền sạch.");
-    if (!canPublish()) throw new Error("Trang đã thay đổi. Hãy thử lại.");
+    if (!cleaned?.size || cleaned.type !== "image/png") throw new Error(uiTextIn(null, "khong-tao-duoc-anh-nen-sach-2"));
+    if (!canPublish()) throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     page.cleanBlob = cleaned;
     delete page.cleanupReviewRecoveryMissing;
     delete page.cleanupReviewRecoveryDeferred;
@@ -5436,12 +5451,12 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
     if (typeof renderRegionsList === "function") renderRegionsList();
     const epI = (globalThis.__ortLastEps || []).includes("webgpu") ? "GPU" : "CPU";
     if (reviewCount) {
-      setStatus(`Đã xoá ${processed} vùng; ${reviewCount} vùng cần duyệt nền.`);
+      setStatus(uiTemplate("da-xoa-0-vung-1-vung-can-duyet-nen", undefined, processed, reviewCount));
       if (!automatic && typeof openCleanupReview === "function") openCleanupReview(page, cleanupReturnFocus);
-    } else if (skipped) setStatus(`Đã xoá ${processed} vùng; giữ nguyên ${skipped} vùng khó tách chữ. Có thể dùng Cọ tẩy.`);
-    else if (fallback) setStatus(`Đã xoá chữ ${processed} vùng (${fallback} vùng dùng vùng chữ đầy đủ để không còn sót chữ gốc).`, false, true);
-    else if (flat) setStatus(`Đã xoá ${processed} vùng (${flat} nền phẳng, ${processed - flat} LaMa).`, false, true);
-    else setStatus(`Đã xoá chữ bằng AI (${Math.round(performance.now() - tInpaint0)}ms · ${epI}). Nền sạch dùng khi xuất & ở khung “Bản dịch”.`, false, true);
+    } else if (skipped) setStatus(uiTemplate("da-xoa-0-vung-giu-nguyen-1-vung-kho-tach-chu-co-", undefined, processed, skipped));
+    else if (fallback) setStatus(uiTemplate("da-xoa-chu-0-vung-1-vung-dung-vung-chu-day-du-de", undefined, processed, fallback), false, true);
+    else if (flat) setStatus(uiTemplate("da-xoa-0-vung-1-nen-phang-2-lama", undefined, processed, flat, processed - flat), false, true);
+    else setStatus(uiTemplate("da-xoa-chu-bang-ai-0-ms-1-nen-sach-dung-khi-xuat", undefined, Math.round(performance.now() - tInpaint0), epI), false, true);
     return { skipped, processed, review: reviewCount };
   } catch (err) {
     console.error(err);
@@ -5456,7 +5471,7 @@ async function runInpaint(pageArg, { automatic = false, canPublish: autoCurrent 
       if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
       if (typeof schedulePersist === "function") schedulePersist();
     }
-    setStatus(`Lỗi xoá chữ: ${err.message}`);
+    setStatus(uiTemplate("loi-xoa-chu-0", undefined, err.message));
     return { failed: true };
   } finally {
     setBusy(false);
@@ -5467,7 +5482,7 @@ function undoInpaint() {
   const page = activePage();
   if (!page || !page.cleanBlob) return;
   if (keepOriginalEnabled(page)) {
-    setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi hoàn tác nền.");
+    setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--16"));
     return;
   }
   page.cleanBlob = null;
@@ -5484,7 +5499,7 @@ function undoInpaint() {
   renderPages();
   renderOverlay();
   renderResult();
-  setStatus("Đã bỏ nền đã xoá chữ, quay lại ảnh gốc.", false, true);
+  setStatus(uiTextIn(null, "da-bo-nen-da-xoa-chu-quay-lai-anh-goc-2"), false, true);
 }
 
 // Phục hồi ảnh gốc cho bất kỳ trang nào trong danh sách: gỡ nền đã xoá chữ AI (giữ vùng + bản dịch).
@@ -5494,7 +5509,7 @@ function restorePageClean(pageId) {
   const hasStrokes = !!(page.brushMask && (page.brushMask.strokes || []).length);
   if (!page.cleanBlob && !hasStrokes) return;
   const n = pageNumber(pageId);
-  if (!confirm(`Phục hồi ảnh gốc cho trang ${n}?\n\nGỡ nền đã xoá chữ AI và nét cọ (giữ nguyên vùng nhận diện và bản dịch).`)) return;
+  if (!confirm(uiTemplate("phuc-hoi-anh-goc-cho-trang-0-n-ngo-nen-da-xoa-ch", undefined, n))) return;
   page.cleanBlob = null;
   delete page.cleanupReviewRecoveryMissing;
   delete page.cleanupReviewRecoveryDeferred;
@@ -5513,13 +5528,13 @@ function restorePageClean(pageId) {
     renderResult();
     renderBrush();
   }
-  setStatus(`Đã phục hồi ảnh gốc cho trang ${n}.`, false, true);
+  setStatus(uiTemplate("da-phuc-hoi-anh-goc-cho-trang-0", undefined, n), false, true);
 }
 
 /* ---------------- Export ---------------- */
 
 function pageRasterError(page, err) {
-  return `Trang “${page.name || "Không tên"}”: ${err?.message || "Không thể vẽ ảnh."}`;
+  return uiTemplate("trang-0-1", undefined, page.name || uiTextIn(null, "khong-ten"), err?.message || uiTextIn(null, "khong-the-ve-anh"));
 }
 
 async function encodePagePng(page, preferredSize) {
@@ -5556,10 +5571,10 @@ function confirmProfileReviewForExport(chapters, label) {
   if (!pending.length) return true;
   const warnings = pending.filter((region) => activeProfileWarnings(region).length).length;
   const stale = pending.filter((region) => region.profileStale).length;
-  const message = `Trước khi ${label}, còn ${pending.length} bong bóng cần xác nhận:\n` +
-    `${warnings} bong bóng có cảnh báo quy tắc hồ sơ.\n` +
-    `${stale} bong bóng được đánh dấu có thể đã cũ sau khi hồ sơ thay đổi.\n\n` +
-    `OK = chấp nhận ngoại lệ và tiếp tục xuất · Cancel = quay lại sửa.`;
+  const message = uiTemplate("truoc-khi-0-con-1-bong-bong-can-xac-nhan-n", undefined, label, pending.length) +
+    uiTemplate("0-bong-bong-co-canh-bao-quy-tac-ho-so-n", undefined, warnings) +
+    uiTemplate("0-bong-bong-duoc-danh-dau-co-the-da-cu-sau-khi-h", undefined, stale) +
+    uiTemplate("ok-chap-nhan-ngoai-le-va-tiep-tuc-xuat-cancel-qu", undefined);
   if (!confirm(message)) return false;
   for (const region of pending) region.reviewAccepted = true;
   schedulePersist();
@@ -5586,20 +5601,20 @@ function confirmCleanupReviewForExport(chapters, label) {
       page.cleanupReviewRecoveryDeferred || page.cleanupReviewRecoveryOmitted));
   if (!pending.length && !incomplete.length) return true;
   if (!pending.length) {
-    return confirm(`Trước khi ${label}, ${incomplete.length} trang được khôi phục một phần từ bản sao lưu: nền đã xoá (và có thể cả chỉnh sửa cọ) chưa được khôi phục.\n\nOK = xuất ảnh dù thiếu dữ liệu này · Cancel = dừng xuất để giữ bản sao lưu gốc và thử khôi phục lại.`);
+    return confirm(uiTemplate("truoc-khi-0-1-trang-duoc-khoi-phuc-mot-phan-tu-b", undefined, label, incomplete.length));
   }
   const applied = pending.filter((region) => region.cleanupReview?.applied === true).length;
   const unverified = pending.filter((region) =>
     region.cleanupReview?.imported === true || region.cleanupReview?.unverifiedRaster === true).length;
-  const message = `Trước khi ${label}, còn ${pending.length} vùng xoá nền chưa được duyệt.\n` +
-    `${applied} vùng đang dùng đề xuất đã áp dụng nhưng chưa được bạn chấp nhận.\n\n` +
+  const message = uiTemplate("truoc-khi-0-con-1-vung-xoa-nen-chua-duoc-duyet-n", undefined, label, pending.length) +
+    uiTemplate("0-vung-dang-dung-de-xuat-da-ap-dung-nhung-chua-d", undefined, applied) +
     (unverified
-      ? `${unverified} vùng nhập từ bản sao lưu hoặc bị thay đổi cục bộ có thể vẫn còn nền đã xoá chưa được xác minh — ảnh xuất có thể chứa nội dung xoá chưa được duyệt.\n\n`
+      ? uiTemplate("0-vung-nhap-tu-ban-sao-luu-hoac-bi-thay-doi-cuc-", undefined, unverified)
       : "") +
     (incomplete.length
-      ? `${incomplete.length} trang được khôi phục một phần từ bản sao lưu vẫn thiếu nền đã xoá/chỉnh sửa cọ chưa khôi phục được.\n\n`
+      ? uiTemplate("0-trang-duoc-khoi-phuc-mot-phan-tu-ban-sao-luu-v", undefined, incomplete.length)
       : "") +
-    `OK = xuất ảnh với ngoại lệ (không thay đổi quyết định đã lưu) · Cancel = dừng xuất; chọn trang có vùng chờ duyệt và mở Duyệt nền.`;
+    uiTemplate("ok-xuat-anh-voi-ngoai-le-khong-thay-doi-quyet-di", undefined);
   return confirm(message);
 }
 
@@ -5607,8 +5622,8 @@ async function exportPng() {
   const project = state;
   const page = activePage();
   if (!page || busy || (typeof projectOpen !== "undefined" && projectOpen.active)) return;
-  if (!confirmCleanupReviewForExport([{ pages: [page] }], "xuất PNG")) return;
-  if (!confirmProfileReviewForExport([{ pages: [page] }], "xuất PNG")) return;
+  if (!confirmCleanupReviewForExport([{ pages: [page] }], uiTextIn(null, "xuat-png-2"))) return;
+  if (!confirmProfileReviewForExport([{ pages: [page] }], uiTextIn(null, "xuat-png-2"))) return;
   const raster = page.cleanBlob;
   const reviewKey = () => JSON.stringify({
     regions: (page.regions || []).map((region) => region.cleanupReview ?? null),
@@ -5625,9 +5640,9 @@ async function exportPng() {
     const blob = await encodePagePng(page, globalTextStyle().size);
     if (!canContinue()) return;
     download(blob, filename);
-    setStatus("Đã xuất PNG.", false, true);
+    setStatus(uiTextIn(null, "da-xuat-png-2"), false, true);
   } catch (err) {
-    if (canContinue()) setStatus(`Lỗi xuất PNG: ${err.message}`);
+    if (canContinue()) setStatus(uiTemplate("loi-xuat-png-0", undefined, err.message));
   } finally {
     setBusy(false);
   }
@@ -5659,7 +5674,7 @@ async function exportZipChapters(chapters, filename, label) {
   };
   const cancelCheck = () => {
     if (canContinue()) return true;
-    setStatus("Đã hủy xuất ZIP vì danh sách trang thay đổi. Bấm Xuất ZIP để thử lại.");
+    setStatus(uiTextIn(null, "da-huy-xuat-zip-vi-danh-sach-trang-thay-doi-bam--2"));
     return false;
   };
   const preferredSize = globalTextStyle().size;
@@ -5680,15 +5695,15 @@ async function exportZipChapters(chapters, filename, label) {
       await nextFrame();
     }
     if (!cancelCheck()) return;
-    setStatus("Đang nén ZIP…", true);
+    setStatus(uiTextIn(null, "dang-nen-zip-2"), true);
     const out = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
     if (!cancelCheck()) return;
     download(out, filename);
-    setStatus("Đã xuất ZIP.", false, true);
+    setStatus(uiTextIn(null, "da-xuat-zip-2"), false, true);
   } catch (err) {
     if (cancelCheck()) {
       console.error(err);
-      setStatus(`Lỗi xuất ZIP: ${err.message}`);
+      setStatus(uiTemplate("loi-xuat-zip-0", undefined, err.message));
     }
   } finally {
     setBusy(false);
@@ -5699,13 +5714,13 @@ async function exportZip() {
   const chapter = activeChapter(state);
   if (!chapter) return;
   const name = `${baseName(state.name || "manga")}_${baseName(chapterLabel(chapter))}.zip`;
-  await exportZipChapters([chapter], name, `Xuất ${chapterLabel(chapter)}`);
+  await exportZipChapters([chapter], name, uiTemplate("xuat-0", undefined, chapterLabel(chapter)));
 }
 
 async function exportZipAll() {
   if (!state.chapters?.length) return;
   const name = `${baseName(state.name || "manga")}_tat_ca_chuong.zip`;
-  await exportZipChapters(state.chapters, name, "Xuất tất cả chương");
+  await exportZipChapters(state.chapters, name, uiTextIn(null, "xuat-tat-ca-chuong-2"));
 }
 
 const baseName = (name = "page") => name.replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "page";
@@ -5733,7 +5748,7 @@ async function addFiles(files) {
   setBusy(true);
   let firstId = null;
   for (let i = 0; i < list.length; i++) {
-    setStatus(`Đang thêm ảnh ${i + 1}/${list.length}…`, true);
+    setStatus(uiTemplate("dang-them-anh-0-1", undefined, i + 1, list.length), true);
     const page = await createPageFromBlob(list[i], list[i].name);
     state.pages.push(page);
     saveIndicator.touch(state);
@@ -5748,7 +5763,7 @@ async function addFiles(files) {
   renderPages();
   maybeNameProject(baseName(list[0].name));
   schedulePersist();
-  setStatus(`Đã thêm ${list.length} trang.`, false, true);
+  setStatus(uiTemplate("da-them-0-trang", undefined, list.length), false, true);
   nudgeStart();
 }
 
@@ -5818,7 +5833,7 @@ async function scrapeChapter(url) {
   const key = (els.urlJinaKey.value || "").trim();
   if (key) headers["Authorization"] = "Bearer " + key;
   const res = await fetch("https://r.jina.ai/" + url, { headers, mode: "cors", credentials: "omit" });
-  if (res.status === 429) throw new Error("Jina bị giới hạn tần suất — thêm API key để tăng hạn mức");
+  if (res.status === 429) throw new Error(uiTextIn(null, "jina-bi-gioi-han-tan-suat-them-api-key-de-tang-h-2"));
   if (!res.ok) throw new Error(`Jina HTTP ${res.status}`);
   const html = await res.text();
   const doc = new DOMParser().parseFromString(html, "text/html");
@@ -5865,7 +5880,7 @@ function imgToBlob(url, timeoutMs = 25000) {
     };
     const timer = setTimeout(() => {
       img.src = "";
-      finish(reject, imageFetchError("TIMEOUT", "Hết thời gian tải ảnh.", { retryable: true }));
+      finish(reject, imageFetchError("TIMEOUT", uiTextIn(null, "het-thoi-gian-tai-anh-2"), { retryable: true }));
     }, timeoutMs);
     img.crossOrigin = "anonymous";
     img.onload = () => {
@@ -5876,16 +5891,16 @@ function imgToBlob(url, timeoutMs = 25000) {
         c.getContext("2d").drawImage(img, 0, 0);
         c.toBlob((b) => {
           if (b && b.size > 32) finish(resolve, b);
-          else finish(reject, imageFetchError("EMPTY", "Ảnh tải về rỗng.", { retryable: false }));
+          else finish(reject, imageFetchError("EMPTY", uiTextIn(null, "anh-tai-ve-rong-2"), { retryable: false }));
         }, "image/png");
       } catch (e) {
-        finish(reject, imageFetchError("CORS", "Không đọc được pixel ảnh do thiếu CORS.", {
+        finish(reject, imageFetchError("CORS", uiTextIn(null, "khong-doc-duoc-pixel-anh-do-thieu-cors-2"), {
           retryable: false, cause: e,
         }));
       }
     };
     img.onerror = () => finish(reject, imageFetchError(
-      "IMAGE_LOAD", "Không tải được ảnh do mạng, URL sai hoặc host chặn tải ảnh.", { retryable: true },
+      "IMAGE_LOAD", uiTextIn(null, "khong-tai-duoc-anh-do-mang-url-sai-hoac-host-cha-2"), { retryable: true },
     ));
     img.src = url;
   });
@@ -5900,9 +5915,9 @@ async function fetchDirect(url, timeoutMs = 25000) {
       res = await fetch(url, { mode: "cors", credentials: "omit", signal: ctrl.signal });
     } catch (err) {
       if (ctrl.signal.aborted || err?.name === "AbortError") {
-        throw imageFetchError("TIMEOUT", "Hết thời gian tải ảnh.", { retryable: true, cause: err });
+        throw imageFetchError("TIMEOUT", uiTextIn(null, "het-thoi-gian-tai-anh-2"), { retryable: true, cause: err });
       }
-      throw imageFetchError("NETWORK", "Không kết nối được tới máy chủ ảnh (mạng hoặc CORS).", {
+      throw imageFetchError("NETWORK", uiTextIn(null, "khong-ket-noi-duoc-toi-may-chu-anh-mang-hoac-cor-2"), {
         retryable: true, cause: err,
       });
     }
@@ -5913,10 +5928,10 @@ async function fetchDirect(url, timeoutMs = 25000) {
       throw error;
     }
     if (type && !type.startsWith("image/")) {
-      throw imageFetchError("NOT_IMAGE", "URL trả về nội dung không phải ảnh.", { retryable: false });
+      throw imageFetchError("NOT_IMAGE", uiTextIn(null, "url-tra-ve-noi-dung-khong-phai-anh-2"), { retryable: false });
     }
     const blob = await res.blob();
-    if (blob.size < 32) throw imageFetchError("EMPTY", "Ảnh tải về rỗng.", { retryable: false });
+    if (blob.size < 32) throw imageFetchError("EMPTY", uiTextIn(null, "anh-tai-ve-rong-2"), { retryable: false });
     return blob;
   } finally {
     clearTimeout(timer);
@@ -5982,12 +5997,12 @@ function closeUrlModal() {
 }
 
 const CLEANUP_REVIEW_REASON_TEXT = {
-  "fallback-mask": "Không tách được mặt nạ bám nét; đề xuất xoá theo ô chữ.",
-  "legacy-conflict": "Mặt nạ bám nét chạm nét vẽ được bảo vệ.",
-  "no-supported-mask": "Không tạo được mặt nạ an toàn.",
-  "invalid-window": "Vùng cần tái tạo không hợp lệ.",
-  "empty-model-mask": "Mặt nạ đưa vào model bị rỗng.",
-  "composite-failed": "Không ghép được kết quả tái tạo.",
+  "fallback-mask": uiTextIn(null, "khong-tach-duoc-mat-na-bam-net-de-xuat-xoa-theo--2"),
+  "legacy-conflict": uiTextIn(null, "mat-na-bam-net-cham-net-ve-duoc-bao-ve-2"),
+  "no-supported-mask": uiTextIn(null, "khong-tao-duoc-mat-na-an-toan-2"),
+  "invalid-window": uiTextIn(null, "vung-can-tai-tao-khong-hop-le-2"),
+  "empty-model-mask": uiTextIn(null, "mat-na-dua-vao-model-bi-rong-2"),
+  "composite-failed": uiTextIn(null, "khong-ghep-duoc-ket-qua-tai-tao-2"),
 };
 
 let cleanupReviewPage = null;
@@ -6014,7 +6029,7 @@ function renderCleanupReviewEntry() {
   if (!button) return;
   const pending = cleanupReviewRegions(activePage()).length;
   button.classList.toggle("hidden", pending === 0);
-  button.textContent = `Duyệt nền (${pending})`;
+  button.textContent = uiTemplate("duyet-nen-0", undefined, pending);
   button.disabled = busy || projectOpen.active;
 }
 
@@ -6035,7 +6050,7 @@ function setCleanupReviewStatus(message = "", error = false) {
 }
 
 function cleanupReviewReason(reason) {
-  return CLEANUP_REVIEW_REASON_TEXT[reason] || "Thuật toán chưa chắc chắn ở vùng này.";
+  return CLEANUP_REVIEW_REASON_TEXT[reason] || uiTextIn(null, "thuat-toan-chua-chac-chan-o-vung-nay-2");
 }
 
 function cleanupReviewRasterMask(crop, draw) {
@@ -6199,7 +6214,7 @@ function cleanupReviewCard(page, region, index) {
   head.className = "cleanup-review-card-head";
   const title = document.createElement("span");
   title.className = "title";
-  title.textContent = `Vùng ${index + 1} · ${(region.source || "").trim() || CLASS_LABEL_VI[region.cls] || "Vùng chữ"}`;
+  title.textContent = uiTemplate("vung-0-1", undefined, index + 1, (region.source || "").trim() || CLASS_LABEL_VI[region.cls] || uiTextIn(null, "vung-chu"));
   const reason = document.createElement("span");
   reason.className = "reason";
   reason.textContent = cleanupReviewReason(region.cleanupReview?.reason);
@@ -6218,20 +6233,20 @@ function cleanupReviewCard(page, region, index) {
     figures.append(wrap);
     return canvas;
   };
-  const originalCanvas = figure("Ảnh gốc");
-  const maskCanvas = figure(region.cleanupReview?.shape ? "Vùng đề xuất" : "Chưa có mặt nạ đề xuất");
+  const originalCanvas = figure(uiTextIn(null, "anh-goc-2"));
+  const maskCanvas = figure(region.cleanupReview?.shape ? uiTextIn(null, "vung-de-xuat-2") : uiTextIn(null, "chua-co-mat-na-de-xuat-2"));
   const applied = region.cleanupReview?.applied === true && Boolean(page.cleanBlob) &&
     Boolean(region.cleanupReview?.shape);
   const resultCanvas = figure(applied
-    ? "Kết quả hiện tại"
-    : (page.cleanBlob ? "Nền hiện tại (chưa áp dụng đề xuất)" : "Chưa áp dụng — ảnh gốc"));
+    ? uiTextIn(null, "ket-qua-hien-tai-2")
+    : (page.cleanBlob ? uiTextIn(null, "nen-hien-tai-chua-ap-dung-de-xuat-2") : uiTextIn(null, "chua-ap-dung-anh-goc-2")));
 
   const actions = document.createElement("div");
   actions.className = "cleanup-review-actions";
   for (const [action, label, primary] of [
-    ["keep", "Giữ bản gốc", false],
-    ["retry", "Thử lại trên bản sao", false],
-    ["accept", "Dùng kết quả", true],
+    ["keep", uiTextIn(null, "giu-ban-goc-2"), false],
+    ["retry", uiTextIn(null, "thu-lai-tren-ban-sao-2"), false],
+    ["accept", uiTextIn(null, "dung-ket-qua-2"), true],
   ]) {
     const button = document.createElement("button");
     button.type = "button";
@@ -6243,11 +6258,11 @@ function cleanupReviewCard(page, region, index) {
       button.dataset.applied = String(applied);
       button.dataset.requiresPreview = "true";
       button.dataset.previewReady = "false";
-      if (!applied) button.title = "Đề xuất chưa được áp dụng. Hãy chạy “Xoá chữ AI” hoặc “Thử lại trên bản sao” trước.";
+      if (!applied) button.title = uiTextIn(null, "de-xuat-chua-duoc-ap-dung-hay-chay-xoa-chu-ai-ho-2");
     }
     if (action === "retry") {
       button.dataset.requiresBaseline = "true";
-      if (!page.cleanBlob) button.title = "Chạy “Xoá chữ AI” để có nền sạch trước khi thử lại.";
+      if (!page.cleanBlob) button.title = uiTextIn(null, "chay-xoa-chu-ai-de-co-nen-sach-truoc-khi-thu-lai-2");
     }
     actions.append(button);
   }
@@ -6295,7 +6310,7 @@ async function renderCleanupReview() {
   if (!pending.length) {
     const empty = document.createElement("p");
     empty.className = "cleanup-review-empty";
-    empty.textContent = "Không còn vùng nào cần duyệt nền.";
+    empty.textContent = uiTextIn(null, "khong-con-vung-nao-can-duyet-nen-2");
     els.cleanupReviewList.replaceChildren(empty);
     syncCleanupReviewButtons();
     if (els.cleanupReviewModal.contains(document.activeElement) ||
@@ -6335,7 +6350,7 @@ async function renderCleanupReview() {
   }
   syncCleanupReviewButtons();
   if (painted.some((ok) => !ok)) {
-    setCleanupReviewStatus("Không hiển thị được đầy đủ ảnh xem trước cho một vùng; chưa thể dùng kết quả ở vùng đó.", true);
+    setCleanupReviewStatus(uiTextIn(null, "khong-hien-thi-duoc-day-du-anh-xem-truoc-cho-mot-2"), true);
   }
 }
 
@@ -6379,13 +6394,13 @@ function acceptCleanupReview(region) {
   if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
       region.cleanupReview?.status !== "pending") return;
   if (region.cleanupReview.applied !== true || !page.cleanBlob || !region.cleanupReview.shape) {
-    setCleanupReviewStatus("Đề xuất này chưa được áp dụng. Hãy chạy “Xoá chữ AI” hoặc thử lại trên bản sao trước.", true);
+    setCleanupReviewStatus(uiTextIn(null, "de-xuat-nay-chua-duoc-ap-dung-hay-chay-xoa-chu-a-2"), true);
     return;
   }
   const card = [...(els.cleanupReviewList?.querySelectorAll(".cleanup-review-card") || [])]
     .find((element) => element.dataset.regionId === region.id);
   if (!card || card.dataset.previewReady !== "true") {
-    setCleanupReviewStatus("Đang hiển thị ảnh xem trước — hãy đợi tải xong trước khi dùng kết quả.", true);
+    setCleanupReviewStatus(uiTextIn(null, "dang-hien-thi-anh-xem-truoc-hay-doi-tai-xong-tru-2"), true);
     return;
   }
   const project = state;
@@ -6395,7 +6410,7 @@ function acceptCleanupReview(region) {
   });
   renderRegionsList();
   void renderCleanupReview();
-  setStatus("Đã dùng kết quả xoá chữ cho vùng đang duyệt.", false, true);
+  setStatus(uiTextIn(null, "da-dung-ket-qua-xoa-chu-cho-vung-dang-duyet-2"), false, true);
 }
 
 async function cleanupReviewCleanImageForPage(page) {
@@ -6404,7 +6419,7 @@ async function cleanupReviewCleanImageForPage(page) {
   const height = clean.naturalHeight || clean.height;
   if (!Number.isSafeInteger(page.width) || !Number.isSafeInteger(page.height) ||
       width !== page.width || height !== page.height) {
-    throw new Error("Nền đã xoá của trang có kích thước khác ảnh gốc. Hãy chạy “Xoá chữ AI” hoặc nhập lại trang có nền đã xoá cùng kích thước.");
+    throw new Error(uiTextIn(null, "nen-da-xoa-cua-trang-co-kich-thuoc-khac-anh-goc--2"));
   }
   return clean;
 }
@@ -6414,30 +6429,30 @@ async function keepCleanupReviewOriginal(region) {
   if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
       region.cleanupReview?.status !== "pending") return;
   if (page.cleanupReviewHistoryLost && !confirm(
-    "Bản sao lưu này có chỉnh sửa cọ nhưng lịch sử bảo vệ không thể xác minh. Tiếp tục khôi phục có thể ghi đè chỉnh sửa tay trên vùng chồng nhau.\n\nOK = tiếp tục · Cancel = quay lại.",
+    uiTextIn(null, "ban-sao-luu-nay-co-chinh-sua-co-nhung-lich-su-ba-3"),
   )) return;
   const project = state;
   const before = cloneModel(project);
   const imageBlob = page.imageBlob;
   const cleanBlob = page.cleanBlob;
   setBusy(true);
-  setCleanupReviewStatus("Đang khôi phục ảnh gốc cho vùng đang chọn…");
+  setCleanupReviewStatus(uiTextIn(null, "dang-khoi-phuc-anh-goc-cho-vung-dang-chon-2"));
   let message = "";
   let error = false;
   try {
     if (region.cleanupReview.imported) {
       const archivedGeometry = region.cleanupReview.archivedGeometry;
       if (!archivedGeometry || archivedGeometry !== cleanupReviewRegionGeometry(region)) {
-        throw new Error("Không xác định được vị trí vùng xoá cũ của bản sao lưu này. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ để tạo lại quyết định.");
+        throw new Error(uiTextIn(null, "khong-xac-dinh-duoc-vi-tri-vung-xoa-cu-cua-ban-s-2"));
       }
       const archivedShape = region.cleanupReview.archivedShape;
       if (page.cleanBlob && archivedShape) {
         const candidateShape = region.cleanupReview.shape ?? shapeFor(region);
         if (!isValidCleanupReviewShape(archivedShape)) {
-          throw new Error("Dữ liệu hình vùng xoá cũ của bản sao lưu không hợp lệ. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ.");
+          throw new Error(uiTextIn(null, "du-lieu-hinh-vung-xoa-cu-cua-ban-sao-luu-khong-h-2"));
         }
         if (!cleanupReviewShapeCovers(page, archivedShape, candidateShape)) {
-          throw new Error("Không xác nhận được vùng khôi phục bao phủ toàn bộ vùng xoá cũ của bản sao lưu. Hãy phục hồi ảnh gốc của trang nếu có nền/nét cọ hoặc chạy “Xoá chữ AI” để tạo lại đề xuất.");
+          throw new Error(uiTextIn(null, "khong-xac-nhan-duoc-vung-khoi-phuc-bao-phu-toan--2"));
         }
       }
     }
@@ -6447,13 +6462,13 @@ async function keepCleanupReviewOriginal(region) {
       const original = (await getPageImage(page)).img;
       const clean = cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page);
       const composed = cleanupReviewComposedCanvas(page, region, clean, original, shape);
-      if (!composed?.canvas) throw new Error("Không xác định được vùng ảnh cần khôi phục.");
+      if (!composed?.canvas) throw new Error(uiTextIn(null, "khong-xac-dinh-duoc-vung-anh-can-khoi-phuc-2"));
       restored = await canvasToBlob(composed.canvas, "image/png");
-      if (!restored?.size || restored.type !== "image/png") throw new Error("Không tạo được ảnh nền.");
+      if (!restored?.size || restored.type !== "image/png") throw new Error(uiTextIn(null, "khong-tao-duoc-anh-nen-2"));
     }
     if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
         page.cleanBlob !== cleanBlob || !page.regions.includes(region)) {
-      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+      throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     }
     applyCleanupReviewMutation(project, before, () => {
       if (restored) {
@@ -6476,11 +6491,11 @@ async function keepCleanupReviewOriginal(region) {
     renderOverlay();
     renderBrush();
     renderRegionsList();
-    message = "Đã giữ ảnh gốc cho vùng đang duyệt.";
+    message = uiTextIn(null, "da-giu-anh-goc-cho-vung-dang-duyet-2");
     setStatus(message, false, true);
   } catch (err) {
     console.error(err);
-    message = `Không giữ được ảnh gốc: ${err.message}`;
+    message = uiTemplate("khong-giu-duoc-anh-goc-0", undefined, err.message);
     error = true;
     setStatus(message);
   } finally {
@@ -6495,19 +6510,19 @@ async function retryCleanupReview(region) {
   if (!page || busy || projectOpen.active || !page.regions.includes(region) ||
       region.cleanupReview?.status !== "pending") return;
   if (!page.cleanBlob) {
-    setCleanupReviewStatus("Cần nền sạch đầy đủ trước khi thử lại. Hãy chạy “Xoá chữ AI” trước.", true);
+    setCleanupReviewStatus(uiTextIn(null, "can-nen-sach-day-du-truoc-khi-thu-lai-hay-chay-x-2"), true);
     return;
   }
   if (!region.cleanupReview.geometry) {
-    setCleanupReviewStatus("Đề xuất này chưa có vị trí vùng đáng tin cậy. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) trước khi thử lại.", true);
+    setCleanupReviewStatus(uiTextIn(null, "de-xuat-nay-chua-co-vi-tri-vung-dang-tin-cay-hay-2"), true);
     return;
   }
   if (region.cleanupReview.geometry !== cleanupReviewRegionGeometry(region)) {
-    setCleanupReviewStatus("Vùng đã di chuyển hoặc đổi hình sau lần xoá trước. Hãy chạy “Xoá chữ AI” hoặc phục hồi ảnh gốc của trang nếu có nền/nét cọ (gỡ nền đã xoá và chỉnh sửa cọ) để tạo lại đề xuất.", true);
+    setCleanupReviewStatus(uiTextIn(null, "vung-da-di-chuyen-hoac-doi-hinh-sau-lan-xoa-truo-2"), true);
     return;
   }
   if (page.cleanupReviewHistoryLost && !confirm(
-    "Bản sao lưu này có chỉnh sửa cọ nhưng lịch sử bảo vệ không thể xác minh. Tiếp tục thử lại có thể ghi đè chỉnh sửa tay trên vùng chồng nhau.\n\nOK = tiếp tục · Cancel = quay lại.",
+    uiTextIn(null, "ban-sao-luu-nay-co-chinh-sua-co-nhung-lich-su-ba-4"),
   )) return;
   const project = state;
   const before = cloneModel(project);
@@ -6519,44 +6534,44 @@ async function retryCleanupReview(region) {
   ]);
   const startProposalKey = proposalKey();
   setBusy(true);
-  setCleanupReviewStatus("Đang thử lại vùng này trên bản sao…");
+  setCleanupReviewStatus(uiTextIn(null, "dang-thu-lai-vung-nay-tren-ban-sao-2"));
   let message = "";
   let error = false;
   try {
     const original = (await getPageImage(page)).img;
-    if (proposalKey() !== startProposalKey) throw new Error("Vùng đã thay đổi. Hãy thử lại.");
+    if (proposalKey() !== startProposalKey) throw new Error(uiTextIn(null, "vung-da-thay-doi-hay-thu-lai-2"));
     const copy = structuredClone(region);
     delete copy.cleanupReview;
     const result = await inpaintImage(original, [copy], {
       onProgress: ({ phase, ratio }) => {
-        if (phase === "download") setCleanupReviewStatus(`Đang tải model xoá chữ… ${Math.round(ratio * 100)}%`);
-        else if (phase === "inpaint") setCleanupReviewStatus("Đang thử lại vùng đang chọn trên bản sao…");
+        if (phase === "download") setCleanupReviewStatus(uiTemplate("dang-tai-model-xoa-chu-0-3", undefined, Math.round(ratio * 100)));
+        else if (phase === "inpaint") setCleanupReviewStatus(uiTextIn(null, "dang-thu-lai-vung-dang-chon-tren-ban-sao-2"));
       },
     });
     const outcome = result.outcomes?.[0];
     if (result.processed !== 1 || result.skipped || !outcome?.shape || outcome.status === "skipped") {
-      throw new Error("Vùng này vẫn chưa tạo được đề xuất xoá chữ an toàn.");
+      throw new Error(uiTextIn(null, "vung-nay-van-chua-tao-duoc-de-xuat-xoa-chu-an-to-2"));
     }
     if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
         page.cleanBlob !== cleanBlob || !page.regions.includes(region) ||
         proposalKey() !== startProposalKey) {
-      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+      throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     }
     const base = page.cleanBlob
       ? cleanupReviewImageAtPage(await cleanupReviewCleanImageForPage(page), page)
       : original;
     const composed = cleanupReviewComposedCanvas(page, region, base, result.canvas, outcome.shape);
-    if (!composed?.canvas) throw new Error("Không ghép được kết quả thử lại.");
+    if (!composed?.canvas) throw new Error(uiTextIn(null, "khong-ghep-duoc-ket-qua-thu-lai-2"));
     const retried = await canvasToBlob(composed.canvas, "image/png");
-    if (!retried?.size || retried.type !== "image/png") throw new Error("Không tạo được ảnh nền.");
+    if (!retried?.size || retried.type !== "image/png") throw new Error(uiTextIn(null, "khong-tao-duoc-anh-nen-2"));
     if (state !== project || !project.pages.includes(page) || page.imageBlob !== imageBlob ||
         page.cleanBlob !== cleanBlob || !page.regions.includes(region) ||
         proposalKey() !== startProposalKey) {
-      throw new Error("Trang đã thay đổi. Hãy thử lại.");
+      throw new Error(uiTextIn(null, "trang-da-thay-doi-hay-thu-lai-2"));
     }
     if (region.cleanupReview.shape &&
         !cleanupReviewShapeCovers(page, region.cleanupReview.shape, outcome.shape)) {
-      throw new Error("Kết quả thử lại không bao phủ vùng đã xoá trước đó. Chưa thay đổi ảnh; hãy chạy Xoá chữ AI hoặc giữ bản gốc.");
+      throw new Error(uiTextIn(null, "ket-qua-thu-lai-khong-bao-phu-vung-da-xoa-truoc--2"));
     }
     const applied = (composed.changed || composed.candidatePresent) && outcome.applied !== false;
     applyCleanupReviewMutation(project, before, () => {
@@ -6577,11 +6592,11 @@ async function retryCleanupReview(region) {
     if (typeof refreshCleanupReviewPreview === "function") refreshCleanupReviewPreview();
     renderBrush();
     renderRegionsList();
-    message = "Đã thử lại trên bản sao. Kết quả mới đang chờ bạn dùng hoặc giữ bản gốc.";
+    message = uiTextIn(null, "da-thu-lai-tren-ban-sao-ket-qua-moi-dang-cho-ban-2");
     setStatus(message, false, true);
   } catch (err) {
     console.error(err);
-    message = `Không thử lại được: ${err.message}`;
+    message = uiTemplate("khong-thu-lai-duoc-0", undefined, err.message);
     error = true;
     setStatus(message);
   } finally {
@@ -6622,25 +6637,25 @@ async function reviewDialogueExceptions() {
     profile: state.translationProfile,
   });
   if (!groups.length) {
-    setStatus("Không còn cảnh báo xưng hô hoặc glossary cần duyệt.", false, true);
+    setStatus(uiTextIn(null, "khong-con-canh-bao-xung-ho-hoac-glossary-can-duy-2"), false, true);
     return;
   }
   let accepted = 0;
   let deferredGroups = 0;
   for (const group of groups) {
     const rule = group.rule?.conflict
-      ? `Nhiều quy tắc chồng lấn: ${group.rule.matchIds.join(", ")}`
+      ? uiTemplate("nhieu-quy-tac-chong-lan-0", undefined, group.rule.matchIds.join(", "))
       : group.rule
-        ? `${group.rule.label || group.rule.id} · ${group.rule.enforcement === "locked" ? "khóa cứng" : "ưu tiên"} · tự xưng “${group.rule.selfTerm || "…"}”, gọi “${group.rule.addressTerm || "…"}”`
-        : "Không có quy tắc xưng hô khớp riêng.";
+      ? uiTemplate("0-1-tu-xung-2-goi-3", undefined, group.rule.label || group.rule.id, group.rule.enforcement === "locked" ? uiTextIn(null, "khoa-cung") : uiTextIn(null, "uu-tien"), group.rule.selfTerm || "…", group.rule.addressTerm || "…")
+        : uiTextIn(null, "khong-co-quy-tac-xung-ho-khop-rieng-2");
     const items = group.items.slice(0, 4).map((item) =>
       `• Ch.${item.chapterNumber} · ${item.warning.message || item.warning}`).join("\n");
-    const more = group.items.length > 4 ? `\n… và ${group.items.length - 4} cảnh báo khác.` : "";
+    const more = group.items.length > 4 ? uiTemplate("n-va-0-canh-bao-khac", undefined, group.items.length - 4) : "";
     const accept = confirm(
-      `Nhóm đối thoại: ${group.pairLabel} · ${group.arcLabel}\n` +
-      `Chỉ duyệt cảnh báo trong chương đang mở: ${chapter.title || `Chương ${chapterNumberFor(chapter, state.chapters.indexOf(chapter))}`}\n` +
-      `Quy tắc đang áp dụng: ${rule}\n\n${items}${more}\n\n` +
-      `OK = cấp ngoại lệ rõ ràng cho ${group.items.length} cảnh báo trong nhóm này · Cancel = để lại xem xét.`,
+      uiTemplate("nhom-doi-thoai-0-1-n", undefined, group.pairLabel, group.arcLabel) +
+      uiTemplate("chi-duyet-canh-bao-trong-chuong-dang-mo-0", undefined, chapter.title || uiTemplate("chuong-0-8", undefined, chapterNumberFor(chapter, state.chapters.indexOf(chapter)))) +
+      uiTemplate("quy-tac-dang-ap-dung-0-n-n-1-2-n-n", undefined, rule, items, more) +
+      uiTemplate("ok-cap-ngoai-le-ro-rang-cho-0-canh-bao-trong-nho", undefined, group.items.length),
     );
     if (accept) accepted += acceptProfileWarningGroup(group);
     else deferredGroups++;
@@ -6658,14 +6673,14 @@ async function reviewDialogueExceptions() {
     renderRegionsList();
     setStatus(
       saved
-        ? `Đã lưu ${accepted} ngoại lệ đối thoại${deferredGroups ? `; còn ${deferredGroups} nhóm chưa xử lý` : ""}.`
-        : `Đã cập nhật ${accepted} ngoại lệ trong tab hiện tại nhưng CHƯA lưu được vào workspace; đừng tải lại cho tới khi lưu thành công.`,
+        ? uiTemplate(deferredGroups ? "da-luu-0-ngoai-le-doi-thoai-1-con-2-nhom-chua-xu-ly" : "da-luu-0-ngoai-le-doi-thoai", undefined, accepted, deferredGroups)
+        : uiTemplate("da-cap-nhat-0-ngoai-le-trong-tab-hien-tai-nhung-", undefined, accepted),
       false, saved,
     );
     return;
   }
   setStatus(
-    `Chưa lưu ngoại lệ nào; còn ${deferredGroups} nhóm cần xem xét.`,
+    uiTemplate("chua-luu-ngoai-le-nao-con-0-nhom-can-xem-xet", undefined, deferredGroups),
     false, false,
   );
 }
@@ -6675,7 +6690,7 @@ function fieldProfileWarningHtml(region) {
   return warnings.length
     ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${warnings
         .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(region, warning)
-          ? ' <em>(đã có ngoại lệ)</em>' : ""}</li>`).join("")}</ul></div>`
+          ? uiTextIn(null, "da-co-ngoai-le") : ""}</li>`).join("")}</ul></div>`
     : "";
 }
 
@@ -6694,7 +6709,7 @@ function refreshEditedAddressWarnings(region) {
     const count = groupProfileWarnings({ chapters: state.chapters, profile: state.translationProfile }).length;
     const review = els.fields.querySelector("#btnDialogueExceptions");
     review.hidden = !count;
-    review.textContent = `Duyệt ngoại lệ đối thoại (${count})…`;
+    review.textContent = uiTemplate("duyet-ngoai-le-doi-thoai-0", undefined, count);
   }
 }
 
@@ -6752,14 +6767,14 @@ function quickPromoteToGlossary(region) {
   if (existing) {
     existing.dst = dst;
   } else {
-    state.glossary.push({ src, dst, note: "Lưu từ trình dịch", enforcement: "soft" });
+    state.glossary.push({ src, dst, note: uiTextIn(null, "luu-tu-trinh-dich-2"), enforcement: "soft" });
   }
   state.glossary = normalizeGlossaryEntries(state.glossary);
   applyGlossaryImpact(before);
   renderFields();
   renderRegionsList();
   schedulePersist();
-  setStatus(`Đã lưu “${src}” vào glossary ở chế độ Ưu tiên. Sửa sang Khóa cứng trong Bảng thuật ngữ nếu cần.`, false, true);
+  setStatus(uiTemplate("da-luu-0-vao-glossary-o-che-do-uu-tien-sua-sang-", undefined, src), false, true);
 }
 
 const valuesHtml = (map, selected) => Object.entries(map)
@@ -6803,7 +6818,7 @@ function renderProfileStylePane() {
           <div class="profile-card-head"><b>${escapeHtml(PROFILE_TEXT_TYPE_LABELS[type])}</b></div>
           <div class="profile-grid">
             <label>Phong cách<select data-profile-type="${type}" data-profile-type-field="preset">${valuesHtml(choices, item.preset)}</select></label>
-            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder="Tùy chọn…"/></label>
+            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder=uiTextIn(null, "tuy-chon-2")/></label>
           </div>
         </div>`;
       }).join("")}
@@ -6811,7 +6826,7 @@ function renderProfileStylePane() {
   const bind = (id, key, event = "change") =>
     els.profilePane.querySelector(`#${id}`)?.addEventListener(event, (e) => {
       style[key] = e.target.value;
-      setProfileStatus("Có thay đổi chưa áp dụng.");
+      setProfileStatus(uiTextIn(null, "co-thay-doi-chua-ap-dung-2"));
     });
   bind("profileStylePreset", "preset");
   bind("profileFormality", "formality");
@@ -6822,7 +6837,7 @@ function renderProfileStylePane() {
   els.profilePane.querySelectorAll("[data-profile-type]").forEach((input) => {
     input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => {
       style.textTypes[input.dataset.profileType][input.dataset.profileTypeField] = input.value;
-      setProfileStatus("Có thay đổi chưa áp dụng.");
+      setProfileStatus(uiTextIn(null, "co-thay-doi-chua-ap-dung-2"));
     });
   });
   els.profilePane.querySelector("#profileOpenGlossary")?.addEventListener("click", () => {
@@ -6861,8 +6876,8 @@ function renderProfileCharactersPane() {
         character[field] = field === "aliases"
           ? input.value.split(",").map((item) => item.trim()).filter(Boolean)
           : input.value;
-        if (field === "name") card.querySelector("b").textContent = input.value || `Nhân vật ${index + 1}`;
-        setProfileStatus("Có thay đổi chưa áp dụng.");
+        if (field === "name") card.querySelector("b").textContent = input.value || uiTemplate("nhan-vat-0", undefined, index + 1);
+        setProfileStatus(uiTextIn(null, "co-thay-doi-chua-ap-dung-2"));
       });
     });
   });
@@ -6894,11 +6909,11 @@ function renderProfileAddressPane() {
   const characters = profileDraft.characters;
   const errors = profileValidationErrors(profileDraft);
   const characterOptions = (selected) => [
-    '<option value="">— mọi nhân vật —</option>',
+    uiTextIn(null, "moi-nhan-vat"),
     ...characters.map((character) => `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name || character.id)}</option>`),
   ].join("");
   const listenerOptions = (selected) => [
-    '<option value="">— theo nhóm / mọi người —</option>',
+    uiTextIn(null, "theo-nhom-moi-nguoi"),
     ...characters.map((character) => `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name || character.id)}</option>`),
   ].join("");
   els.profilePane.innerHTML = `
@@ -6951,7 +6966,7 @@ function renderProfileAddressPane() {
             if (listener) listener.value = "";
           }
         }
-        setProfileStatus("Có thay đổi chưa áp dụng.");
+        setProfileStatus(uiTextIn(null, "co-thay-doi-chua-ap-dung-2"));
         if (field === "listenerId" || field === "listenerGroup" || field === "startChapter" || field === "endChapter") {
           // Re-render only after blur/change to keep typing focused for text fields.
           if (input.tagName === "SELECT") renderProfilePane();
@@ -6977,7 +6992,7 @@ function renderProfileAddressPane() {
 function renderProfileChapterPane() {
   const chapter = activeChapter(state);
   if (!chapter) {
-    els.profilePane.innerHTML = '<p class="muted">Chưa có chương đang mở.</p>';
+    els.profilePane.innerHTML = uiTextIn(null, "chua-co-chuong-dang-mo");
     return;
   }
   const entry = profileDraft.chapters[chapter.id] || { summary: "", castNotes: "", manualNotes: "" };
@@ -6998,7 +7013,7 @@ function renderProfileChapterPane() {
   const bind = (id, key) => els.profilePane.querySelector(`#${id}`)?.addEventListener("input", (e) => {
     profileDraft.chapters[chapter.id] = entry;
     entry[key] = e.target.value;
-    setProfileStatus("Có thay đổi chưa áp dụng.");
+    setProfileStatus(uiTextIn(null, "co-thay-doi-chua-ap-dung-2"));
   });
   bind("profileChapterManual", "manualNotes");
   bind("profileChapterSummary", "summary");
@@ -7006,7 +7021,7 @@ function renderProfileChapterPane() {
   els.profilePane.querySelector("#profileDraftChapterAI")?.addEventListener("click", () => {
     void runProfileAssistant({
       mode: "chapter",
-      instruction: "Tóm tắt chương hiện tại và cập nhật nhân vật có mặt/trạng thái quan hệ dựa trên văn bản quan sát được. Không sửa manualNotes.",
+      instruction: uiTextIn(null, "tom-tat-chuong-hien-tai-va-cap-nhat-nhan-vat-co--2"),
     });
   });
 }
@@ -7076,7 +7091,7 @@ function renderProfileHistoryPane() {
       profileDraft = normalizeTranslationProfile(entry.profile);
       profileActiveTab = "style";
       renderProfileModal();
-      setProfileStatus("Đã nạp phiên bản cũ vào bản nháp. Kiểm tra rồi bấm “Áp dụng thay đổi” để khôi phục.", false);
+      setProfileStatus(uiTextIn(null, "da-nap-phien-ban-cu-vao-ban-nhap-kiem-tra-roi-ba-2"), false);
     });
   });
 }
@@ -7102,14 +7117,14 @@ function openProfileModal(tab = null) {
   if (!profileDraft) profileDraft = normalizeTranslationProfile(state.translationProfile);
   if (tab) profileActiveTab = tab;
   profileAssistantSummary = "";
-  setProfileStatus("Đang chỉnh bản nháp hồ sơ.");
+  setProfileStatus(uiTextIn(null, "dang-chinh-ban-nhap-ho-so-2"));
   els.profileModal?.classList.remove("hidden");
   renderProfileModal();
 }
 
 function closeProfileModal({ force = false } = {}) {
   if (!els.profileModal || els.profileModal.classList.contains("hidden")) return;
-  if (!force && profileDraftDirty() && !confirm("Đóng mà không áp dụng các thay đổi hồ sơ đang sửa?")) return;
+  if (!force && profileDraftDirty() && !confirm(uiTextIn(null, "dong-ma-khong-ap-dung-cac-thay-doi-ho-so-dang-su-2"))) return;
   els.profileModal.classList.add("hidden");
   profileDraft = null;
   profileAssistantSummary = "";
@@ -7120,13 +7135,13 @@ async function runProfileAssistant({ mode = "profile", instruction = "", include
   if (profileAssistantBusy) return;
   const key = (els.geminiKey.value || "").trim();
   if (!key) {
-    setProfileStatus("Chưa có Gemini API key — nhập trong menu ⋯ trước khi dùng trợ lý AI.", true);
+    setProfileStatus(uiTextIn(null, "chua-co-gemini-api-key-nhap-trong-menu-truoc-khi-2"), true);
     return;
   }
   const chapter = activeChapter(state);
   profileAssistantBusy = true;
   if (profileActiveTab === "assistant") renderProfilePane();
-  setProfileStatus("Gemini đang soạn bản nháp hồ sơ…");
+  setProfileStatus(uiTextIn(null, "gemini-dang-soan-ban-nhap-ho-so-2"));
   const before = normalizeTranslationProfile(profileDraft || state.translationProfile);
   try {
     const result = await geminiProfileAssistant({
@@ -7146,10 +7161,10 @@ async function runProfileAssistant({ mode = "profile", instruction = "", include
     profileAssistantSummary = profileDiffSummary(before, profileDraft);
     profileActiveTab = mode === "chapter" ? "chapter" : "assistant";
     renderProfileModal();
-    setProfileStatus(`${profileAssistantSummary} Kiểm tra các tab rồi bấm “Áp dụng thay đổi”.`, false);
+    setProfileStatus(uiTemplate("0-kiem-tra-cac-tab-roi-bam-ap-dung-thay-doi", undefined, profileAssistantSummary), false);
   } catch (err) {
     console.error(err);
-    setProfileStatus(`Không soạn được hồ sơ: ${err.message}`, true);
+    setProfileStatus(uiTemplate("khong-soan-duoc-ho-so-0", undefined, err.message), true);
   } finally {
     profileAssistantBusy = false;
     if (profileDraft) renderProfilePane();
@@ -7161,14 +7176,14 @@ function applyProfileDraft() {
   const next = normalizeTranslationProfile(profileDraft);
   const errors = profileValidationErrors(next);
   if (errors.length) {
-    setProfileStatus(`Chưa thể áp dụng:\n${errors.join("\n")}`, true);
-    profileActiveTab = errors.some((error) => error.includes("Quy tắc")) ? "address" : profileActiveTab;
+    setProfileStatus(uiTemplate("chua-the-ap-dung-n-0", undefined, errors.join("\n")), true);
+    profileActiveTab = errors.some((error) => error.includes(uiTextIn(null, "quy-tac-2"))) ? "address" : profileActiveTab;
     renderProfileModal();
     return;
   }
   const previous = normalizeTranslationProfile(state.translationProfile);
   if (JSON.stringify(previous) === JSON.stringify(next)) {
-    setProfileStatus("Hồ sơ không có thay đổi.");
+    setProfileStatus(uiTextIn(null, "ho-so-khong-co-thay-doi-2"));
     return;
   }
   const plan = profileChangeImpact(previous, next, {
@@ -7177,9 +7192,9 @@ function applyProfileDraft() {
     newGlossary: state.glossary,
   });
   if (plan.affected.length || plan.manualPreserved) {
-    const message = `Áp dụng thay đổi hồ sơ?\n\n` +
-      `${plan.affected.length} bong bóng sẽ được đánh dấu “cần dịch lại” (không bị ghi đè).\n` +
-      `${plan.manualPreserved} bản dịch đã sửa tay sẽ được giữ nguyên.`;
+    const message = uiTemplate("ap-dung-thay-doi-ho-so-n-n", undefined) +
+      uiTemplate("0-bong-bong-se-duoc-danh-dau-can-dich-lai-khong-", undefined, plan.affected.length) +
+      uiTemplate("0-ban-dich-da-sua-tay-se-duoc-giu-nguyen", undefined, plan.manualPreserved);
     if (!confirm(message)) return;
   }
   const history = Array.isArray(state.profileHistory) ? state.profileHistory.slice(-9) : [];
@@ -7200,7 +7215,7 @@ function applyProfileDraft() {
   renderAll();
   refreshIcons();
   setStatus(
-    `Đã áp dụng hồ sơ dịch${plan.affected.length ? ` · ${plan.affected.length} bong bóng cần dịch lại` : ""}${plan.manualPreserved ? ` · giữ ${plan.manualPreserved} bản sửa tay` : ""}.`,
+    uiTemplate("da-ap-dung-ho-so-dich-0-1-2", undefined, plan.affected.length ? " · " + uiTemplate("0-bong-bong-can-dich-lai", undefined, plan.affected.length) : "", plan.manualPreserved ? " · " + uiTemplate("giu-0-ban-sua-tay", undefined, plan.manualPreserved) : ""),
     false,
     true,
   );
@@ -7212,7 +7227,7 @@ function wireProfileModal() {
     const button = e.target.closest("[data-profile-tab]");
     if (!button) return;
     profileActiveTab = button.dataset.profileTab;
-    setProfileStatus("Đang chỉnh bản nháp hồ sơ.");
+    setProfileStatus(uiTextIn(null, "dang-chinh-ban-nhap-ho-so-2"));
     renderProfilePane();
   });
   els.profileClose?.addEventListener("click", () => closeProfileModal());
@@ -7241,15 +7256,15 @@ function renderGlossary() {
     row.className = "glossary-row";
     const src = document.createElement("input");
     src.value = g.src || "";
-    src.placeholder = "Nguồn (gốc)";
+    src.placeholder = uiTextIn(null, "nguon-goc-2");
     const dst = document.createElement("input");
     dst.value = g.dst || "";
-    dst.placeholder = "Bản dịch";
+    dst.placeholder = uiTextIn(null, "ban-dich-3");
     const note = document.createElement("input");
     note.value = g.note || "";
-    note.placeholder = "Ghi chú";
+    note.placeholder = uiTextIn(null, "ghi-chu-2");
     const mode = document.createElement("select");
-    mode.title = "Ưu tiên: AI được biến đổi theo ngữ cảnh. Khóa cứng: bản dịch phải chứa đúng cụm đích.";
+    mode.title = uiTextIn(null, "uu-tien-ai-duoc-bien-doi-theo-ngu-canh-khoa-cung-2");
     for (const [value, label] of Object.entries(ENFORCEMENT_MODES)) {
       const option = document.createElement("option");
       option.value = value;
@@ -7259,8 +7274,8 @@ function renderGlossary() {
     }
     const del = document.createElement("button");
     del.className = "danger";
-    del.textContent = "×";
-    del.title = "Xoá dòng";
+    del.textContent = uiTextIn(null, "k-6");
+    del.title = uiTextIn(null, "xoa-dong-2");
     src.addEventListener("input", () => {
       g.src = src.value;
       markImpact();
@@ -7299,9 +7314,9 @@ function renderTM() {
   const MAX = 300;
   const shown = list.slice().reverse().slice(0, MAX);
   els.tmList.innerHTML = "";
-  if (els.tmCount) els.tmCount.textContent = `${list.length} cặp`;
+  if (els.tmCount) els.tmCount.textContent = uiTemplate("0-cap", undefined, list.length);
   if (!shown.length) {
-    els.tmList.innerHTML = '<p class="muted" style="padding:6px">Chưa có câu nào trong TM.</p>';
+    els.tmList.innerHTML = uiTextIn(null, "chua-co-cau-nao-trong-tm");
     return;
   }
   shown.forEach((entry) => {
@@ -7314,8 +7329,8 @@ function renderTM() {
     dst.value = entry.dst || "";
     const del = document.createElement("button");
     del.className = "danger";
-    del.textContent = "×";
-    del.title = "Xoá cặp này";
+    del.textContent = uiTextIn(null, "k-6");
+    del.title = uiTextIn(null, "xoa-cap-nay-2");
     src.addEventListener("input", () => {
       entry.src = src.value;
       persistSoon();
@@ -7336,7 +7351,7 @@ function renderTM() {
     const more = document.createElement("p");
     more.className = "muted";
     more.style.padding = "4px 6px";
-    more.textContent = `… và ${list.length - MAX} cặp nữa (dùng ô tìm để lọc)`;
+    more.textContent = uiTemplate("va-0-cap-nua-dung-o-tim-de-loc", undefined, list.length - MAX);
     els.tmList.appendChild(more);
   }
 }
@@ -7397,10 +7412,10 @@ async function collectImageEntries(entries) {
       images.push({ url, fromChapter: false });
       continue;
     }
-    els.urlStatus.textContent = `Đang đọc trang (Jina)…\n${url}`;
+    els.urlStatus.textContent = uiTemplate("dang-doc-trang-jina-n-0", undefined, url);
     try {
       const found = await scrapeChapter(url);
-      if (!found.length) failed.push(`${url} — không tìm thấy ảnh truyện`);
+      if (!found.length) failed.push(uiTemplate("0-khong-tim-thay-anh-truyen", undefined, url));
       found.forEach((iu) => images.push({ url: iu, fromChapter: true }));
     } catch (err) {
       failed.push(`${url} — ${err.message}`);
@@ -7414,7 +7429,7 @@ async function extractImageUrls() {
   await bootReady;
   const entries = extractUrls(els.urlInput.value).sort(cmpUrl);
   if (!entries.length) {
-    els.urlStatus.textContent = "Không tìm thấy URL hợp lệ.";
+    els.urlStatus.textContent = uiTextIn(null, "khong-tim-thay-url-hop-le-2");
     els.urlStatus.classList.add("error");
     return;
   }
@@ -7428,8 +7443,8 @@ async function extractImageUrls() {
     const urls = [...new Set(images.map((i) => i.url))].sort(cmpUrl);
     els.urlInput.value = urls.join("\n");
     els.urlStatus.textContent =
-      `Đã lấy ${urls.length} URL ảnh. Bấm “Tải ảnh” để tải về.` + (failed.length ? `\nLỗi: ${failed.join("; ")}` : "");
-    setStatus(`Đã lấy ${urls.length} URL ảnh.`, false, true);
+      uiTemplate("da-lay-0-url-anh-bam-tai-anh-de-tai-ve", undefined, urls.length) + (failed.length ? uiTemplate("nloi-0", undefined, failed.join("; ")) : "");
+    setStatus(uiTemplate("da-lay-0-url-anh", undefined, urls.length), false, true);
   } finally {
     els.urlFetch.disabled = false;
     els.urlExtract.disabled = false;
@@ -7441,7 +7456,7 @@ async function addFromUrls() {
   await bootReady;
   const entries = extractUrls(els.urlInput.value).sort(cmpUrl);
   if (!entries.length) {
-    els.urlStatus.textContent = "Không tìm thấy URL hợp lệ.";
+    els.urlStatus.textContent = uiTextIn(null, "khong-tim-thay-url-hop-le-2");
     els.urlStatus.classList.add("error");
     return;
   }
@@ -7479,7 +7494,7 @@ async function addFromUrls() {
         failed.push(`${item.url} — ${err.message}`);
       }
       done++;
-      els.urlStatus.textContent = `Đang tải ảnh ${done}/${images.length}…`;
+      els.urlStatus.textContent = uiTemplate("dang-tai-anh-0-1", undefined, done, images.length);
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, images.length || 1) }, worker));
@@ -7505,12 +7520,12 @@ async function addFromUrls() {
   renderPages();
   schedulePersist();
   if (!failed.length) {
-    setStatus(`Đã thêm ${ok} trang.`, false, true);
+    setStatus(uiTemplate("da-them-0-trang-2", undefined, ok), false, true);
     closeUrlModal();
   } else {
-    els.urlStatus.textContent = `Xong ${ok} trang. Lỗi:\n` + failed.join("\n");
+    els.urlStatus.textContent = uiTemplate("xong-0-trang-loi-n", undefined, ok) + failed.join("\n");
     els.urlStatus.classList.add("error");
-    setStatus(`Đã thêm ${ok} trang (một số lỗi).`);
+    setStatus(uiTemplate("da-them-0-trang-mot-so-loi", undefined, ok));
   }
   nudgeStart();
 }
@@ -7529,14 +7544,14 @@ async function copyPageUrl(id) {
   const page = state.pages.find((p) => p.id === id);
   if (!page?.sourceUrl) return;
   const ok = await copyText(page.sourceUrl);
-  setStatus(ok ? "Đã sao chép URL." : "Không sao chép được (thiếu quyền).", false, ok);
+  setStatus(ok ? uiTextIn(null, "da-sao-chep-url-2") : uiTextIn(null, "khong-sao-chep-duoc-thieu-quyen-2"), false, ok);
 }
 
 function removePage(id) {
   if (projectOpen.active || !state.pages.some((p) => p.id === id && !p.pending)) return;
   const page = state.pages.find((p) => p.id === id);
   if (page && page.regions.some((r) => r.text)) {
-    if (!confirm("Trang này có bản dịch chưa xuất. Xoá?")) return;
+    if (!confirm(uiTextIn(null, "trang-nay-co-ban-dich-chua-xuat-xoa-2"))) return;
   }
   state.pages = state.pages.filter((p) => p.id !== id);
   dropPageImage(id);
@@ -7553,14 +7568,14 @@ function removePage(id) {
 async function saveProject() {
   const project = state;
   const epoch = saveIndicator.epoch();
-  setStatus("Đang lưu…", true);
+  setStatus(uiTextIn(null, "dang-luu-2"), true);
   try {
     const saved = await persistProject(project, { explicit: true });
     if (epoch === saveIndicator.epoch()) setStatus(saved
-      ? "Đã lưu vào trình duyệt."
-      : "Còn thay đổi chờ lưu.", false, saved);
+      ? uiTextIn(null, "da-luu-vao-trinh-duyet-2")
+      : uiTextIn(null, "con-thay-doi-cho-luu-2"), false, saved);
   } catch (e) {
-    if (epoch === saveIndicator.epoch()) setStatus(`Lỗi lưu: ${e.message}`);
+    if (epoch === saveIndicator.epoch()) setStatus(uiTemplate("loi-luu-0", undefined, e.message));
   }
 }
 
@@ -7573,22 +7588,22 @@ async function newProject() {
       await persistProject(outgoing);
       if (epoch !== saveIndicator.epoch() || (saveIndicator.view().unsaved &&
           !(outgoing === refusedRestoreDraft && !hasAuthoredWorkspaceContent(outgoing)))) {
-        setStatus("Project đang mở còn thay đổi chờ lưu. Hãy lưu lại trước khi tạo project mới.");
+        setStatus(uiTextIn(null, "project-dang-mo-con-thay-doi-cho-luu-hay-luu-lai-3"));
         return;
       }
     } catch (err) {
       if (err?.name === "QuotaExceededError") {
-        setStatus("Không đủ chỗ lưu project hiện tại. Hãy xuất hoặc xoá bớt trước khi tạo project mới.");
+        setStatus(uiTextIn(null, "khong-du-cho-luu-project-hien-tai-hay-xuat-hoac--2"));
         return;
       }
-      setStatus(`Không lưu được project hiện tại: ${err.message}`);
+      setStatus(uiTemplate("khong-luu-duoc-project-hien-tai-0", undefined, err.message));
       return;
     }
   }
   const hasMemory = (state.glossary || []).length || (state.tm || []).length || (state.styles || []).length;
   const keepMemory = hasMemory
     ? confirm(
-        "Giữ lại Bảng thuật ngữ, Bộ nhớ dịch (TM) & Kiểu chữ nhanh cho project mới?\n\nOK = giữ lại · Cancel = bắt đầu sạch.",
+        uiTextIn(null, "giu-lai-bang-thuat-ngu-bo-nho-dich-tm-kieu-chu-n-2"),
       )
     : false;
   const carryGlossary = keepMemory ? structuredClone(state.glossary || []) : [];
@@ -7600,13 +7615,13 @@ async function newProject() {
   next.tm = carryTm;
   next.styles = carryStyles;
   next.palette = carryPalette;
-  await activateProject(next, "Đã tạo project mới. Thêm ảnh để bắt đầu.");
+  await activateProject(next, uiTextIn(null, "da-tao-project-moi-them-anh-de-bat-dau-2"));
   schedulePersist();
 }
 
 async function exportCurrentPageProject() {
   if (pageActionsBlocked() || drag || currentStroke || drawStart) {
-    setStatus("Hãy kết thúc thao tác đang thực hiện trước khi xuất project trang.");
+    setStatus(uiTextIn(null, "hay-ket-thuc-thao-tac-dang-thuc-hien-truoc-khi-x-2"));
     return;
   }
   const project = state;
@@ -7616,21 +7631,21 @@ async function exportCurrentPageProject() {
   try {
     const { snapshot, isCurrent } = captureSinglePage(project);
     const page = snapshot.chapters[0].pages[0];
-    setStatus("Đang đóng gói project trang hiện tại.", true);
+    setStatus(uiTextIn(null, "dang-dong-goi-project-trang-hien-tai-2"), true);
     await verifySinglePageRasters(snapshot);
     const blob = await exportWorkspaceProject(snapshot);
     if (epoch !== saveIndicator.epoch() || generation !== saveIndicator.generation() || !isCurrent(state) || drag || currentStroke || drawStart) {
-      setStatus("Trang đã thay đổi trong khi xuất. Hãy thử lại.");
+      setStatus(uiTextIn(null, "trang-da-thay-doi-trong-khi-xuat-hay-thu-lai-2"));
       return;
     }
     download(blob, `${baseName(page.name || "page")}.mtproj`);
     const incomplete = page.cleanupReviewRecoveryOmitted || page.cleanupReviewHistoryLost ||
       page.cleanManualStrokes?.length;
     setStatus(incomplete
-      ? "Đã xuất project trang; lịch sử nét cũ có thể không khôi phục đầy đủ."
-      : "Đã xuất project trang hiện tại.", false, !incomplete);
+      ? uiTextIn(null, "da-xuat-project-trang-lich-su-net-cu-co-the-khon-2")
+      : uiTextIn(null, "da-xuat-project-trang-hien-tai-2"), false, !incomplete);
   } catch (e) {
-    setStatus(`Không xuất được project trang: ${e.message}`);
+    setStatus(uiTemplate("khong-xuat-duoc-project-trang-0", undefined, e.message));
   } finally {
     setBusy(false);
   }
@@ -7638,18 +7653,18 @@ async function exportCurrentPageProject() {
 async function exportProjectFile() {
   if (!state.chapters?.length) return;
   if (busy || projectOpen.active) {
-    setStatus("Đang có tác vụ xử lý khác — chưa đóng gói project.");
+    setStatus(uiTextIn(null, "dang-co-tac-vu-xu-ly-khac-chua-dong-goi-project-2"));
     return;
   }
   setBusy(true);
-  setStatus("Đang đóng gói project…", true);
+  setStatus(uiTextIn(null, "dang-dong-goi-project-2"), true);
   try {
     const blob = await exportWorkspaceProject(state);
     download(blob, `${baseName(state.name || "project")}.mtproj`);
-    setStatus("Đã xuất project.", false, true);
+    setStatus(uiTextIn(null, "da-xuat-project-2"), false, true);
     // Export does not write the browser library or acknowledge its saves.
   } catch (e) {
-    setStatus(`Lỗi: ${e.message}`);
+    setStatus(uiTemplate("loi-0", undefined, e.message));
   } finally {
     setBusy(false);
   }
@@ -7661,13 +7676,13 @@ async function loadProjectFile(file) {
   const wasInert = document.body.inert;
   document.body.inert = true;
   setBusy(true);
-  setStatus("Đang mở project…", true);
+  setStatus(uiTextIn(null, "dang-mo-project-2"), true);
   let committed = false;
   try {
     const next = await prepareSavedProject(file, async (archive) => {
       const candidate = await importWorkspaceProject(archive, undefined, {
         forLocalStorage: true,
-        onProgress: (page, total) => setStatus(`Đang kiểm tra ảnh ${page}/${total}…`, true),
+        onProgress: (page, total) => setStatus(uiTemplate("dang-kiem-tra-anh-0-1", undefined, page, total), true),
       });
       if (!candidate.settings.style) candidate.settings.style = defaultStyle(24);
       if (!candidate.styles) candidate.styles = [];
@@ -7682,7 +7697,7 @@ async function loadProjectFile(file) {
         await persistProject(state);
       } catch (err) {
         if (err?.name === "QuotaExceededError") {
-          throw new Error("Không đủ chỗ lưu project hiện tại. Hãy Xuất project để sao lưu, giảm dung lượng rồi thử mở lại.", { cause: err });
+          throw new Error(uiTextIn(null, "khong-du-cho-luu-project-hien-tai-hay-xuat-proje-2"), { cause: err });
         }
         throw err;
       }
@@ -7731,19 +7746,19 @@ async function loadProjectFile(file) {
         ? cleanupRecoveryWarningMessages(state) : []),
     ])];
     if (importWarnings.length) {
-      setStatus(`Đã mở ${openedCount} trang. Cảnh báo: ${importWarnings.join(" ")} Hãy giữ bản sao lưu gốc để thử lại trên thiết bị khác.`);
+      setStatus(uiTemplate("da-mo-0-trang-canh-bao-1-hay-giu-ban-sao-luu-goc", undefined, openedCount, importWarnings.join(" ")));
     } else {
-      setStatus(`Đã mở ${openedCount} trang.`, false, true);
+      setStatus(uiTemplate("da-mo-0-trang", undefined, openedCount), false, true);
     }
     if (typeof retryDeferredRecovery === "function" && state.deferredRecovery?.length) {
       void retryDeferredRecovery(state);
     }
   } catch (e) {
     console.error(e);
-    const detail = e?.message || "Không thể đọc hoặc lưu project.";
+    const detail = e?.message || uiTextIn(null, "khong-the-doc-hoac-luu-project-2");
     setStatus(committed
-      ? `Đã lưu project mới nhưng chưa hiển thị được: ${detail}`
-      : `Lỗi mở project: ${detail}`);
+      ? uiTemplate("da-luu-project-moi-nhung-chua-hien-thi-duoc-0", undefined, detail)
+      : uiTemplate("loi-mo-project-0-2", undefined, detail));
   } finally {
     const pending = projectOpen.finish();
     document.body.inert = wasInert;
@@ -7777,12 +7792,12 @@ function openPalette(targetId, btn) {
   paletteTarget = targetId;
   paletteAnchor = btn;
   const colors = [...new Set((state.palette || []).map((c) => normalizeHexColor(c, null)).filter(Boolean))];
-  els.palettePop.innerHTML = '<label class="p-add" title="Thêm màu">＋<input type="color" class="p-add-input" value="#ffffff"/></label>';
+  els.palettePop.innerHTML = uiTextIn(null, "k-7");
   const entries = document.createDocumentFragment();
   if (!colors.length) {
     const empty = document.createElement("span");
     empty.className = "p-empty";
-    empty.textContent = "Chưa có màu — bấm ＋";
+    empty.textContent = uiTextIn(null, "chua-co-mau-bam-2");
     entries.appendChild(empty);
   }
   for (const color of colors) {
@@ -7793,13 +7808,13 @@ function openPalette(targetId, btn) {
     swatch.className = "p-swatch";
     swatch.dataset.color = color;
     swatch.style.setProperty("--sw", color);
-    swatch.title = `Áp màu ${color}`;
+    swatch.title = uiTemplate("ap-mau-0", undefined, color);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "p-del";
     remove.dataset.del = color;
-    remove.title = "Xoá màu khỏi palette";
-    remove.textContent = "×";
+    remove.title = uiTextIn(null, "xoa-mau-khoi-palette-2");
+    remove.textContent = uiTextIn(null, "k-6");
     entry.append(swatch, remove);
     entries.appendChild(entry);
   }
@@ -7869,7 +7884,7 @@ function wire() {
   });
   els.glossaryImport.addEventListener("click", () => {
     const n = importGlossaryText(els.glossaryPaste.value);
-    els.glossaryStatus.textContent = `Đã nhập ${n} dòng.`;
+    els.glossaryStatus.textContent = uiTemplate("da-nhap-0-dong", undefined, n);
     els.glossaryPaste.value = "";
   });
   els.tabBtnGlossary.addEventListener("click", () => setGlossaryTab("glossary"));
@@ -7881,11 +7896,11 @@ function wire() {
   });
   els.tmClear.addEventListener("click", () => {
     if (!(state.tm || []).length) return;
-    if (!confirm("Xoá toàn bộ bộ nhớ dịch (TM)?")) return;
+    if (!confirm(uiTextIn(null, "xoa-toan-bo-bo-nho-dich-tm-2"))) return;
     state.tm = [];
     renderTM();
     schedulePersist();
-    setStatus("Đã xoá TM.", false, true);
+    setStatus(uiTextIn(null, "da-xoa-tm-2"), false, true);
   });
   els.urlModal.addEventListener("click", (e) => {
     if (e.target === els.urlModal) closeUrlModal();
@@ -7967,7 +7982,7 @@ function wire() {
       state.display.filter = state.display.filter === f ? null : f;
       updateLegendUI();
       renderPages();
-      setStatus(state.display.filter ? `Đang lọc: ${LEGEND_NAME[f] ?? ""}` : "Bỏ lọc.");
+      setStatus(state.display.filter ? uiTemplate("dang-loc-0", undefined, LEGEND_NAME[f] ?? "") : uiTextIn(null, "bo-loc-2"));
     });
   });
   $("btnDetect").addEventListener("click", () => runDetect());
@@ -8083,12 +8098,12 @@ function wire() {
   });
   $("btnAddRegion").addEventListener("click", () => {
     if (keepOriginalEnabled(activePage())) {
-      setStatus("Trang đang được giữ nguyên — bỏ chế độ giữ nguyên trước khi thêm vùng.");
+      setStatus(uiTextIn(null, "trang-dang-duoc-giu-nguyen-bo-che-do-giu-nguyen--17"));
       return;
     }
     drawMode = !drawMode;
     $("btnAddRegion").classList.toggle("primary", drawMode);
-    setStatus(drawMode ? "Kéo trên ảnh để vẽ vùng dịch mới." : "Sẵn sàng");
+    setStatus(drawMode ? uiTextIn(null, "keo-tren-anh-de-ve-vung-dich-moi-2") : uiTextIn(null, "san-sang-3"));
   });
   els.btnTheme.addEventListener("click", () => {
     applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
@@ -8176,8 +8191,8 @@ function wire() {
     persistSoon();
     setStatus(
       state.settings.webgpu
-        ? "Đã bật WebGPU — model sẽ chạy lại trên GPU ở lần tới (tự về CPU nếu không hỗ trợ)."
-        : "Đã tắt WebGPU — dùng CPU (WASM).",
+        ? uiTextIn(null, "da-bat-webgpu-model-se-chay-lai-tren-gpu-o-lan-t-2")
+        : uiTextIn(null, "da-tat-webgpu-dung-cpu-wasm-2"),
       false,
       true,
     );
@@ -8377,12 +8392,13 @@ async function boot() {
   try {
     applyTheme(document.documentElement.dataset.theme || "light");
     wire();
+    initUiLocale();
     restoreGeminiCooldown();
     setInterval(updateGeminiUsageUI, 5000);
     await loadAppFonts();
     let refusedLocalIdentity = false;
     const onWorkspaceUpgradeBlocked = () => setStatus(
-      "Không thể nâng cấp kho project vì một tab manga-translator cũ đang mở. Hãy đóng tất cả tab cũ; trang này sẽ tự tiếp tục khi chúng đóng lại.");
+      uiTextIn(null, "khong-the-nang-cap-kho-project-vi-mot-tab-manga--2"));
     globalThis.addEventListener?.("workspace-upgrade-blocked", onWorkspaceUpgradeBlocked);
     let restored = null;
     try {
@@ -8395,10 +8411,10 @@ async function boot() {
       globalThis.removeEventListener?.("workspace-upgrade-blocked", onWorkspaceUpgradeBlocked);
     }
     if (restored) {
-      await activateProject(restored, `Đã khôi phục ${projectRealPages(restored).length} trang từ lần trước.`);
+      await activateProject(restored, uiTemplate("da-khoi-phuc-0-trang-tu-lan-truoc", undefined, projectRealPages(restored).length));
     } else if (refusedLocalIdentity) {
       await activateProject(state, "", { rememberSelection: false });
-      setStatus("Project đã lưu có mã trang bị trùng. Project và lựa chọn trước đó vẫn được giữ. Mở Thư viện để chọn project khác hoặc nhập bản sao lưu còn mở được. Bấm Lưu nếu muốn giữ cài đặt của project trống hiện tại.");
+      setStatus(uiTextIn(null, "project-da-luu-co-ma-trang-bi-trung-project-va-l-2"));
     } else {
       await activateProject(state, "");
     }

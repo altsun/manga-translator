@@ -53,7 +53,8 @@ async function verify(factory) {
 }
 
 assert.equal(await verify(createBrowserDependency), 2000);
-const original = source("../../src/browser-deps.js").split("function browserDependency(key)")[0];
+const localeUrl = new URL("../../src/ui-locale.js", import.meta.url).href;
+const original = source("../../src/browser-deps.js").split("function browserDependency(key)")[0].replace("./ui-locale.js", localeUrl);
 for (const [before, after] of [
   ["  let pending;", "  append(); let pending;"],
   ["if (!pending) {", "if (true) {"],

@@ -4,6 +4,10 @@ import test from "node:test";
 import { defaultStyle, pageTranslationPlacement, regionAngleDeg, regionSize } from "../src/regions.js";
 import { computeLayout, layoutFrameRegion } from "../src/render.js";
 import { keepOriginalEnabled } from "../src/page-policy.js";
+import { uiTextIn, uiTemplate } from "../src/ui-locale.js";
+
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 
 const widths = new Map([["m", 0.9], ["w", 0.85], ["i", 0.3], ["l", 0.35], [" ", 0.28],
   ["\u0301", 0], ["\u0300", 0], ["\u0303", 0], ["\u0323", 0]]);

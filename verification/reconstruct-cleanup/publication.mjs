@@ -1,7 +1,10 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { automaticMessage, needsAutomation, processAutomaticPage } from "../../src/automation.js";
 import { keepOriginalEnabled, pageRenderPolicy } from "../../src/page-policy.js";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 
 const source = await readFile(new URL("../../src/main.js", import.meta.url),"utf8");
 function chunk(start,end) {

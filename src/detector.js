@@ -1,5 +1,6 @@
 import { browserPackages, loadOrt } from "./browser-deps.js";
 import { rect } from "./util.js";
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 
 const ORT_VERSION = browserPackages.ort.version;
 const CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -8,10 +9,10 @@ const DEFAULT_MODEL_URL =
 
 export const CLASSES = ["bubble", "text_bubble", "text_free"];
 export const CLASS_LABEL_VI = {
-  bubble: "bong bóng",
-  text_bubble: "chữ trong bong bóng",
-  text_free: "chữ ngoài bong bóng",
-  manual: "vùng thủ công",
+  bubble: uiTextIn(null, "bong-bong"),
+  text_bubble: uiTextIn(null, "chu-trong-bong-bong"),
+  text_free: uiTextIn(null, "chu-ngoai-bong-bong"),
+  manual: uiTextIn(null, "vung-thu-cong"),
 };
 
 let ortReady = false;
@@ -21,7 +22,7 @@ let modelBytes = null;
 
 export function getOrt() {
   const ort = globalThis.ort;
-  if (!ort) throw new Error("Không tìm thấy onnxruntime-web (kiểm tra kết nối tới CDN).");
+  if (!ort) throw new Error(uiTextIn(null, "khong-tim-thay-onnxruntime-web-kiem-tra-ket-noi-"));
   if (!ortReady) {
     const isolated = typeof self !== "undefined" && self.crossOriginIsolated;
     const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
@@ -59,7 +60,7 @@ export async function createOrtSession(ort, modelBytes) {
     return { session: await ort.InferenceSession.create(modelBytes, opts), eps };
   } catch (err) {
     if (eps.length > 1) {
-      console.warn("WebGPU session lỗi, quay về WASM:", err?.message || err);
+      console.warn(uiTextIn(null, "webgpu-session-loi-quay-ve-wasm"), err?.message || err);
       return { session: await ort.InferenceSession.create(modelBytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }), eps: ["wasm"] };
     }
     throw err;
@@ -94,7 +95,7 @@ export async function fetchCached(url, onProgress) {
 
 export async function fetchWithProgress(url, onProgress) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Tải model thất bại: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(uiTemplate("tai-model-that-bai-http-0", undefined, res.status));
   const total = Number(res.headers.get("content-length")) || 0;
   if (!res.body || !total) {
     return new Uint8Array(await res.arrayBuffer());

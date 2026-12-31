@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as automation from "../src/automation.js";
+import { uiTextIn, uiTemplate } from "../src/ui-locale.js";
 import * as ocrEvidence from "../src/ocr-evidence.js";
 import { recognize, disposeWorkers } from "../src/ocr.js";
 import { center, containsPoint } from "../src/util.js";
@@ -46,7 +47,7 @@ function fixture(pages, overrides = {}) {
   };
   const projectOpen = { active: false };
   const env = {
-    ...automation, ...ocrEvidence, center, containsPoint, state, els, projectOpen, geminiTargets, geminiVisualKeys,
+    ...automation, ...ocrEvidence, uiTextIn, uiTemplate, center, containsPoint, state, els, projectOpen, geminiTargets, geminiVisualKeys,
     normalizeGeminiKeyedMap, translateGeminiTargets, preserveTrailingNumber, sameGeminiHeartMarks,
     buildProfilePromptGuidance, normalizeProfileMetadata, normalizeTranslationProfile,
     resolveAddressRule, validateRegionTranslation,

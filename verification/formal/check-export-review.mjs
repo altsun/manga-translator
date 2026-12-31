@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 /**
  * Exhaustive finite model for the export-time translation-profile review gate.
  *
@@ -11,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { keepOriginalEnabled } from "../../src/page-policy.js";
 import { activeProfileWarnings, profileWarningKey } from "../../src/translation-profile.js";
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 
 const main = readFileSync(new URL("../../src/main.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const gateStart = main.indexOf("function pendingProfileReviewRegions(");
@@ -196,7 +199,7 @@ function verifyWiring(source = main) {
       "export handlers must confirm review before encoding or downloading");
   };
   ordered(png, [
-    "confirmProfileReviewForExport([{ pages: [page] }], \"xuất PNG\")",
+    "confirmProfileReviewForExport([{ pages: [page] }], uiTextIn(null, \"xuat-png-2\"))",
     "encodePagePng(page, globalTextStyle().size)",
     "download(blob, filename)",
   ]);
@@ -239,7 +242,7 @@ for (const [name, mutate] of mutants) {
   assert.throws(() => verifyGate(mutant), assert.AssertionError, name);
 }
 const missingPngGate = main.replace(
-  "  if (!confirmProfileReviewForExport([{ pages: [page] }], \"xuất PNG\")) return;\n",
+  "  if (!confirmProfileReviewForExport([{ pages: [page] }], uiTextIn(null, \"xuat-png-2\"))) return;",
   "",
 );
 assert.notEqual(missingPngGate, main);

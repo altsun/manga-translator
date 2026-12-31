@@ -1,3 +1,6 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 async () => {
   const ws = await import('/src/workspace.js');
   const { archiveDecodeBudget, decodeArchiveImage } = await import('/src/project.js');

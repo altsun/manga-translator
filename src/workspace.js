@@ -20,6 +20,7 @@ import {
   projectSummary,
   withLegacyPendingExportIds,
 } from "./workspace-model.js";
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 
 const DB_NAME = "manga-translator-v2";
 // Version 2 is also a compatibility gate: older editors open version 1 and
@@ -105,7 +106,7 @@ async function writeProject(project) {
     const tx = db.transaction([STORE_META, STORE_PROJECTS, STORE_ASSETS], "readwrite");
     let failure = null;
     tx.onerror = () => { failure ??= tx.error; };
-    tx.onabort = () => reject(failure ?? tx.error ?? new Error("Không lưu được project."));
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error(uiTextIn(null, "khong-luu-duoc-project-3")));
     tx.oncomplete = () => {
       revisions.set(project, revision);
       for (const asset of changedAssets) {
@@ -133,7 +134,7 @@ async function writeProject(project) {
           const actual = currentRequest.result?.revision ?? null;
           if (actual !== expected) {
             failure = new DOMException(
-              "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
+              uiTextIn(null, "ban-luu-da-thay-doi-o-tab-khac-hoac-chua-doc-duo-2"),
               "ProjectRevisionConflict",
             );
             tx.abort();
@@ -247,7 +248,7 @@ export async function restoreWorkspace() {
   try {
     legacy = await restoreLegacyProject();
   } catch (err) {
-    console.warn("Không đọc được project phiên bản cũ", err);
+    console.warn(uiTextIn(null, "khong-doc-duoc-project-phien-ban-cu"), err);
   }
   if (!legacy) return null;
   const migrated = migrateLegacyProject(legacy);
@@ -284,7 +285,7 @@ export async function deleteProjectById(id) {
 async function archiveFormat(file) {
   const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
-  if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
+  if (!metaFile) throw new Error(uiTextIn(null, "file-project-khong-hop-le-thieu-project-json-2"));
   return JSON.parse(await metaFile.async("string"));
 }
 
@@ -306,7 +307,7 @@ async function validateWorkspaceExportRasters(chapters) {
         cleanSize = await decodeWithinBudget(page.cleanBlob);
       } catch (err) {
         if (err?.name === "TimeoutError") continue;
-        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+        throw new Error(uiTemplate("nen-da-xoa-cua-trang-0-o-chuong-1-khong-doc-duoc", undefined, pageIndex + 1, chapterIndex + 1));
       }
       let width = page.width, height = page.height;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) {
@@ -315,14 +316,14 @@ async function validateWorkspaceExportRasters(chapters) {
           width = originalSize.width; height = originalSize.height;
         } catch (err) {
           if (err?.name !== "TimeoutError") {
-            throw new Error(`Ảnh gốc của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được; chưa thể sao lưu.`);
+            throw new Error(uiTemplate("anh-goc-cua-trang-0-o-chuong-1-khong-doc-duoc-ch", undefined, pageIndex + 1, chapterIndex + 1));
           }
         }
       }
       if (![cleanSize?.width, cleanSize?.height].every((value) => Number.isSafeInteger(value) && value > 0) ||
           (Number.isSafeInteger(width) && cleanSize.width !== width) ||
           (Number.isSafeInteger(height) && cleanSize.height !== height)) {
-        throw new Error(`Nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} có kích thước khác ảnh gốc; chưa thể sao lưu.`);
+        throw new Error(uiTemplate("nen-da-xoa-cua-trang-0-o-chuong-1-co-kich-thuoc-", undefined, pageIndex + 1, chapterIndex + 1));
       }
     }
   }
@@ -352,7 +353,7 @@ export async function exportWorkspaceProject(project) {
           region.cleanupReview?.status === "kept");
         if (!hasPendingReview && !hasKeptReview) return page;
         const manifestPage = meta.chapters[index].pages.find((item) => item.id === page.id);
-        if (!manifestPage) throw new Error("Không tìm thấy trang trong manifest của project.");
+        if (!manifestPage) throw new Error(uiTextIn(null, "khong-tim-thay-trang-trong-manifest-cua-project"));
         for (const region of manifestPage.regions || []) {
           const mode = region.style?.eraseMode;
           region.style = {
@@ -405,7 +406,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     await admitProjectOcrEvidence(migrated);
     return migrated;
   }
-  if (!Array.isArray(data.chapters)) throw new Error("Dữ liệu project không hợp lệ.");
+  if (!Array.isArray(data.chapters)) throw new Error(uiTextIn(null, "du-lieu-project-khong-hop-le-4"));
   // A ZIP can carry same-ID pages in separate nested archives safely. The
   // editor opts in to local-storage admission before it checkpoints its
   // currently open project or decompresses any nested chapter images.
@@ -420,12 +421,12 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     page.cleanupReviewRecoveryMissing = true;
     page.cleanupReviewRecoveryOmitted = true;
     delete page.cleanupReviewRecoveryDeferred;
-    recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: chưa khôi phục được nền đã xoá (hết thời gian đọc ảnh).`);
+    recoveryWarnings.push(uiTemplate("chuong-0-trang-1-chua-khoi-phuc-duoc-nen-da-xoa-", undefined, chapterIndex + 1, pageIndex + 1));
   };
   const markRecoveryDeferred = (chapterIndex, pageIndex, page) => {
     page.cleanupReviewRecoveryDeferred = true;
     page.cleanupReviewRecoveryOmitted = true;
-    recoveryWarnings.push(`Chương ${chapterIndex + 1}, trang ${pageIndex + 1}: nền đã xoá chưa được khôi phục (giới hạn thời gian đọc ảnh).`);
+    recoveryWarnings.push(uiTemplate("chuong-0-trang-1-nen-da-xoa-chua-duoc-khoi-phuc-", undefined, chapterIndex + 1, pageIndex + 1));
   };
   for (const [index, chapter] of candidate.chapters.entries()) {
     const chapterDecodeBudget = archiveDecodeBudget(decodeImage ?? decodeArchiveImage);
@@ -433,7 +434,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     let imported = [];
     if (chapterFile) {
       const entry = zip.file(chapterFile);
-      if (!entry) throw new Error(`Thiếu dữ liệu của chương ${index + 1}.`);
+      if (!entry) throw new Error(uiTemplate("thieu-du-lieu-cua-chuong-0", undefined, index + 1));
       const blob = await entry.async("blob");
       const result = await importLegacyProject(blob, decodeImage, {
         ...options,
@@ -445,7 +446,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
     chapter.pages = chapter.pages.map((page) => {
       if (page.pending) return page;
       const found = byId.get(page.id);
-      if (!found) throw new Error(`Thiếu ảnh gốc của chương ${index + 1}.`);
+      if (!found) throw new Error(uiTemplate("thieu-anh-goc-cua-chuong-0", undefined, index + 1));
       const merged = { ...page, ...found, pending: false };
       const protectedOuter = (page.regions || []).filter((region) =>
         region.cleanupReview?.status === "pending" || region.cleanupReview?.status === "kept");
@@ -457,7 +458,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           let eraseMode = region.style.eraseMode;
           if (outer.style && Object.hasOwn(outer.style, "eraseMode")) {
             if (!["text", "bubble", "none"].includes(outer.style.eraseMode)) {
-              throw new Error("Chế độ xoá chữ trong project không hợp lệ.");
+              throw new Error(uiTextIn(null, "che-do-xoa-chu-trong-project-khong-hop-le"));
             }
             eraseMode = outer.style.eraseMode;
           }
@@ -475,10 +476,10 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
       const pendingReview = (page.regions || []).some((region) =>
         region.cleanupReview?.status === "pending");
       if (!pendingReview) {
-        throw new Error(`Dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đi kèm đề xuất cần duyệt.`);
+        throw new Error(uiTemplate("du-lieu-nen-da-xoa-cua-trang-0-o-chuong-1-khong-", undefined, pageIndex + 1, index + 1));
       }
       const entry = zip.file(reviewCleanFile);
-      if (!entry) throw new Error(`Thiếu dữ liệu nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1}.`);
+      if (!entry) throw new Error(uiTemplate("thieu-du-lieu-nen-da-xoa-cua-trang-0-o-chuong-1", undefined, pageIndex + 1, index + 1));
       // Capture provenance before deferral can set the public omission flag.
       const hadHistoricalOmission = page.cleanupReviewRecoveryOmitted === true;
       if (chapterDecodeBudget.remaining <= 0) {
@@ -502,7 +503,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           }
           continue;
         }
-        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${index + 1} không đọc được.`);
+        throw new Error(uiTemplate("anh-nen-da-xoa-cua-trang-0-o-chuong-1-khong-doc-", undefined, pageIndex + 1, index + 1));
       }
       page.cleanBlob = blob;
       delete page.cleanupReviewRecoveryMissing;
@@ -536,7 +537,7 @@ export async function importWorkspaceProject(file, decodeImage, options = {}) {
           else markRecoveryMissing(chapterIndex, pageIndex, page);
           continue;
         }
-        throw new Error(`Ảnh nền đã xoá của trang ${pageIndex + 1} ở chương ${chapterIndex + 1} không đọc được.`);
+        throw new Error(uiTemplate("anh-nen-da-xoa-cua-trang-0-o-chuong-1-khong-doc--2", undefined, pageIndex + 1, chapterIndex + 1));
       }
       page.cleanBlob = blob;
       delete page.cleanupReviewRecoveryMissing;

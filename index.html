@@ -25,38 +25,46 @@
 <body>
   <header class="toolbar">
     <div class="group only-narrow">
-      <button id="btnTogglePages" title="Danh sách trang"><i data-lucide="panel-left"></i></button>
-      <button id="btnToggleInspector" title="Vùng dịch"><i data-lucide="panel-right"></i></button>
+      <button id="btnTogglePages" title="Danh sách trang" data-i18n-title="danh-sach-trang"><i data-lucide="panel-left"></i></button>
+      <button id="btnToggleInspector" title="Vùng dịch" data-i18n-title="vung-dich"><i data-lucide="panel-right"></i></button>
     </div>
     <div class="brand">Manga&nbsp;Translator</div>
-    <button id="btnLibrary" title="Thư viện project"><i data-lucide="library"></i>Thư viện</button>
-    <input id="projectName" class="project-name" type="text" placeholder="Đặt tên project…" spellcheck="false" />
+    <button id="btnLibrary" title="Thư viện project" data-i18n-title="thu-vien-project"><i data-lucide="library"></i><span data-i18n="thu-vien">Thư viện</span></button>
+    <input id="projectName" class="project-name" type="text" placeholder="Đặt tên project…" spellcheck="false" data-i18n-placeholder="dat-ten-project" />
 
     <div class="group">
-      <button id="btnAddImages" class="primary" title="Thêm một hoặc nhiều ảnh trang truyện"><i data-lucide="image-plus"></i>Ảnh</button>
-      <button id="btnAddUrl" title="Dán URL ảnh hoặc URL trang chương"><i data-lucide="link"></i>URL</button>
+      <button id="btnAddImages" class="primary" title="Thêm một hoặc nhiều ảnh trang truyện" data-i18n-title="them-mot-hoac-nhieu-anh-trang-truyen"><i data-lucide="image-plus"></i><span data-i18n="anh">Ảnh</span></button>
+      <button id="btnAddUrl" title="Dán URL ảnh hoặc URL trang chương" data-i18n-title="dan-url-anh-hoac-url-trang-chuong"><i data-lucide="link"></i>URL</button>
     </div>
 
     <div class="group manual-group">
-      <select id="ocrLang" class="compact" title="Ngôn ngữ gốc của truyện (cho OCR)">
-        <option value="jpn">日本語 · Nhật</option>
-        <option value="chi_sim">中文 (giản thể)</option>
-        <option value="chi_tra">中文 (phồn thể)</option>
-        <option value="kor">한국어 · Hàn</option>
+      <select id="ocrLang" class="compact" title="Ngôn ngữ gốc của truyện (cho OCR)" data-i18n-title="ngon-ngu-goc-cua-truyen-cho-ocr">
+        <option value="jpn"><span data-i18n="nhat">日本語 · Nhật</span></option>
+        <option value="chi_sim"><span data-i18n="gian-the">中文 (giản thể)</span></option>
+        <option value="chi_tra"><span data-i18n="phon-the">中文 (phồn thể)</span></option>
+        <option value="kor"><span data-i18n="han">한국어 · Hàn</span></option>
         <option value="eng">English</option>
-        <option value="vie">Tiếng Việt</option>
+        <option value="vie"><span data-i18n="tieng-viet">Tiếng Việt</span></option>
       </select>
-      <button id="btnOcr" title="OCR cơ bản (chữ sạch) — chỉ cần cho dịch Offline; chữ truyện cách điệu nên dùng Gemini"><i data-lucide="scan-text"></i>OCR</button>
-      <select id="transDir" class="compact" title="Chiều dịch gợi ý">
-        <option value="en-vi">Anh → Việt</option>
-        <option value="vi-en">Việt → Anh</option>
+      <button id="btnOcr" title="OCR cơ bản (chữ sạch) — chỉ cần cho dịch Offline; chữ truyện cách điệu nên dùng Gemini" data-i18n-title="ocr-co-ban-chu-sach-chi-can-cho-dich-off"><i data-lucide="scan-text"></i>OCR</button>
+      <select id="transDir" class="compact" title="Chiều dịch gợi ý" data-i18n-title="chieu-dich-goi-y">
+        <option value="en-vi"><span data-i18n="anh-viet">Anh → Việt</span></option>
+        <option value="vi-en"><span data-i18n="viet-anh">Việt → Anh</span></option>
       </select>
-      <button id="btnKey" class="primary hidden" title="Nhập Gemini API key để dịch (đọc chữ từ ảnh, không cần OCR)"><i data-lucide="key-round"></i>Nhập Gemini key</button>
+      <button id="btnKey" class="primary hidden" title="Nhập Gemini API key để dịch (đọc chữ từ ảnh, không cần OCR)" data-i18n-title="nhap-gemini-api-key-de-dich-doc-chu-tu-a"><i data-lucide="key-round"></i><span data-i18n="nhap-gemini-key">Nhập Gemini key</span></button>
     </div>
 
     <div class="group right">
-      <button id="btnHelp" title="Hướng dẫn sử dụng"><i data-lucide="circle-help"></i></button>
-      <button id="btnMenu" class="menu-btn" title="Thêm tuỳ chọn"><i data-lucide="ellipsis"></i></button>
+  
+      <label class="ui-locale" title="Ngôn ngữ giao diện" data-i18n-title="ngon-ngu-giao-dien">
+        <i data-lucide="globe" aria-hidden="true"></i>
+        <select id="uiLocale" title="Ngôn ngữ giao diện" aria-label="Ngôn ngữ giao diện" data-i18n-title="ngon-ngu-giao-dien-2" data-i18n-aria-label="ngon-ngu-giao-dien-3">
+          <option value="vi"><span data-i18n="tieng-viet-2">Tiếng Việt</span></option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <button id="btnHelp" title="Hướng dẫn sử dụng" data-i18n-title="huong-dan-su-dung"><i data-lucide="circle-help"></i></button>
+      <button id="btnMenu" class="menu-btn" title="Thêm tuỳ chọn" data-i18n-title="them-tuy-chon"><i data-lucide="ellipsis"></i></button>
     </div>
 
     <input id="fileInput" type="file" accept="image/*" multiple hidden />
@@ -64,45 +72,45 @@
   </header>
 
   <div class="menu hidden" id="topMenu">
-    <div class="menu-group-label"><i data-lucide="book-open"></i>Trang &amp; dự án</div>
-    <button id="btnUndo">Hoàn tác</button>
-    <button id="btnRedo">Làm lại</button>
-    <button id="btnNewProject"><i data-lucide="file-plus-2"></i>Project mới</button>
-    <button id="btnSave"><i data-lucide="save"></i>Lưu</button>
-    <button id="btnOpen"><i data-lucide="folder-open"></i>Mở project…</button>
-    <button id="btnExportProject"><i data-lucide="package"></i>Xuất project</button>
-    <button id="btnExportPageProject" title="Xuất riêng trang đang chọn thành project có thể mở lại"><i data-lucide="package"></i>Xuất project (trang này)</button>
-    <button id="btnExportPng"><i data-lucide="image-down"></i>Xuất PNG (trang này)</button>
-    <button id="btnExportZip" class="primary"><i data-lucide="file-archive"></i>Xuất ZIP (chương này)</button>
-    <button id="btnExportZipAll"><i data-lucide="files"></i>Xuất ZIP tất cả chương</button>
+    <div class="menu-group-label"><i data-lucide="book-open"></i><span data-i18n="trang-amp-du-an">Trang &amp; dự án</span></div>
+    <button id="btnUndo"><span data-i18n="hoan-tac">Hoàn tác</span></button>
+    <button id="btnRedo"><span data-i18n="lam-lai">Làm lại</span></button>
+    <button id="btnNewProject"><i data-lucide="file-plus-2"></i><span data-i18n="project-moi">Project mới</span></button>
+    <button id="btnSave"><i data-lucide="save"></i><span data-i18n="luu">Lưu</span></button>
+    <button id="btnOpen"><i data-lucide="folder-open"></i><span data-i18n="mo-project">Mở project…</span></button>
+    <button id="btnExportProject"><i data-lucide="package"></i><span data-i18n="xuat-project">Xuất project</span></button>
+    <button id="btnExportPageProject" title="Xuất riêng trang đang chọn thành project có thể mở lại" data-i18n-title="xuat-rieng-trang-dang-chon-thanh-project"><i data-lucide="package"></i><span data-i18n="xuat-project-trang-nay">Xuất project (trang này)</span></button>
+    <button id="btnExportPng"><i data-lucide="image-down"></i><span data-i18n="xuat-png-trang-nay">Xuất PNG (trang này)</span></button>
+    <button id="btnExportZip" class="primary"><i data-lucide="file-archive"></i><span data-i18n="xuat-zip-chuong-nay">Xuất ZIP (chương này)</span></button>
+    <button id="btnExportZipAll"><i data-lucide="files"></i><span data-i18n="xuat-zip-tat-ca-chuong">Xuất ZIP tất cả chương</span></button>
     <div class="menu-sep"></div>
-    <div class="menu-group-label"><i data-lucide="scan-search"></i>Nhận diện</div>
-    <label class="menu-inline" title="Ngưỡng tin cậy của model nhận diện">
-      <span>Ngưỡng nhận diện: <b id="thresholdVal">0.40</b></span>
+    <div class="menu-group-label"><i data-lucide="scan-search"></i><span data-i18n="nhan-dien">Nhận diện</span></div>
+    <label class="menu-inline" title="Ngưỡng tin cậy của model nhận diện" data-i18n-title="nguong-tin-cay-cua-model-nhan-dien">
+      <span><span data-i18n="nguong-nhan-dien">Ngưỡng nhận diện:</span> <b id="thresholdVal">0.40</b></span>
       <input id="threshold" type="range" min="0.1" max="0.9" step="0.05" value="0.4" />
     </label>
-    <label class="menu-row" title="Cắt từng vùng rồi OCR riêng — chính xác hơn cho manga">
+    <label class="menu-row" title="Cắt từng vùng rồi OCR riêng — chính xác hơn cho manga" data-i18n-title="cat-tung-vung-roi-ocr-rieng-chinh-xac-ho">
       <input type="checkbox" id="ocrModeRegion" checked /> OCR theo từng vùng
     </label>
-    <label class="menu-row" title="Sau OCR, so khớp nét chữ gốc để tự chọn font tiếng Việt và độ đậm phù hợp nhất">
+    <label class="menu-row" title="Sau OCR, so khớp nét chữ gốc để tự chọn font tiếng Việt và độ đậm phù hợp nhất" data-i18n-title="sau-ocr-so-khop-net-chu-goc-de-tu-chon-f">
       <input type="checkbox" id="autoFontToggle" checked /> Tự chọn font giống bản gốc sau OCR
     </label>
-    <label class="menu-row" title="Chạy model trên GPU (WebGPU/Metal) — nhanh và mát máy hơn; tự quay về CPU nếu trình duyệt không hỗ trợ">
+    <label class="menu-row" title="Chạy model trên GPU (WebGPU/Metal) — nhanh và mát máy hơn; tự quay về CPU nếu trình duyệt không hỗ trợ" data-i18n-title="chay-model-tren-gpu-webgpu-metal-nhanh-v">
       <input type="checkbox" id="webgpuToggle" /> Tăng tốc WebGPU (GPU/Metal)
     </label>
     <div class="menu-sep"></div>
-    <div class="menu-group-label"><i data-lucide="languages"></i>Dịch</div>
-    <button id="btnProfile"><i data-lucide="book-user"></i>Hồ sơ dịch &amp; xưng hô…</button>
-    <button id="btnGlossary"><i data-lucide="book-a"></i>Bảng thuật ngữ &amp; Bộ nhớ dịch…</button>
+    <div class="menu-group-label"><i data-lucide="languages"></i><span data-i18n="dich">Dịch</span></div>
+    <button id="btnProfile"><i data-lucide="book-user"></i><span data-i18n="ho-so-dich-amp-xung-ho">Hồ sơ dịch &amp; xưng hô…</span></button>
+    <button id="btnGlossary"><i data-lucide="book-a"></i><span data-i18n="bang-thuat-ngu-amp-bo-nho-dich">Bảng thuật ngữ &amp; Bộ nhớ dịch…</span></button>
     <label class="menu-inline">
-      <span>Nguồn dịch cho nút “Dịch”</span>
+      <span><span data-i18n="nguon-dich-cho-nut-dich">Nguồn dịch cho nút “Dịch”</span></span>
       <select id="transProvider">
-        <option value="offline">Offline — miễn phí (Anh↔Việt)</option>
-        <option value="gemini">Gemini — đọc chữ + dịch ngữ cảnh</option>
+        <option value="offline"><span data-i18n="offline-mien-phi-anh-viet">Offline — miễn phí (Anh↔Việt)</span></option>
+        <option value="gemini"><span data-i18n="gemini-doc-chu-dich-ngu-canh">Gemini — đọc chữ + dịch ngữ cảnh</span></option>
       </select>
     </label>
     <label class="menu-inline" id="geminiKeyRow">
-      <span>Gemini API key (lưu trong máy)</span>
+      <span><span data-i18n="gemini-api-key-luu-trong-may">Gemini API key (lưu trong máy)</span></span>
       <input type="password" id="geminiKey" placeholder="AIza…" spellcheck="false" />
     </label>
     <label class="menu-inline" id="geminiModelRow">
@@ -115,27 +123,28 @@
     </label>
     <div class="menu-inline" id="geminiUsage"></div>
     <div class="menu-inline menu-grid" id="geminiLimits">
-      <label title="Requests/phút">RPM<input type="number" id="limRpm" min="1" step="1" /></label>
-      <label title="Tokens/phút">TPM<input type="number" id="limTpm" min="1" step="1000" /></label>
-      <label title="Requests/ngày">RPD<input type="number" id="limRpd" min="1" step="1" /></label>
+      <label title="Requests/phút" data-i18n-title="requests-phut">RPM<input type="number" id="limRpm" min="1" step="1" /></label>
+      <label title="Tokens/phút" data-i18n-title="tokens-phut">TPM<input type="number" id="limTpm" min="1" step="1000" /></label>
+      <label title="Requests/ngày" data-i18n-title="requests-ngay">RPD<input type="number" id="limRpd" min="1" step="1" /></label>
     </div>
     <div class="menu-inline" id="geminiCountdown" style="display:none;color:var(--danger)"></div>
     <div class="menu-sep"></div>
-    <div class="menu-group-label"><i data-lucide="palette"></i>Giao diện</div>
-    <label class="menu-inline" title="Vị trí thanh công cụ giữa các khung">
-      <span>Vị trí thanh công cụ</span>
+    <div class="menu-group-label"><i data-lucide="palette"></i><span data-i18n="giao-dien">Giao diện</span></div>
+
+    <label class="menu-inline" title="Vị trí thanh công cụ giữa các khung" data-i18n-title="vi-tri-thanh-cong-cu-giua-cac-khung">
+      <span><span data-i18n="vi-tri-thanh-cong-cu">Vị trí thanh công cụ</span></span>
       <select id="toolsPos">
-        <option value="center">Giữa 2 khung</option>
-        <option value="top">Trên</option>
-        <option value="bottom">Dưới</option>
-        <option value="left">Trái</option>
-        <option value="right">Phải</option>
+        <option value="center"><span data-i18n="giua-2-khung">Giữa 2 khung</span></option>
+        <option value="top"><span data-i18n="tren">Trên</span></option>
+        <option value="bottom"><span data-i18n="duoi">Dưới</span></option>
+        <option value="left"><span data-i18n="trai">Trái</span></option>
+        <option value="right"><span data-i18n="phai">Phải</span></option>
       </select>
     </label>
-    <button id="btnTheme">Nền tối</button>
+    <button id="btnTheme"><span data-i18n="nen-toi">Nền tối</span></button>
     <details class="menu-details">
-      <summary>Phím tắt</summary>
-      <div class="menu-hint"><b>⌘/Ctrl + Z</b> — Hoàn tác<br /><b>⌘/Ctrl + ⇧ + Z</b> — Làm lại<br /><b>K</b> (Alt+K khi đang gõ) — Giữ nguyên vùng đang chọn<br /><b>Delete / Backspace</b> — Xoá vùng đang chọn<br /><b>Double-click vùng</b> — Zoom sát vùng<br /><b>Giữ Shift khi xoay</b> — Bắt góc 15°</div>
+      <summary><span data-i18n="phim-tat">Phím tắt</span></summary>
+      <div class="menu-hint"><b>⌘/Ctrl + Z</b> <span data-i18n="hoan-tac-2">— Hoàn tác</span><br /><b>⌘/Ctrl + ⇧ + Z</b> <span data-i18n="lam-lai-2">— Làm lại</span><br /><b>K</b> <span data-i18n="alt-k-khi-dang-go-giu-nguyen-vung-dang-c">(Alt+K khi đang gõ) — Giữ nguyên vùng đang chọn</span><br /><b>Delete / Backspace</b> <span data-i18n="xoa-vung-dang-chon">— Xoá vùng đang chọn</span><br /><b><span data-i18n="double-click-vung">Double-click vùng</span></b> <span data-i18n="zoom-sat-vung">— Zoom sát vùng</span><br /><b><span data-i18n="giu-shift-khi-xoay">Giữ Shift khi xoay</span></b> <span data-i18n="bat-goc-15">— Bắt góc 15°</span></div>
     </details>
     <div class="menu-version" id="menuVersion"></div>
   </div>
@@ -144,30 +153,30 @@
     <aside class="pages" id="pages">
       <div class="aside-title">Trang</div>
       <div class="chapter-picker">
-        <select id="chapterSelect" title="Chương đang làm"></select>
+        <select id="chapterSelect" title="Chương đang làm" data-i18n-title="chuong-dang-lam"></select>
       </div>
       <div id="pagesList" class="pages-list"></div>
     </aside>
 
     <section class="stage-wrap">
       <div class="chapterbar" id="chapterbar">
-        <select id="chapterSelectMain" title="Chương đang làm"></select>
-        <button id="btnNewChapter" title="Tạo chương nhập tay mới"><i data-lucide="file-plus-2"></i>Chương</button>
-        <button id="btnRenameChapter" title="Đổi tên chương đang chọn">Đổi tên</button>
-        <button id="btnDeleteChapter" title="Xoá chương đang chọn khỏi project">Xoá chương</button>
-        <button id="btnKeepPage" class="keep-page" title="Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc" aria-pressed="false"><i data-lucide="image"></i><span id="btnKeepPageLabel">Giữ nguyên trang</span></button>
-        <button id="btnResetPage" type="button" disabled title="Xoá mọi chỉnh sửa trên trang đang xem, giữ ảnh gốc và các trang khác"><i data-lucide="rotate-ccw"></i>Đặt lại trang</button>
+        <select id="chapterSelectMain" title="Chương đang làm" data-i18n-title="chuong-dang-lam-2"></select>
+        <button id="btnNewChapter" title="Tạo chương nhập tay mới" data-i18n-title="tao-chuong-nhap-tay-moi"><i data-lucide="file-plus-2"></i><span data-i18n="chuong">Chương</span></button>
+        <button id="btnRenameChapter" title="Đổi tên chương đang chọn" data-i18n-title="doi-ten-chuong-dang-chon"><span data-i18n="doi-ten">Đổi tên</span></button>
+        <button id="btnDeleteChapter" title="Xoá chương đang chọn khỏi project" data-i18n-title="xoa-chuong-dang-chon-khoi-project"><span data-i18n="xoa-chuong">Xoá chương</span></button>
+        <button id="btnKeepPage" class="keep-page" title="Giữ nguyên trang đang xem: bỏ qua tự động, không dịch/xoá chữ và xuất đúng ảnh gốc" aria-pressed="false" data-i18n-title="giu-nguyen-trang-dang-xem-bo-qua-tu-dong"><i data-lucide="image"></i><span id="btnKeepPageLabel"><span data-i18n="giu-nguyen-trang">Giữ nguyên trang</span></span></button>
+        <button id="btnResetPage" type="button" disabled title="Xoá mọi chỉnh sửa trên trang đang xem, giữ ảnh gốc và các trang khác" data-i18n-title="xoa-moi-chinh-sua-tren-trang-dang-xem-gi"><i data-lucide="rotate-ccw"></i><span data-i18n="dat-lai-trang">Đặt lại trang</span></button>
         <span id="chapterStatus" class="chapter-status"></span>
       </div>
       <div class="filterbar" id="filterbar">
-        <span class="filterbar-label">Lọc</span>
-        <div class="legend" id="legend" title="Bấm để lọc danh sách trang theo trạng thái">
-          <button type="button" class="legend-item" data-filter="empty"><i class="dot empty"></i>Chưa nhận diện <span class="legend-count" data-count="empty"></span></button>
-          <button type="button" class="legend-item" data-filter="none"><i class="dot none"></i>Chưa dịch <span class="legend-count" data-count="none"></span></button>
-          <button type="button" class="legend-item" data-filter="partial"><i class="dot partial"></i>Dở dang <span class="legend-count" data-count="partial"></span></button>
-          <button type="button" class="legend-item" data-filter="done"><i class="dot done"></i>Đã dịch <span class="legend-count" data-count="done"></span></button>
-          <button type="button" class="legend-item" data-filter="kept"><i class="dot kept"></i>Giữ gốc <span class="legend-count" data-count="kept"></span></button>
-          <button type="button" class="legend-item" data-filter="ai"><i class="dot ai"></i>Đã xoá chữ AI <span class="legend-count" data-count="ai"></span></button>
+        <span class="filterbar-label"><span data-i18n="loc">Lọc</span></span>
+        <div class="legend" id="legend" title="Bấm để lọc danh sách trang theo trạng thái" data-i18n-title="bam-de-loc-danh-sach-trang-theo-trang-th">
+          <button type="button" class="legend-item" data-filter="empty"><i class="dot empty"></i><span data-i18n="chua-nhan-dien">Chưa nhận diện</span> <span class="legend-count" data-count="empty"></span></button>
+          <button type="button" class="legend-item" data-filter="none"><i class="dot none"></i><span data-i18n="chua-dich">Chưa dịch</span> <span class="legend-count" data-count="none"></span></button>
+          <button type="button" class="legend-item" data-filter="partial"><i class="dot partial"></i><span data-i18n="do-dang">Dở dang</span> <span class="legend-count" data-count="partial"></span></button>
+          <button type="button" class="legend-item" data-filter="done"><i class="dot done"></i><span data-i18n="da-dich">Đã dịch</span> <span class="legend-count" data-count="done"></span></button>
+          <button type="button" class="legend-item" data-filter="kept"><i class="dot kept"></i><span data-i18n="giu-goc">Giữ gốc</span> <span class="legend-count" data-count="kept"></span></button>
+          <button type="button" class="legend-item" data-filter="ai"><i class="dot ai"></i><span data-i18n="da-xoa-chu-ai">Đã xoá chữ AI</span> <span class="legend-count" data-count="ai"></span></button>
         </div>
       </div>
       <div class="panes" id="panes">
@@ -179,80 +188,80 @@
               <canvas id="brushLayer" class="brush-layer"></canvas>
             </div>
           </div>
-          <span class="pane-label">Bản gốc</span>
+          <span class="pane-label"><span data-i18n="ban-goc">Bản gốc</span></span>
         </div>
         <div class="center-bar" id="centerBar">
           <div class="cb-panel">
-            <button id="btnToolsCollapse" class="tools-collapse" title="Thu gọn / mở rộng thanh công cụ"><i data-lucide="chevrons-up"></i></button>
-            <button id="btnAuto" class="primary" title="Tự động TRANG ĐANG XEM: Nhận diện → Dịch → Xoá chữ"><i data-lucide="zap"></i>Tự động trang</button>
-            <button id="btnAutoAll" title="Tự động TOÀN BỘ danh sách trang (hàng đợi)"><i data-lucide="layers"></i>Tự động cả bộ</button>
+            <button id="btnToolsCollapse" class="tools-collapse" title="Thu gọn / mở rộng thanh công cụ" data-i18n-title="thu-gon-mo-rong-thanh-cong-cu"><i data-lucide="chevrons-up"></i></button>
+            <button id="btnAuto" class="primary" title="Tự động TRANG ĐANG XEM: Nhận diện → Dịch → Xoá chữ" data-i18n-title="tu-dong-trang-dang-xem-nhan-dien-dich-xo"><i data-lucide="zap"></i><span data-i18n="tu-dong-trang">Tự động trang</span></button>
+            <button id="btnAutoAll" title="Tự động TOÀN BỘ danh sách trang (hàng đợi)" data-i18n-title="tu-dong-toan-bo-danh-sach-trang-hang-doi"><i data-lucide="layers"></i><span data-i18n="tu-dong-ca-bo">Tự động cả bộ</span></button>
             <span class="cb-sep"></span>
-            <button id="cZoomIn" title="Phóng to">+</button>
-            <button id="cZoomOut" title="Thu nhỏ">−</button>
-            <button id="cFit" title="Vừa khung">⤢</button>
+            <button id="cZoomIn" title="Phóng to" data-i18n-title="phong-to">+</button>
+            <button id="cZoomOut" title="Thu nhỏ" data-i18n-title="thu-nho">−</button>
+            <button id="cFit" title="Vừa khung" data-i18n-title="vua-khung">⤢</button>
             <span class="cb-sep"></span>
-            <button id="btnDetect" title="Nhận diện bong bóng &amp; ô chữ"><i data-lucide="scan-search"></i>Nhận diện</button>
-            <button id="btnTranslate" title="Dịch (Gemini đọc chữ từ ảnh / Offline)"><i data-lucide="languages"></i>Dịch</button>
-            <button id="btnAddRegion" title="Vẽ thêm một vùng dịch thủ công"><i data-lucide="square-dashed"></i>Vùng</button>
-            <button id="btnBrush" title="Cọ tẩy: tô lên bản gốc hoặc bản dịch; tác dụng lên ảnh gốc"><i data-lucide="brush"></i>Cọ tẩy</button>
+            <button id="btnDetect" title="Nhận diện bong bóng &amp; ô chữ" data-i18n-title="nhan-dien-bong-bong-amp-o-chu"><i data-lucide="scan-search"></i><span data-i18n="nhan-dien-2">Nhận diện</span></button>
+            <button id="btnTranslate" title="Dịch (Gemini đọc chữ từ ảnh / Offline)" data-i18n-title="dich-gemini-doc-chu-tu-anh-offline"><i data-lucide="languages"></i><span data-i18n="dich-2">Dịch</span></button>
+            <button id="btnAddRegion" title="Vẽ thêm một vùng dịch thủ công" data-i18n-title="ve-them-mot-vung-dich-thu-cong"><i data-lucide="square-dashed"></i><span data-i18n="vung">Vùng</span></button>
+            <button id="btnBrush" title="Cọ tẩy: tô lên bản gốc hoặc bản dịch; tác dụng lên ảnh gốc" data-i18n-title="co-tay-to-len-ban-goc-hoac-ban-dich-tac-"><i data-lucide="brush"></i><span data-i18n="co-tay">Cọ tẩy</span></button>
             <span class="cb-sep"></span>
-            <div class="cb-group" title="Xoá chữ AI &amp; hoàn tác">
-              <button id="btnInpaint" title="Xoá chữ AI (LaMa)"><i data-lucide="wand-sparkles"></i>Xoá chữ AI</button>
-              <button id="btnInpaintUndo" title="Hoàn tác xoá chữ (về ảnh gốc)"><i data-lucide="rotate-ccw"></i></button>
+            <div class="cb-group" title="Xoá chữ AI &amp; hoàn tác" data-i18n-title="xoa-chu-ai-amp-hoan-tac">
+              <button id="btnInpaint" title="Xoá chữ AI (LaMa)" data-i18n-title="xoa-chu-ai-lama"><i data-lucide="wand-sparkles"></i><span data-i18n="xoa-chu-ai">Xoá chữ AI</span></button>
+              <button id="btnInpaintUndo" title="Hoàn tác xoá chữ (về ảnh gốc)" data-i18n-title="hoan-tac-xoa-chu-ve-anh-goc"><i data-lucide="rotate-ccw"></i></button>
             </div>
             <span class="cb-sep"></span>
-            <label class="cb-box" title="Hiện/ẩn khung vùng"><input type="checkbox" id="cShowBoxes" checked /><span>Vùng</span></label>
+            <label class="cb-box" title="Hiện/ẩn khung vùng" data-i18n-title="hien-an-khung-vung"><input type="checkbox" id="cShowBoxes" checked /><span><span data-i18n="vung-2">Vùng</span></span></label>
           </div>
         </div>
         <div class="pane hidden" id="paneResult">
           <div class="stage-scroll" id="resultScroll">
             <div class="stage" id="resultStage">
               <canvas id="resultCanvas"></canvas>
-              <div class="overlay result-regions" id="resultRegions" role="group" aria-label="Vùng trên bản dịch"></div>
+              <div class="overlay result-regions" id="resultRegions" role="group" aria-label="Vùng trên bản dịch" data-i18n-aria-label="vung-tren-ban-dich"></div>
               <canvas id="resultBrushLayer" class="brush-layer"></canvas>
             </div>
           </div>
-          <span class="pane-label">Bản dịch</span>
-          <div class="result-empty hidden" id="resultEmpty">Chưa có bản dịch — bấm <b>Dịch</b></div>
+          <span class="pane-label"><span data-i18n="ban-dich">Bản dịch</span></span>
+          <div class="result-empty hidden" id="resultEmpty"><span data-i18n="chua-co-ban-dich-bam">Chưa có bản dịch — bấm</span> <b><span data-i18n="dich-3">Dịch</span></b></div>
         </div>
       </div>
       <div class="brush-bar hidden" id="brushBar">
-        <span class="brush-title">Cọ tẩy</span>
-        <label class="inline">Cỡ <input type="range" id="brushSize" min="6" max="240" value="48" /></label>
-        <button id="brushStrokeUndo" title="Bỏ nét vừa tô">↶ Nét</button>
-        <button id="brushClear" title="Xoá toàn bộ nét đã tô">Xoá nét</button>
-        <button id="brushApply" class="primary" title="Dùng AI xoá/tái tạo vùng đã tô">Xoá vùng đã tô</button>
-        <button id="brushApplyFlat" title="Tô sát vệt xám và chừa một viền nền trắng nhỏ; có thể hoàn tác.">Dọn vệt trên nền trắng</button>
+        <span class="brush-title"><span data-i18n="co-tay-2">Cọ tẩy</span></span>
+        <label class="inline"><span data-i18n="co">Cỡ</span> <input type="range" id="brushSize" min="6" max="240" value="48" /></label>
+        <button id="brushStrokeUndo" title="Bỏ nét vừa tô" data-i18n-title="bo-net-vua-to"><span data-i18n="net">↶ Nét</span></button>
+        <button id="brushClear" title="Xoá toàn bộ nét đã tô" data-i18n-title="xoa-toan-bo-net-da-to"><span data-i18n="xoa-net">Xoá nét</span></button>
+        <button id="brushApply" class="primary" title="Dùng AI xoá/tái tạo vùng đã tô" data-i18n-title="dung-ai-xoa-tai-tao-vung-da-to"><span data-i18n="xoa-vung-da-to">Xoá vùng đã tô</span></button>
+        <button id="brushApplyFlat" title="Tô sát vệt xám và chừa một viền nền trắng nhỏ; có thể hoàn tác." data-i18n-title="to-sat-vet-xam-va-chua-mot-vien-nen-tran"><span data-i18n="don-vet-tren-nen-trang">Dọn vệt trên nền trắng</span></button>
         <button id="brushDone">Xong</button>
       </div>
       <div class="empty-hint" id="emptyHint">
-        <h2>Kéo &amp; thả ảnh manga vào đây</h2>
-        <p>hoặc bấm <b>+ Ảnh</b> / <b>+ URL</b>. Mọi xử lý chạy ngay trong trình duyệt, ảnh không rời khỏi máy bạn.</p>
+        <h2><span data-i18n="keo-amp-tha-anh-manga-vao-day">Kéo &amp; thả ảnh manga vào đây</span></h2>
+        <p><span data-i18n="hoac-bam">hoặc bấm</span> <b><span data-i18n="anh-2">+ Ảnh</span></b> / <b>+ URL</b><span data-i18n="moi-xu-ly-chay-ngay-trong-trinh-duyet-an">. Mọi xử lý chạy ngay trong trình duyệt, ảnh không rời khỏi máy bạn.</span></p>
         <ol class="steps">
-          <li><b>+ Ảnh</b> hoặc <b>+ URL</b> — thêm trang</li>
-          <li><b>Nhận diện</b> — tìm bong bóng &amp; ô chữ</li>
-          <li><b>Dịch</b> — nhập <b>Gemini API key</b> ở menu <b>⋯</b> (khuyến nghị: đọc chữ từ ảnh, không cần OCR), hoặc dùng <b>Offline</b> (cần <b>OCR</b> trước)</li>
-          <li>Sửa bản dịch trong bảng bên phải</li>
-          <li><b>Xoá chữ AI</b> / <b>Cọ tẩy</b> — dọn chữ gốc</li>
-          <li><b>ZIP</b> — xuất ảnh đã dịch</li>
+          <li><b><span data-i18n="anh-3">+ Ảnh</span></b> <span data-i18n="hoac">hoặc</span> <b>+ URL</b> <span data-i18n="them-trang">— thêm trang</span></li>
+          <li><b><span data-i18n="nhan-dien-3">Nhận diện</span></b> <span data-i18n="tim-bong-bong-amp-o-chu">— tìm bong bóng &amp; ô chữ</span></li>
+          <li><b><span data-i18n="dich-4">Dịch</span></b> <span data-i18n="nhap">— nhập</span> <b>Gemini API key</b> <span data-i18n="o-menu">ở menu</span> <b>⋯</b> <span data-i18n="khuyen-nghi-doc-chu-tu-anh-khong-can-ocr">(khuyến nghị: đọc chữ từ ảnh, không cần OCR), hoặc dùng</span> <b>Offline</b> <span data-i18n="can">(cần</span> <b>OCR</b> <span data-i18n="truoc">trước)</span></li>
+          <li><span data-i18n="sua-ban-dich-trong-bang-ben-phai">Sửa bản dịch trong bảng bên phải</span></li>
+          <li><b><span data-i18n="xoa-chu-ai-2">Xoá chữ AI</span></b> / <b><span data-i18n="co-tay-3">Cọ tẩy</span></b> <span data-i18n="don-chu-goc">— dọn chữ gốc</span></li>
+          <li><b>ZIP</b> <span data-i18n="xuat-anh-da-dich">— xuất ảnh đã dịch</span></li>
         </ol>
       </div>
       <div class="zoombar">
         <div class="zone left">
-          <label class="inline" title="Hiện nhãn “chữ trong bong bóng…” trên Bản gốc">
+          <label class="inline" title="Hiện nhãn “chữ trong bong bóng…” trên Bản gốc" data-i18n-title="hien-nhan-chu-trong-bong-bong-tren-ban-g">
             <input type="checkbox" id="showRegionLabels" /> Nhãn bong bóng
           </label>
-          <label class="inline" title="Hiện/ẩn khung vùng trên cả hai ảnh">
+          <label class="inline" title="Hiện/ẩn khung vùng trên cả hai ảnh" data-i18n-title="hien-an-khung-vung-tren-ca-hai-anh">
             <input type="checkbox" id="showBoxes" checked /> Vùng
           </label>
         </div>
         <div class="zone center">
-          <button id="zoomOut" title="Thu nhỏ (Ctrl −)">−</button>
-          <select id="zoomSelect" class="zoom-select" title="Mức zoom"></select>
-          <button id="zoomIn" title="Phóng to (Ctrl +)">+</button>
+          <button id="zoomOut" title="Thu nhỏ (Ctrl −)" data-i18n-title="thu-nho-ctrl">−</button>
+          <select id="zoomSelect" class="zoom-select" title="Mức zoom" data-i18n-title="muc-zoom"></select>
+          <button id="zoomIn" title="Phóng to (Ctrl +)" data-i18n-title="phong-to-ctrl">+</button>
         </div>
         <div class="zone right">
-          <label class="inline" title="Mở khung thứ hai để đối chiếu Bản gốc và Bản dịch">
+          <label class="inline" title="Mở khung thứ hai để đối chiếu Bản gốc và Bản dịch" data-i18n-title="mo-khung-thu-hai-de-doi-chieu-ban-goc-va">
             <input type="checkbox" id="compareToggle" /> Đối chiếu
           </label>
         </div>
@@ -260,44 +269,44 @@
     </section>
 
     <aside class="inspector" id="inspector">
-      <div class="aside-title">Vùng dịch</div>
-      <button id="btnCleanupReview" class="cleanup-review-open hidden" type="button" title="Xem lại các vùng xoá chữ mà thuật toán chưa chắc chắn"></button>
+      <div class="aside-title"><span data-i18n="vung-dich-2">Vùng dịch</span></div>
+      <button id="btnCleanupReview" class="cleanup-review-open hidden" type="button" title="Xem lại các vùng xoá chữ mà thuật toán chưa chắc chắn" data-i18n-title="xem-lai-cac-vung-xoa-chu-ma-thuat-toan-c"></button>
       <div id="regionList" class="region-list"></div>
       <details class="global-style" id="globalStyle">
-        <summary>Kiểu chữ mặc định của dự án</summary>
+        <summary><span data-i18n="kieu-chu-mac-dinh-cua-du-an">Kiểu chữ mặc định của dự án</span></summary>
         <div id="globalFields" class="fields"></div>
       </details>
       <div class="fields" id="fields">
-        <p class="muted">Chọn một vùng trên ảnh để nhập bản dịch.</p>
+        <p class="muted"><span data-i18n="chon-mot-vung-tren-anh-de-nhap-ban-dich">Chọn một vùng trên ảnh để nhập bản dịch.</span></p>
       </div>
     </aside>
   </main>
 
   <div class="statusbar">
     <span class="workspace-save" data-state="unconfirmed">
-      <span id="workspaceSaveState" role="status" aria-live="polite" aria-atomic="true">Lưu cục bộ</span>
-      <button id="btnRetrySave" type="button" hidden>Thử lưu lại</button>
+      <span id="workspaceSaveState" role="status" aria-live="polite" aria-atomic="true"><span data-i18n="luu-cuc-bo">Lưu cục bộ</span></span>
+      <button id="btnRetrySave" type="button" hidden><span data-i18n="thu-luu-lai">Thử lưu lại</span></button>
     </span>
-    <span id="status">Sẵn sàng</span>
+    <span id="status"><span data-i18n="san-sang">Sẵn sàng</span></span>
     <span id="queueInfo" class="queue-info hidden">
       <span class="spinner"></span>
       <span id="queueText"></span>
       <span class="qbar"><i id="qbarFill"></i></span>
-      <button id="queueStop" title="Dừng hàng đợi (trang đang chạy sẽ hoàn tất)">Dừng</button>
+      <button id="queueStop" title="Dừng hàng đợi (trang đang chạy sẽ hoàn tất)" data-i18n-title="dung-hang-doi-trang-dang-chay-se-hoan-ta"><span data-i18n="dung">Dừng</span></button>
     </span>
     <span id="pageInfo"></span>
-    <a id="appVersion" class="version" href="https://github.com/altsun/manga-translator" target="_blank" rel="noopener noreferrer" title="Mở repo trên GitHub"></a>
+    <a id="appVersion" class="version" href="https://github.com/altsun/manga-translator" target="_blank" rel="noopener noreferrer" title="Mở repo trên GitHub" data-i18n-title="mo-repo-tren-github"></a>
   </div>
 
   <div class="dropzone" id="dropzone">
-    <div class="dropzone-inner">Thả ảnh để thêm trang</div>
+    <div class="dropzone-inner"><span data-i18n="tha-anh-de-them-trang">Thả ảnh để thêm trang</span></div>
   </div>
 
   <div class="modal hidden" id="urlModal">
     <div class="modal-box">
-      <div class="modal-title">Thêm ảnh bằng URL</div>
+      <div class="modal-title"><span data-i18n="them-anh-bang-url">Thêm ảnh bằng URL</span></div>
       <p class="muted">
-        Dán <b>URL ảnh trực tiếp</b> hoặc <b>URL trang chương</b> (mỗi dòng một URL). Nếu là trang web,
+        Dán <b><span data-i18n="url-anh-truc-tiep">URL ảnh trực tiếp</span></b> <span data-i18n="hoac-2">hoặc</span> <b><span data-i18n="url-trang-chuong">URL trang chương</span></b> (mỗi dòng một URL). Nếu là trang web,
         tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.
       </p>
       <textarea id="urlInput" spellcheck="false" placeholder="https://example.com/chapter/001.jpg&#10;https://example.com/manga/chapter-36/&#10;https://example.com/chapter/010.jpg"></textarea>
@@ -310,14 +319,14 @@
         Đọc URL trang chương bằng Jina Reader (tự trích ảnh)
       </label>
       <label class="modal-inline modal-key">
-        <span>Jina API key (tuỳ chọn, để tăng giới hạn)</span>
+        <span><span data-i18n="jina-api-key-tuy-chon-de-tang-gioi-han">Jina API key (tuỳ chọn, để tăng giới hạn)</span></span>
         <input type="text" id="urlJinaKey" spellcheck="false" placeholder="jina_..." />
       </label>
       <div id="urlStatus" class="modal-status"></div>
       <div class="modal-actions">
-        <button id="urlCancel">Huỷ</button>
-        <button id="urlExtract" title="Chỉ trích danh sách URL ảnh, không tải về">Lấy URL ảnh</button>
-        <button id="urlFetch" class="primary">Tải ảnh</button>
+        <button id="urlCancel"><span data-i18n="huy">Huỷ</span></button>
+        <button id="urlExtract" title="Chỉ trích danh sách URL ảnh, không tải về" data-i18n-title="chi-trich-danh-sach-url-anh-khong-tai-ve"><span data-i18n="lay-url-anh">Lấy URL ảnh</span></button>
+        <button id="urlFetch" class="primary"><span data-i18n="tai-anh">Tải ảnh</span></button>
       </div>
     </div>
   </div>
@@ -326,14 +335,14 @@
     <div class="modal-box library-box">
       <div class="modal-head">
         <div>
-          <div class="modal-title">Thư viện project</div>
-          <p class="muted">Mỗi project là một truyện; bên trong có thể có nhiều chương.</p>
+          <div class="modal-title"><span data-i18n="thu-vien-project-2">Thư viện project</span></div>
+          <p class="muted"><span data-i18n="moi-project-la-mot-truyen-ben-trong-co-t">Mỗi project là một truyện; bên trong có thể có nhiều chương.</span></p>
         </div>
-        <button id="libraryClose" title="Đóng thư viện">×</button>
+        <button id="libraryClose" title="Đóng thư viện" data-i18n-title="dong-thu-vien"><span data-i18n="k">×</span></button>
       </div>
       <div class="library-actions">
-        <button id="libraryNew" class="primary"><i data-lucide="file-plus-2"></i>Project trống</button>
-        <button id="libraryOpenFile"><i data-lucide="folder-open"></i>Mở file .mtproj</button>
+        <button id="libraryNew" class="primary"><i data-lucide="file-plus-2"></i><span data-i18n="project-trong">Project trống</span></button>
+        <button id="libraryOpenFile"><i data-lucide="folder-open"></i><span data-i18n="mo-file-mtproj">Mở file .mtproj</span></button>
         <span id="libraryStatus" class="muted"></span>
       </div>
       <div id="libraryList" class="library-list"></div>
@@ -344,57 +353,57 @@
     <div class="modal-box transfer-box">
       <div class="modal-head">
         <div>
-          <div class="modal-title" id="transferTitle">Nhập từ manga-reader</div>
-          <p class="muted" id="transferSummary">Đang xác minh liên kết chuyển…</p>
+          <div class="modal-title" id="transferTitle"><span data-i18n="nhap-tu-manga-reader">Nhập từ manga-reader</span></div>
+          <p class="muted" id="transferSummary"><span data-i18n="dang-xac-minh-lien-ket-chuyen">Đang xác minh liên kết chuyển…</span></p>
         </div>
-        <button id="transferClose" title="Đóng">×</button>
+        <button id="transferClose" title="Đóng" data-i18n-title="dong"><span data-i18n="k-2">×</span></button>
       </div>
       <div class="transfer-tools" id="transferTools">
-        <button id="transferSelectMissing" type="button">Chọn chương còn thiếu</button>
-        <button id="transferSelectAll" type="button">Chọn tất cả</button>
-        <button id="transferSelectNone" type="button">Bỏ chọn</button>
+        <button id="transferSelectMissing" type="button"><span data-i18n="chon-chuong-con-thieu">Chọn chương còn thiếu</span></button>
+        <button id="transferSelectAll" type="button"><span data-i18n="chon-tat-ca">Chọn tất cả</span></button>
+        <button id="transferSelectNone" type="button"><span data-i18n="bo-chon">Bỏ chọn</span></button>
       </div>
       <div id="transferChapterList" class="transfer-list"></div>
       <div id="transferStatus" class="modal-status"></div>
       <div class="modal-actions">
-        <button id="transferCancel">Huỷ</button>
-        <button id="transferImport" class="primary">Tải chương đã chọn</button>
+        <button id="transferCancel"><span data-i18n="huy-2">Huỷ</span></button>
+        <button id="transferImport" class="primary"><span data-i18n="tai-chuong-da-chon">Tải chương đã chọn</span></button>
       </div>
     </div>
   </div>
 
   <div class="modal hidden" id="glossaryModal">
     <div class="modal-box">
-      <div class="modal-title">Bảng thuật ngữ &amp; Bộ nhớ dịch</div>
+      <div class="modal-title"><span data-i18n="bang-thuat-ngu-amp-bo-nho-dich-2">Bảng thuật ngữ &amp; Bộ nhớ dịch</span></div>
       <div class="tabs">
-        <button id="tabBtnGlossary" class="tab active">Thuật ngữ</button>
-        <button id="tabBtnTm" class="tab">Bộ nhớ dịch (TM)</button>
+        <button id="tabBtnGlossary" class="tab active"><span data-i18n="thuat-ngu">Thuật ngữ</span></button>
+        <button id="tabBtnTm" class="tab"><span data-i18n="bo-nho-dich-tm">Bộ nhớ dịch (TM)</span></button>
       </div>
 
       <div id="tabGlossary" class="tab-pane">
-        <p class="muted">Giữ nhất quán tên riêng/thuật ngữ — được gửi kèm khi dịch bằng Gemini. <b>Khóa cứng</b> kiểm tra đúng cụm đích và cảnh báo nếu thiếu; <b>Ưu tiên</b> cho phép AI chia câu, đổi trật tự hoặc biến thể tự nhiên.</p>
+        <p class="muted"><span data-i18n="giu-nhat-quan-ten-rieng-thuat-ngu-duoc-g">Giữ nhất quán tên riêng/thuật ngữ — được gửi kèm khi dịch bằng Gemini.</span> <b><span data-i18n="khoa-cung">Khóa cứng</span></b> <span data-i18n="kiem-tra-dung-cum-dich-va-canh-bao-neu-t">kiểm tra đúng cụm đích và cảnh báo nếu thiếu;</span> <b><span data-i18n="uu-tien">Ưu tiên</span></b> <span data-i18n="cho-phep-ai-chia-cau-doi-trat-tu-hoac-bi">cho phép AI chia câu, đổi trật tự hoặc biến thể tự nhiên.</span></p>
         <div id="glossaryRows" class="glossary-rows"></div>
-        <div class="modal-actions"><button id="glossaryAdd">+ Dòng</button></div>
+        <div class="modal-actions"><button id="glossaryAdd"><span data-i18n="dong-4">+ Dòng</span></button></div>
         <details class="gloss-paste">
-          <summary>Dán nhanh nhiều dòng (nguồn -&gt; đích)</summary>
+          <summary><span data-i18n="dan-nhanh-nhieu-dong-nguon-gt-dich">Dán nhanh nhiều dòng (nguồn -&gt; đích)</span></summary>
           <textarea id="glossaryPaste" spellcheck="false" placeholder="岩田 -> Iwata&#10;先輩 -> senpai"></textarea>
-          <div class="modal-actions"><button id="glossaryImport">Nhập vào bảng</button></div>
+          <div class="modal-actions"><button id="glossaryImport"><span data-i18n="nhap-vao-bang">Nhập vào bảng</span></button></div>
         </details>
       </div>
 
       <div id="tabTm" class="tab-pane hidden">
-        <p class="muted">Câu đã dịch được lưu tự động; gặp lại sẽ tự điền (tiết kiệm thời gian/token). Sửa hoặc xoá nếu câu sai.</p>
+        <p class="muted"><span data-i18n="cau-da-dich-duoc-luu-tu-dong-gap-lai-se-">Câu đã dịch được lưu tự động; gặp lại sẽ tự điền (tiết kiệm thời gian/token). Sửa hoặc xoá nếu câu sai.</span></p>
         <div class="tm-controls">
-          <label class="inline"><input type="checkbox" id="tmEnabled" checked /> Dùng TM</label>
-          <input type="text" id="tmSearch" placeholder="Tìm câu…" />
+          <label class="inline"><input type="checkbox" id="tmEnabled" checked /> <span data-i18n="dung-tm">Dùng TM</span></label>
+          <input type="text" id="tmSearch" placeholder="Tìm câu…" data-i18n-placeholder="tim-cau" />
           <span id="tmCount" class="muted"></span>
-          <button id="tmClear" title="Xoá toàn bộ TM">Xoá tất</button>
+          <button id="tmClear" title="Xoá toàn bộ TM" data-i18n-title="xoa-toan-bo-tm"><span data-i18n="xoa-tat">Xoá tất</span></button>
         </div>
         <div id="tmList" class="tm-list"></div>
       </div>
 
       <div id="glossaryStatus" class="modal-status"></div>
-      <div class="modal-actions"><button id="glossaryClose" class="primary" style="margin-left:auto">Đóng</button></div>
+      <div class="modal-actions"><button id="glossaryClose" class="primary" style="margin-left:auto"><span data-i18n="dong-5">Đóng</span></button></div>
     </div>
   </div>
 
@@ -402,24 +411,24 @@
     <div class="modal-box profile-box">
       <div class="modal-head">
         <div>
-          <div class="modal-title">Hồ sơ dịch &amp; xưng hô</div>
-          <p class="muted">Một hồ sơ cho mỗi bộ truyện. Thay đổi chỉ có hiệu lực sau khi bấm “Áp dụng”.</p>
+          <div class="modal-title"><span data-i18n="ho-so-dich-amp-xung-ho-2">Hồ sơ dịch &amp; xưng hô</span></div>
+          <p class="muted"><span data-i18n="mot-ho-so-cho-moi-bo-truyen-thay-doi-chi">Một hồ sơ cho mỗi bộ truyện. Thay đổi chỉ có hiệu lực sau khi bấm “Áp dụng”.</span></p>
         </div>
-        <button id="profileClose" title="Đóng">×</button>
+        <button id="profileClose" title="Đóng" data-i18n-title="dong-2"><span data-i18n="k-3">×</span></button>
       </div>
       <div class="tabs profile-tabs" id="profileTabs">
-        <button class="tab active" data-profile-tab="style">Văn phong</button>
-        <button class="tab" data-profile-tab="characters">Nhân vật</button>
-        <button class="tab" data-profile-tab="address">Xưng hô</button>
-        <button class="tab" data-profile-tab="chapter">Ngữ cảnh chương</button>
-        <button class="tab" data-profile-tab="assistant">Trợ lý AI</button>
-        <button class="tab" data-profile-tab="history">Lịch sử</button>
+        <button class="tab active" data-profile-tab="style"><span data-i18n="van-phong">Văn phong</span></button>
+        <button class="tab" data-profile-tab="characters"><span data-i18n="nhan-vat">Nhân vật</span></button>
+        <button class="tab" data-profile-tab="address"><span data-i18n="xung-ho">Xưng hô</span></button>
+        <button class="tab" data-profile-tab="chapter"><span data-i18n="ngu-canh-chuong">Ngữ cảnh chương</span></button>
+        <button class="tab" data-profile-tab="assistant"><span data-i18n="tro-ly-ai">Trợ lý AI</span></button>
+        <button class="tab" data-profile-tab="history"><span data-i18n="lich-su">Lịch sử</span></button>
       </div>
       <div id="profilePane" class="tab-pane profile-pane"></div>
       <div id="profileStatus" class="modal-status"></div>
       <div class="modal-actions">
-        <button id="profileCancel">Huỷ</button>
-        <button id="profileApply" class="primary">Áp dụng thay đổi</button>
+        <button id="profileCancel"><span data-i18n="huy-3">Huỷ</span></button>
+        <button id="profileApply" class="primary"><span data-i18n="ap-dung-thay-doi">Áp dụng thay đổi</span></button>
       </div>
     </div>
   </div>
@@ -428,55 +437,55 @@
     <div class="modal-box cleanup-review-box" role="dialog" aria-modal="true" aria-labelledby="cleanupReviewTitle" tabindex="-1">
       <div class="modal-head">
         <div>
-          <div class="modal-title" id="cleanupReviewTitle">Duyệt nền đã xoá chữ</div>
-          <p class="muted">Các vùng thuật toán chưa chắc chắn được đưa vào đây để bạn xem ảnh gốc, vùng đề xuất và kết quả cạnh nhau. Chọn dùng kết quả, giữ bản gốc hoặc thử lại trên bản sao.</p>
+          <div class="modal-title" id="cleanupReviewTitle"><span data-i18n="duyet-nen-da-xoa-chu">Duyệt nền đã xoá chữ</span></div>
+          <p class="muted"><span data-i18n="cac-vung-thuat-toan-chua-chac-chan-duoc-">Các vùng thuật toán chưa chắc chắn được đưa vào đây để bạn xem ảnh gốc, vùng đề xuất và kết quả cạnh nhau. Chọn dùng kết quả, giữ bản gốc hoặc thử lại trên bản sao.</span></p>
         </div>
-        <button id="cleanupReviewClose" title="Đóng">×</button>
+        <button id="cleanupReviewClose" title="Đóng" data-i18n-title="dong-3"><span data-i18n="k-4">×</span></button>
       </div>
       <div id="cleanupReviewList" class="cleanup-review-list"></div>
       <div id="cleanupReviewStatus" class="modal-status"></div>
-      <div class="modal-actions"><button id="cleanupReviewDone" class="primary">Đóng</button></div>
+      <div class="modal-actions"><button id="cleanupReviewDone" class="primary"><span data-i18n="dong-6">Đóng</span></button></div>
     </div>
   </div>
 
   <div class="modal hidden" id="helpModal">
     <div class="modal-box">
-      <div class="modal-title">Hướng dẫn nhanh</div>
+      <div class="modal-title"><span data-i18n="huong-dan-nhanh">Hướng dẫn nhanh</span></div>
       <div class="help-body">
-        <p class="muted">Bấm nút <span class="hb"><i data-lucide="circle-help"></i></span> ở góc phải trên để mở lại hướng dẫn này. Quy trình cơ bản:</p>
+        <p class="muted"><span data-i18n="bam-nut">Bấm nút</span> <span class="hb"><i data-lucide="circle-help"></i></span> <span data-i18n="o-goc-phai-tren-de-mo-lai-huong-dan-nay-">ở góc phải trên để mở lại hướng dẫn này. Quy trình cơ bản:</span></p>
         <ol class="steps">
-          <li><span class="hb"><i data-lucide="image-plus"></i><b>Ảnh</b></span> / <span class="hb"><i data-lucide="link"></i><b>URL</b></span> — thêm trang truyện (kéo-thả cũng được).</li>
-          <li><span class="hb"><i data-lucide="scan-search"></i><b>Nhận diện</b></span> — tìm bong bóng &amp; ô chữ. Hoặc <span class="hb"><i data-lucide="zap"></i><b>Tự động</b></span> (1 trang) / <span class="hb"><i data-lucide="layers"></i><b>Tự động cả bộ</b></span> (toàn bộ).</li>
-          <li><span class="hb"><i data-lucide="languages"></i><b>Dịch</b></span> — nên dùng <b>Gemini</b> (đọc chữ từ ảnh, không cần OCR). Nếu chọn <b>Offline</b> thì bấm <span class="hb"><i data-lucide="scan-text"></i><b>OCR</b></span> trước (OCR cơ bản, hợp chữ sạch).</li>
-          <li>Thiếu key? Bấm <span class="hb"><i data-lucide="key-round"></i><b>Nhập Gemini key</b></span> trên thanh trên.</li>
-          <li>Sửa bản dịch ở bảng phải; áp nhanh bằng <span class="hb"><i data-lucide="palette"></i><b>Kiểu chữ nhanh</b></span>; chỉnh font/màu/viền, ký tự trước–sau.</li>
-          <li><b>Tự chọn font giống bản gốc</b> — bật trong menu <b>⋯</b> để tự chạy sau OCR/Gemini, hoặc bấm nút trong bảng kiểu chữ để so khớp thủ công theo vùng/trang. Ứng dụng chỉ chọn trong các font có hỗ trợ tiếng Việt.</li>
-          <li><span class="hb"><i data-lucide="wand-sparkles"></i><b>Xoá chữ AI</b></span> hoặc <span class="hb"><i data-lucide="brush"></i><b>Cọ tẩy</b></span> — dọn chữ gốc, tái tạo nền. Có thể tô trực tiếp trên bản gốc hoặc bản dịch; nét cọ luôn tác dụng lên ảnh gốc. <span class="hb"><i data-lucide="rotate-ccw"></i></span> để hoàn tác xoá.</li>
-          <li><span class="hb"><i data-lucide="file-archive"></i><b>Xuất ZIP (cả bộ)</b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> — xuất ảnh đã dịch.</li>
+          <li><span class="hb"><i data-lucide="image-plus"></i><b><span data-i18n="anh-4">Ảnh</span></b></span> / <span class="hb"><i data-lucide="link"></i><b>URL</b></span> <span data-i18n="them-trang-truyen-keo-tha-cung-duoc">— thêm trang truyện (kéo-thả cũng được).</span></li>
+          <li><span class="hb"><i data-lucide="scan-search"></i><b><span data-i18n="nhan-dien-4">Nhận diện</span></b></span> <span data-i18n="tim-bong-bong-amp-o-chu-hoac">— tìm bong bóng &amp; ô chữ. Hoặc</span> <span class="hb"><i data-lucide="zap"></i><b><span data-i18n="tu-dong">Tự động</span></b></span> (1 trang) / <span class="hb"><i data-lucide="layers"></i><b><span data-i18n="tu-dong-ca-bo-2">Tự động cả bộ</span></b></span> <span data-i18n="toan-bo">(toàn bộ).</span></li>
+          <li><span class="hb"><i data-lucide="languages"></i><b><span data-i18n="dich-5">Dịch</span></b></span> <span data-i18n="nen-dung">— nên dùng</span> <b>Gemini</b> <span data-i18n="doc-chu-tu-anh-khong-can-ocr-neu-chon">(đọc chữ từ ảnh, không cần OCR). Nếu chọn</span> <b>Offline</b> <span data-i18n="thi-bam">thì bấm</span> <span class="hb"><i data-lucide="scan-text"></i><b>OCR</b></span> <span data-i18n="truoc-ocr-co-ban-hop-chu-sach">trước (OCR cơ bản, hợp chữ sạch).</span></li>
+          <li><span data-i18n="thieu-key-bam">Thiếu key? Bấm</span> <span class="hb"><i data-lucide="key-round"></i><b><span data-i18n="nhap-gemini-key-2">Nhập Gemini key</span></b></span> <span data-i18n="tren-thanh-tren">trên thanh trên.</span></li>
+          <li><span data-i18n="sua-ban-dich-o-bang-phai-ap-nhanh-bang">Sửa bản dịch ở bảng phải; áp nhanh bằng</span> <span class="hb"><i data-lucide="palette"></i><b><span data-i18n="kieu-chu-nhanh">Kiểu chữ nhanh</span></b></span><span data-i18n="chinh-font-mau-vien-ky-tu-truoc-sau">; chỉnh font/màu/viền, ký tự trước–sau.</span></li>
+          <li><b><span data-i18n="tu-chon-font-giong-ban-goc">Tự chọn font giống bản gốc</span></b> <span data-i18n="bat-trong-menu">— bật trong menu</span> <b>⋯</b> <span data-i18n="de-tu-chay-sau-ocr-gemini-hoac-bam-nut-t">để tự chạy sau OCR/Gemini, hoặc bấm nút trong bảng kiểu chữ để so khớp thủ công theo vùng/trang. Ứng dụng chỉ chọn trong các font có hỗ trợ tiếng Việt.</span></li>
+          <li><span class="hb"><i data-lucide="wand-sparkles"></i><b><span data-i18n="xoa-chu-ai-3">Xoá chữ AI</span></b></span> <span data-i18n="hoac-3">hoặc</span> <span class="hb"><i data-lucide="brush"></i><b><span data-i18n="co-tay-4">Cọ tẩy</span></b></span> <span data-i18n="don-chu-goc-tai-tao-nen-co-the-to-truc-t">— dọn chữ gốc, tái tạo nền. Có thể tô trực tiếp trên bản gốc hoặc bản dịch; nét cọ luôn tác dụng lên ảnh gốc.</span> <span class="hb"><i data-lucide="rotate-ccw"></i></span> <span data-i18n="de-hoan-tac-xoa">để hoàn tác xoá.</span></li>
+          <li><span class="hb"><i data-lucide="file-archive"></i><b><span data-i18n="xuat-zip-ca-bo">Xuất ZIP (cả bộ)</span></b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> <span data-i18n="xuat-anh-da-dich-2">— xuất ảnh đã dịch.</span></li>
         </ol>
         <p class="muted">
-          Mẹo: bật <b>Đối chiếu</b> để xem gốc | dịch cạnh nhau; <b>double-click</b> khung để zoom;
-          <b>kéo/xoay/đa giác</b> để khớp chữ; <b>K</b> giữ nguyên vùng; <b>Ctrl/Cmd+Z</b> hoàn tác.
-          Bật <b>Giữ nguyên trang</b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.
+          Mẹo: bật <b><span data-i18n="doi-chieu">Đối chiếu</span></b> <span data-i18n="de-xem-goc-dich-canh-nhau">để xem gốc | dịch cạnh nhau;</span> <b>double-click</b> khung để zoom;
+          <b><span data-i18n="keo-xoay-da-giac">kéo/xoay/đa giác</span></b> <span data-i18n="de-khop-chu">để khớp chữ;</span> <b>K</b> <span data-i18n="giu-nguyen-vung">giữ nguyên vùng;</span> <b>Ctrl/Cmd+Z</b> hoàn tác.
+          Bật <b><span data-i18n="giu-nguyen-trang-2">Giữ nguyên trang</span></b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.
           Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu <span class="hb"><i data-lucide="ellipsis"></i></span>.
         </p>
       </div>
-      <div class="modal-actions"><button id="helpClose" class="primary">Đã hiểu</button></div>
+      <div class="modal-actions"><button id="helpClose" class="primary"><span data-i18n="da-hieu">Đã hiểu</span></button></div>
     </div>
   </div>
 
   <div class="modal hidden" id="keyModal">
     <div class="modal-box">
-      <div class="modal-title">Nhập Gemini API key</div>
+      <div class="modal-title"><span data-i18n="nhap-gemini-api-key">Nhập Gemini API key</span></div>
       <p class="muted">
         Lấy key miễn phí ở <b>Google AI Studio</b> (aistudio.google.com). Key chỉ lưu trong máy bạn.
-        Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — <b>không cần OCR</b>.
+        Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — <b><span data-i18n="khong-can-ocr">không cần OCR</span></b>.
       </p>
       <input type="password" id="keyInput" placeholder="AIza…" spellcheck="false" />
       <div id="keyStatus" class="modal-status"></div>
       <div class="modal-actions">
-        <button id="keyCancel">Huỷ</button>
-        <button id="keySave" class="primary">Lưu key</button>
+        <button id="keyCancel"><span data-i18n="huy-4">Huỷ</span></button>
+        <button id="keySave" class="primary"><span data-i18n="luu-key">Lưu key</span></button>
       </div>
     </div>
   </div>

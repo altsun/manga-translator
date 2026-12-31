@@ -1,4 +1,7 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import {pages,sequence} from './multi-page-partial-fixtures.mjs';
+import { uiTextIn, uiTemplate } from '../../src/ui-locale.js';
 const {defaultStyle,fontString,regionTextTransform,applyTransform,pageTranslationPlacement,regionSize,regionAngleDeg}=await import('/src/regions.js');
 const {computeLayout,layoutFrameRegion,exportPageBlob}=await import('/src/render.js');
 const {keepOriginalEnabled}=await import('/src/page-policy.js');

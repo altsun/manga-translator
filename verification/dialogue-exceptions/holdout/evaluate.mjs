@@ -1,3 +1,5 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTemplate = uiTemplate;
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,6 +8,7 @@ import {
   validateRegionTranslation,
 } from "../../../src/translation-profile.js";
 import { annotate, loadCases, policy, tokens, verify } from "./oracle.mjs";
+import { uiTextIn, uiTemplate } from '../../../src/ui-locale.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n","\n");
 const profile = {
