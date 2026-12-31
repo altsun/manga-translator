@@ -21,13 +21,42 @@ async function mutated(file,old,replacement){
 }
 test('fixture projection preserves known application assets and rejects unexpected markup',async()=>{
  const actual=projectFixtureHtml(index),withStub=projectFixtureHtml(index,{lucide:true});
- assert.equal(actual.fontHref.startsWith('https://fonts.googleapis.com/css2?'),true);
- assert.equal(actual.html.includes(actual.fontHref),false);
- assert.equal(actual.html.includes('cdn.jsdelivr.net'),false);
- assert.equal(actual.html.includes('fonts.gstatic.com'),false);
- assert.ok(actual.html.includes('<script type="module" src="./src/main.js"></script>'));
- assert.ok(actual.html.includes('<link rel="stylesheet" href="./src/style.css" />'));
+ // The independent literal oracle describes whole approved resource tags,
+ // not substring absence or a general HTML sanitizer.
+ const expectedFont='https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;700&family=Be+Vietnam+Pro:wght@400;600;700&family=Comic+Neue:wght@400;700&family=Fuzzy+Bubbles:wght@400;700&family=Itim&family=M+PLUS+Rounded+1c:wght@400;700&family=Mali:wght@400;700&family=Noto+Sans:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&family=Nunito:wght@400;700&family=Pangolin&family=Patrick+Hand&family=Playpen+Sans:wght@400;700&family=Quicksand:wght@400;700&family=Shantell+Sans:wght@400;700&display=swap';
+ const removed=[
+  '<link rel="preconnect" href="https://fonts.googleapis.com" />',
+  '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />',
+  `<link
+    href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;700&family=Be+Vietnam+Pro:wght@400;600;700&family=Comic+Neue:wght@400;700&family=Fuzzy+Bubbles:wght@400;700&family=Itim&family=M+PLUS+Rounded+1c:wght@400;700&family=Mali:wght@400;700&family=Noto+Sans:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&family=Nunito:wght@400;700&family=Pangolin&family=Patrick+Hand&family=Playpen+Sans:wght@400;700&family=Quicksand:wght@400;700&family=Shantell+Sans:wght@400;700&display=swap"
+    rel="stylesheet"
+    crossorigin="anonymous"
+  />`,
+  '<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/lucide@1.54.0/dist/umd/lucide.min.js"></script>'
+ ];
+ function expectedProjection(input, tags=removed){
+  let result=input.replaceAll('\r\n','\n');
+  for(const tag of tags){
+   const pieces=result.split(tag);assert.equal(pieces.length,2);
+   result=pieces.join('');
+  }
+  return result;
+ }
+ const expected=expectedProjection(index);
+ assert.equal(actual.fontHref,expectedFont);
+ assert.equal(actual.html,expected);
+ for(const tag of removed){
+  const incomplete=expectedProjection(index,removed.filter(x=>x!==tag));
+  assert.notEqual(incomplete,expected);
+  assert.throws(()=>assert.equal(incomplete,actual.html));
+ }
  assert.equal(withStub.html.replace('<script src="/fixture-lucide.js"></script>',''),actual.html);
+ for(const branch of ['google++;remove.push(t);continue;','gstatic++;remove.push(t);continue;','font++;remove.push(t);continue;','cdn++;remove.push(t);continue;']){
+  const omitted=await mutated('verification/fixture-html.mjs',branch,branch.replace('remove.push(t);',''));
+  assert.throws(()=>assert.equal(omitted.projectFixtureHtml(index).html,expected));
+  assert.equal(omitted.projectFixtureHtml(index).fontHref,expectedFont);
+ }
+
  const negatives=[
   index.replace('</head>','<link rel="stylesheet" href="https://example.invalid/fixture.css"></head>'),
   index.replace('</head>','<script src="./src/extra.js"></script></head>'),

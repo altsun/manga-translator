@@ -57,3 +57,40 @@ locks, release workflow, provider, deployment or scanner changes.
 These bounded checks establish the specified verifier changes, not an
 exhaustive security proof or hosted alert resolution. Actual CodeQL
 status remains unknown until authorized hosted review/scanning.
+
+## Exact #128 hosted follow-up (three test findings)
+
+Parent signed 7a22aac27b13a263fa82a1f8f8ec9388340a0af3, tree
+2999694dd2661381cdd94876777bdf8ff42e53c6. The actual hosted CodeQL
+analysis reported three additional JavaScript findings (#13, #14,
+#15) despite ordinary jobs passing. This correction does not suppress
+or dismiss them; actual CodeQL result remains unverified offline.
+
+The projection assertion now compares every output byte with an
+independent literal whole-element oracle, including exact declared
+font URL. Four literal incomplete projections and four actual
+source-branch removal omissions are rejected; positive resources and
+all previous malformed/route controls retained. No broad domain
+substring check or claim of generic HTML sanitization.
+
+The old workflow content SHA256 literals are retained as fixed
+provenance in check-fixture-digests.py, which only reads three fixed
+public project files. Historical public workflow bytes frozen as
+automatic-before-receipt.fixture.txt (5c1a71f77cd52f140c9a4f7558b21235f51125b8261a5a374344b99c1109130e);
+existing reviewed/current normalized bytes retain
+c65bf1bdf0f9cd3e69533d923e47b729affbdcebbf386100a8e3457a93703848.
+Node compares exact complete strings independently of the hash, and
+requires the Python public-source provenance checker in both normal
+and optimized mode. Six positive cases (including CRLF transport),
+nine byte-drift negatives, actual omitted digest gate witness, FP/FN
+0/0. The generator omission still produces exact historical bytes and
+is rejected by the active equality oracle. No password or token
+material, hash algorithm substitution, workflow/permission/lock
+change, release activation, or test removal.
+
+Rerun `node --test test/codeql-verifier-boundaries.test.js test/release-auto-workflow.test.js`;
+`python -B verification/codeql-verifier-fixes/check-fixture-digests.py`
+and `python -O -B verification/codeql-verifier-fixes/check-fixture-digests.py`.
+Native targeted 7 applicable PASS, 1 existing Linux-only skip. Full exact native 365 tests: 361 pass, 4 expected Linux-only skips, zero failures. Independent digest checker normal and optimized Windows and WSL exit0 (same literal counts).
+Exact existing cache-only root install, lock unchanged, 26 packages,
+scripts disabled. Browser and hosted CodeQL not run.
