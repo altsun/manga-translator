@@ -27,7 +27,7 @@ BASE_LOCKS={
 PATHS=tuple(BASE_LOCKS.values())+('.github/workflows/osv-dependency-report.yml',
  'verification/osv-report/run-main.sh','verification/osv-report/check.py','verification/osv-report/push-event.py',
  'verification/osv-report/report.py','verification/osv-report/npm-coverage.py',
- 'verification/osv-report/identity-check.py',
+ 'verification/osv-report/identity-check.py','verification/osv-report/diagnostic.py',
  'verification/osv-report/test-npm-coverage.py')
 PINS={
  'report.py':'0937370bf9bb5bc9a8dd8a38ed41308838a83a0cfac4bcf376043500c10aca25',
@@ -79,7 +79,7 @@ def verify_sources(w,r):
       '--proto \'=https\' --max-time 180','--max-filesize 536870912',
       'timeout 120s python3 -B verification/osv-report/report.py db "$headers" "$db" npm',
       'timeout 120s python3 -B verification/osv-report/identity-check.py',
-      '--commit "$commit" --archive "$db" --archive-sha256 "$db_sha"',
+      '--commit "$commit" --archive "$db" --archive-sha256 "$db_sha" --diagnostic-file "$temp/identity.json"',
       'identity_scope_ok "$identity_status" "$identity" "$scope" "$commit" "$db_sha" "$lock_sha"',
       "coverage='NOT VERIFIED (npm advisory identity guard incomplete)'",
       'timeout 180s docker pull --platform=linux/amd64 "$image"',
@@ -110,7 +110,13 @@ def verify_sources(w,r):
     need(r.count('curl ')==1 and r.count('docker run ')==1 and r.count('docker pull ')==1 and r.count('--network=')==1,'unexpected egress or engine path')
     need(r.count('cmp -s "$tracked" "$exported"')==2,'missing lock recheck')
     need('npm install' not in r and 'gh ' not in r and '--location' not in r,'unapproved runner operation')
-    for name in ('ADMISSION','SCOPE','VERDICT','IDENTITY','GUARD_RECEIPT','AGGREGATE'):section(r,name)
+    for name in ('ADMISSION','SCOPE','VERDICT','IDENTITY','GUARD_RECEIPT','AGGREGATE','CANONICAL_OBSERVATION'):section(r,name)
+    for anchor in ('cat -- "$temp/identity.json"','timeout 30s python3 -B verification/osv-report/diagnostic.py',
+        'canonical_observation "$coverage_status" "$coverage" "$commit" "$image" "$lock_sha" "$db_sha" "$receipt_sha"',
+        '%s canonical comparator: %s'):
+        count_once(r,anchor)
+    need(r.index('%s canonical comparator: %s')<r.index('if ! identity_scope_ok')<r.index('result_text=$(scope_verdict'),
+         'diagnostic/guard/terminal order changed')
 
 def bash_run(text):
     if os.name=='nt':
@@ -311,6 +317,26 @@ def package_guard_controls():
             for bad,want_bad,retired_bad in cases[17:21]:
                 need(ns['classify_identity'](bad,pins)!=(want_bad,retired_bad),'unknown ecosystem omission survived')
         need(ns['classify_identity'](cases[0][0],pins)==(set(),False),'identity mutation vacuous')
+    with tempfile.TemporaryDirectory() as d:
+        path=Path(d)/'identity.zip'
+        a=rec(p('synthetic-root',eco='npm '));a['id']='GHSA-2345-cfgh-jmpq';raw=enc(a)
+        b=rec(p('synthetic-root',eco='nmp'));b['id']='ghp_SYNTHETICNOTASECRET1234567890'
+        with zipfile.ZipFile(path,'w') as z:
+            z.writestr('a.json',raw);z.writestr('b.json',enc(b))
+            c=rec(p('synthetic-root',eco='nmp'));c['id']='private-customer-record-123'
+            d_record=rec(p('synthetic-root',eco='nmp'));d_record['id']='CVE-2026-12345'
+            z.writestr('c.json',enc(c));z.writestr('d.json',enc(d_record))
+        diagnostics=[]
+        actual=mod.evaluate(path,pins,diagnostics)
+        need(actual[0]['unresolved_records']==4 and len(diagnostics)==4 and
+             diagnostics[0]['id']=='GHSA-2345-cfgh-jmpq' and diagnostics[0]['record_sha256']==hashlib.sha256(raw).hexdigest()
+             and diagnostics[1]['id'] is None and diagnostics[2]['id'] is None and diagnostics[3]['id']=='CVE-2026-12345' and 'ghp_SYNTHETICNOTASECRET' not in json.dumps(diagnostics) and 'private-customer-record-123' not in json.dumps(diagnostics),'identity diagnostic redaction/binding')
+        mutant=source.replace('if diagnostics is not None:', 'if False:')
+        need(mutant!=source,'identity diagnostics omission anchor')
+        ns={'__name__':'identity_mutant','__file__':str(HERE/'identity-check.py')}
+        exec(compile(mutant,'<synthetic-identity-diagnostic-mutant>','exec'),ns)
+        omitted=[]
+        need(ns['evaluate'](path,pins,omitted)==actual and not omitted,'identity diagnostic mutation nonvacuity')
     return len(cases),9,len(variants)
 
 def push_event_controls():
@@ -443,6 +469,93 @@ def integration(mod):
         except ValueError:pass
         else:raise ValueError('wrong archive digest accepted')
     return len(cases)+1
+def diagnostic_controls(r):
+    import diagnostic
+    commit='a'*40;db='b'*64;image=IMAGE;lock_sha='c'*64;receipt_sha='d'*64
+    prefix=f'; commit={commit}; image={image}; lock-sha256={lock_sha}; archive-sha256={db}; receipt-sha256={receipt_sha};'
+    suffix=' archive-ids=12; locked-pairs=1; relevant-ids=1; relevant-comparisons=1; unresolved=0; expected-tuples=1; scanner-tuples=1; missing=0; unexpected=0'
+    yes='TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT'+prefix+suffix
+    no='MISMATCH OR UNSUPPORTED'+prefix+suffix
+    cases=[(0,yes,0),(2,no,0),(0,no,1),(2,yes,1),(2,no.replace(db,'f'*64),1),
+           (2,no+' malicious',1),(2,no.replace('locked-pairs=1','locked-pairs=bad'),1),(1,yes,1)]
+    f=section(r,'CANONICAL_OBSERVATION')
+    lines=['set +e',f]
+    for status,msg,want in cases:
+        args=' '.join(shlex.quote(str(x)) for x in (status,msg,commit,image,lock_sha,db,receipt_sha))
+        lines+=['canonical_observation '+args+'; printf "%s\\n" "$?"']
+    need(list(map(int,bash_run('\n'.join(lines)+'\n')))==[c[-1] for c in cases],'canonical diagnostic oracle mismatch')
+    raw_lock=lock('synthetic-root','1.0.0');raw=receipt('synthetic-root','1.0.0',['GHSA-2345-cfgh-jmpq'])
+    lsha=hashlib.sha256(raw_lock).hexdigest();rsha=hashlib.sha256(raw).hexdigest()
+    def run(rx=raw,engine=1,scope='root',l=lsha,rs=rsha):
+        return diagnostic.receipt_evidence(raw_lock,rx,engine,scope,commit,db,l,rs)
+    got=run()
+    need(got['kind']=='scanner-receipt-only-not-advisory-coverage' and got['tuples']['count']==1 and
+         got['tuples']['rows'][0]['id']=='GHSA-2345-cfgh-jmpq' and got['scope']=='root' and got['receipt_sha256']==rsha,
+         'scanner diagnostic positive')
+    names=[('GHSA-2345-cfgh-jmpq',True),('CVE-2026-12345',True),
+           ('GHSA-0000-aaaa-zzzz',False),('GHSA-2345-CFGH-jmpq',False),
+           ('CVE-2026-123',False),('CVE-2026-12345-extra',False),
+           ('ghp_SYNTHETICNOTASECRET1234567890',False),
+           ('private-customer-record-123',False),('synthetic malicious\ntext',False)]
+    for name,want in names:
+        rx=receipt('synthetic-root','1.0.0',[name])
+        evidence=run(rx,rs=hashlib.sha256(rx).hexdigest())
+        row=evidence['tuples']['rows'][0]
+        need(row['id']==(name if want else None) and
+             row['id_sha256']==hashlib.sha256(name.encode()).hexdigest(),'public namespace oracle mismatch')
+        if not want:need(name not in json.dumps(row),'nonpublic identifier leaked')
+    try:diagnostic.receipt_evidence(raw_lock,raw,1,'root','0'*40,db,lsha,rsha)
+    except ValueError:pass
+    else:raise ValueError('zero commit diagnostic admitted')
+    bad=receipt('synthetic-root','1.0.0',['synthetic malicious\ntext'])
+    got=run(bad,rs=hashlib.sha256(bad).hexdigest())
+    need(got['tuples']['rows'][0]['id'] is None and 'malicious' not in json.dumps(got),'raw advisory ID leaked')
+    for kwargs in ({'engine':0},{'scope':'unknown'},{'l':'f'*64},{'rs':'f'*64},
+                   {'rx':receipt('foreign','1.0.0',['GHSA-2345-cfgh-jmpq']),
+                    'rs':hashlib.sha256(receipt('foreign','1.0.0',['GHSA-2345-cfgh-jmpq'])).hexdigest()}):
+        try:run(**kwargs)
+        except ValueError:pass
+        else:raise ValueError('diagnostic invalid receipt accepted')
+    rows=[{'id':str(i)} for i in range(diagnostic.LIMIT+1)]
+    summary=diagnostic.bounded_rows(rows)
+    need(summary['truncated'] and summary['count']==diagnostic.LIMIT+1 and len(summary['rows'])==diagnostic.LIMIT,
+         'diagnostic row bound')
+    changed=diagnostic.bounded_rows(rows[:-1]+[{'id':'changed'}])
+    need(summary['sha256']!=changed['sha256'],'omitted tail not digest-bound')
+    bytes_bound=diagnostic.bounded_rows([{'x':'a'*70000}])
+    need(bytes_bound['truncated'] and not bytes_bound['rows'],'diagnostic byte bound')
+    # Prior comparator observation remains visible; final disposition still HOLD.
+    v=section(r,'VERDICT')
+    text=f+'\n'+v+'\ncanonical_observation 0 '+shlex.quote(yes)+' '+ ' '.join(shlex.quote(x) for x in (commit,image,lock_sha,db,receipt_sha))+' && printf "canonical\\n"\n'
+    text+='scope_verdict 2 '+shlex.quote('NOT VERIFIED (npm advisory identity guard incomplete)')+' 0 1 FINDINGS; printf "%s\\n" "$?"\n'
+    need(bash_run(text)==['canonical','FINDINGS (advisory match coverage unverified)','2'],'diagnostic may not raise authority')
+    source=(HERE/'diagnostic.py').read_text()
+    for old,new,kind in [('if public_id(a) else None','if True else None','redaction'),
+                         ('digest(packed(ordered))','digest(packed(shown))','tail'),
+                         ('digest(raw)!=expected_receipt','False','receipt'),
+                         ("or commit=='0'*40",'','zero'),
+                         ('ID.fullmatch(value) is not None','True','namespace')]:
+        need(source.count(old)==1,'diagnostic mutation anchor')
+        ns={'__name__':'diagnostic_mutant','__file__':str(HERE/'diagnostic.py')}
+        exec(compile(source.replace(old,new),'<synthetic-diagnostic-mutant>','exec'),ns)
+        valid=ns['receipt_evidence'](raw_lock,raw,1,'root',commit,db,lsha,rsha)
+        need(valid['tuples']['count']==1,'diagnostic mutation vacuous')
+        if kind=='redaction':
+            mutated=ns['receipt_evidence'](raw_lock,bad,1,'root',commit,db,lsha,hashlib.sha256(bad).hexdigest())
+            need(mutated['tuples']['rows'][0]['id'] is not None,'redaction mutant survived')
+        elif kind=='tail':
+            need(ns['bounded_rows'](rows)['sha256']!=summary['sha256'],'tail omission mutant survived')
+        elif kind=='zero':
+            need(ns['receipt_evidence'](raw_lock,raw,1,'root','0'*40,db,lsha,rsha)['tuples']['count']==1,'zero commit mutant survived')
+        elif kind=='namespace':
+            bad_id='private-customer-record-123'
+            rx=receipt('synthetic-root','1.0.0',[bad_id])
+            need(ns['receipt_evidence'](raw_lock,rx,1,'root',commit,db,lsha,hashlib.sha256(rx).hexdigest())['tuples']['rows'][0]['id']==bad_id,'namespace mutant survived')
+        else:
+            need(ns['receipt_evidence'](raw_lock,raw,1,'root',commit,db,lsha,'f'*64)['tuples']['count']==1,
+                 'receipt identity omission mutant survived')
+    return len(cases),10
+
 def mutants(w,r):
     cases=[
       ('workflow',w,'branches: [fork-main]','branches: [main]'),
@@ -462,6 +575,10 @@ def mutants(w,r):
       ('runner',r,'if ! identity_scope_ok','if ! true'),
       ('runner',r,'python3 -B verification/osv-report/push-event.py || exit 2','true'),
       ('workflow',w,"repo.get('private') is False","True"),
+      ('runner',r,'if ! identity_scope_ok','if ! false'),
+      ('runner',r,'canonical_observation "$coverage_status"','true "$coverage_status"'),
+      ('runner',r,'cat -- "$temp/identity.json"','true'),
+      ('runner',r,'timeout 30s python3 -B verification/osv-report/diagnostic.py','true'),
     ]
     # A comment-only mutation is deliberately not a security mutant.
     killed=0
@@ -491,8 +608,9 @@ def main():
     mod=load_comparator()
     locks=exact_locks(mod)
     i=integration(mod)
+    dc,dr=diagnostic_controls(r)
     k=mutants(w,r)
     print(json.dumps({'admission_worlds':n,'FP':fp,'FN':fn,'scope_controls':3,'actual_guard_mutants_killed':guard_killed,
       'terminal_verdict_worlds':verdict,'terminal_admitted':admitted,
-      'event_cases':event_cases,'event_FP':event_fp,'event_FN':event_fn,'event_mutants':event_mutants,'event_cli':event_cli,'two_slot_controls':i,'identity_controls':identities,'guard_receipt_controls':guard_receipts,'identity_literals':identity_literals,'identity_structural_controls':identity_structure,'identity_mutants_killed':identity_mutants,'aggregate_worlds':aggregate,'source_mutants_killed':k,'locks':locks},sort_keys=True))
+      'event_cases':event_cases,'event_FP':event_fp,'event_FN':event_fn,'event_mutants':event_mutants,'event_cli':event_cli,'diagnostic_canonical_controls':dc,'diagnostic_receipt_controls':dr,'diagnostic_identity_controls':4,'diagnostic_actual_mutants':6,'diagnostic_namespace_literals':9,'diagnostic_zero_commit':1,'two_slot_controls':i,'identity_controls':identities,'guard_receipt_controls':guard_receipts,'identity_literals':identity_literals,'identity_structural_controls':identity_structure,'identity_mutants_killed':identity_mutants,'aggregate_worlds':aggregate,'source_mutants_killed':k,'locks':locks},sort_keys=True))
 if __name__=='__main__':main()
