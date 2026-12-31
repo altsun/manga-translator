@@ -195,10 +195,7 @@ export function runSubjectBridge(env, root, observation, transportPath) {
   }
 }
 
-export async function runPublish(env = process.env, {
-  root = process.cwd(),
-  adapterFactory = createGithubReleaseAdapter,
-} = {}) {
+export async function prepareVerifiedReleaseInput(env = process.env, { root = process.cwd() } = {}) {
   validateHostedContext(env, 'publish');
   const source = sourceFromCheckout(env, { root });
   need(typeof env.HANDOFF_ARTIFACT_ID === 'string' &&
@@ -237,6 +234,14 @@ export async function runPublish(env = process.env, {
     'SERVED_BASELINE_UNVERIFIED', 'Receipt original subject differs from independently verified TAR');
   const input = buildReleaseInput(observed, receipt, subjectBytes);
   validateReleaseInput(input);
+  return { input, servedReceiptSha: served.receiptSha };
+}
+
+export async function runPublish(env = process.env, {
+  root = process.cwd(),
+  adapterFactory = createGithubReleaseAdapter,
+} = {}) {
+  const { input } = await prepareVerifiedReleaseInput(env, { root });
   // No exclusive-writer authority adapter exists in this staged phase.
   // Do not make even a read/write transaction until a separately reviewed
   // activation patch establishes the complete census/exclusive writer gate.

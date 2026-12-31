@@ -1,4 +1,4 @@
-import { observeMaintenanceApproval } from './maintenance-approval.mjs';
+import { observeMaintenanceApproval, observeUploadApproval } from './maintenance-approval.mjs';
 // Fixed GitHub Releases REST adapter for the single reviewed repository.
 // No caller-controlled host, path, method, verb or release tag pattern beyond
 // the exact validated SemVer tag. Responses are bounded and non-redirecting.
@@ -534,6 +534,41 @@ export function createGithubReleaseAdapter({
     return { ...snapshot, complete: true, matchingReleases };
   }
 
+  // Upload-only observation for a separately authorized existing draft with a
+  // pre-existing lightweight tag. This never changes the tag or release.
+  async function observeExistingDraftExact(releaseId, expected) {
+    const id = exactId(releaseId);
+    if (!plain(expected) || typeof expected.tag !== 'string' || !TAG.test(expected.tag) ||
+        typeof expected.sourceSha !== 'string' || !/^(?!0{40}$)[a-f0-9]{40}$/u.test(expected.sourceSha)) {
+      fail('RELEASE_OBSERVATION_INPUT', 'Invalid existing draft observation input');
+    }
+    const tag = await readTagRef(expected.tag);
+    const release = await readReleaseById(id);
+    const matchingReleases = await readReleaseCensus(expected.tag);
+    if (tag.exists !== true || tag.ref !== 'refs/tags/' + expected.tag ||
+        tag.objectType !== 'commit' || tag.objectSha !== expected.sourceSha ||
+        release.id !== id || release.tagName !== expected.tag ||
+        release.targetCommitish !== expected.sourceSha || release.name !== expected.name ||
+        release.body !== expected.body || release.draft !== true || release.immutable !== false ||
+        release.prerelease !== false || matchingReleases.length !== 1 ||
+        matchingReleases[0].id !== id || matchingReleases[0].draft !== true ||
+        !Array.isArray(release.assets) || release.assets.length > 1) {
+      fail('RELEASE_DRAFT_IDENTITY', 'Existing draft census, tag or identity changed');
+    }
+    if (release.assets.length === 1) {
+      const asset = release.assets[0];
+      if (asset.name !== expected.assetName || asset.digest !== expected.assetDigest ||
+          asset.size !== expected.subjectSize || asset.state !== 'uploaded') {
+        fail('RELEASE_ASSET_IDENTITY', 'Unexpected existing draft asset');
+      }
+      const downloaded = await downloadAsset(asset);
+      asset.bytesVerified = true;
+      asset.bytesSha256 = downloaded.sha256;
+      asset.bytesSize = downloaded.size;
+    }
+    return { complete: true, tag, release, matchingReleases };
+  }
+
   async function publish(releaseId) {
     const id = exactId(releaseId);
     const url = API_ORIGIN + RELEASE_PATH + `/${id}`;
@@ -557,7 +592,9 @@ export function createGithubReleaseAdapter({
     uploadAsset,
     observeDraft,
     observeDraftExact,
+    observeExistingDraftExact,
     observeWindowApproval: expected => observeMaintenanceApproval(expected,getApprovalJson),
+    observeDraftUploadApproval: expected => observeUploadApproval(expected,getApprovalJson),
     publish,
   });
 }
