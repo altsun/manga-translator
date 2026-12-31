@@ -52,6 +52,22 @@ coverage_identity() {
 }
 # IDENTITY_END
 
+# CANONICAL_OBSERVATION_BEGIN
+canonical_observation() {
+  local status="$1" text="$2" commit="$3" image="$4" lock="$5" db="$6" receipt="$7" prefix rest pattern
+  case "$status" in
+    0) prefix='TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT' ;;
+    2) prefix='MISMATCH OR UNSUPPORTED' ;;
+    *) return 1 ;;
+  esac
+  prefix="$prefix; commit=$commit; image=$image; lock-sha256=$lock; archive-sha256=$db; receipt-sha256=$receipt;"
+  [[ "$text" == "$prefix"* ]] || return 1
+  rest=${text#"$prefix"}
+  pattern='^ archive-ids=[0-9]+; locked-pairs=[0-9]+; relevant-ids=[0-9]+; relevant-comparisons=[0-9]+; unresolved=[0-9]+; expected-tuples=[0-9]+; scanner-tuples=[0-9]+; missing=[0-9]+; unexpected=[0-9]+$'
+  [[ ${#text} -le 2048 && "$rest" =~ $pattern ]]
+}
+# CANONICAL_OBSERVATION_END
+
 # GUARD_RECEIPT_BEGIN
 identity_scope_ok() {
   local status="$1" text="$2" scope="$3" commit="$4" db_sha="$5" lock_sha="$6"
@@ -90,11 +106,17 @@ chmod a-w -- "$db"
 chmod -R a+rX "$cache"
 identity_status=0
 identity=$(timeout 120s python3 -B verification/osv-report/identity-check.py \
-  --commit "$commit" --archive "$db" --archive-sha256 "$db_sha" 2>/dev/null) || {
+  --commit "$commit" --archive "$db" --archive-sha256 "$db_sha" --diagnostic-file "$temp/identity.json" 2>/dev/null) || {
     identity_status=$?
     identity=${identity:-'IDENTITY GUARD HOLD (incomplete input)'}
 }
 printf 'npm identity coverage: %s\n' "$identity"
+if [[ -f "$temp/identity.json" ]]; then
+  printf 'npm identity diagnostics: '
+  cat -- "$temp/identity.json"
+else
+  echo 'npm identity diagnostics: UNAVAILABLE'
+fi
 if ! timeout 180s docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1; then
   echo 'root: NOT SCANNED (pinned scanner unavailable)'
   echo 'uploader: NOT SCANNED (pinned scanner unavailable)'
@@ -152,6 +174,22 @@ report_scope() {
       coverage_status=2
       coverage='NOT VERIFIED (scope receipt identity mismatch)'
     fi
+  fi
+  # Preserve canonical and validated scanner observations before the identity
+  # disposition, without allowing either diagnostic to change authorization.
+  if [[ -f "$slot/report.json" ]]; then
+    receipt_sum=$(sha256sum -- "$slot/report.json") || return 2
+    receipt_sha=${receipt_sum%% *}
+    if canonical_observation "$coverage_status" "$coverage" "$commit" "$image" "$lock_sha" "$db_sha" "$receipt_sha"; then
+      printf '%s canonical comparator: %s\n' "$scope" "$coverage"
+    else
+      printf '%s canonical comparator: UNAVAILABLE\n' "$scope"
+    fi
+    printf '%s scanner receipt diagnostics: ' "$scope"
+    timeout 30s python3 -B verification/osv-report/diagnostic.py --lock "$tracked" \
+      --receipt "$slot/report.json" --engine-exit "$code" --scope "$scope" \
+      --commit "$commit" --archive-sha256 "$db_sha" --lock-sha256 "$lock_sha" \
+      --receipt-sha256 "$receipt_sha" 2>/dev/null || echo 'UNAVAILABLE'
   fi
   # Identity ambiguity in either locked inventory blocks same-run completion.
   if ! identity_scope_ok "$identity_status" "$identity" "$scope" "$commit" "$db_sha" "$lock_sha"; then

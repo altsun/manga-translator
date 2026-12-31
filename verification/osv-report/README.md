@@ -96,3 +96,42 @@ and public push-event admission were frozen separately. The current proof
 adds those controls without changing the canonical comparator. Actual live provider,
 archive, pinned image, scanner, hosted CI, advisory result, deployment and
 production were NOT RUN for this pilot. No claim of security clearance.
+
+## Preserve a useful HOLD receipt (follow-up)
+
+This diagnostic-only change preserves the exact canonical comparator
+observation before the existing independent identity HOLD is applied.
+The existing final verdict rules are unchanged. A scanner-receipt-only
+diagnostic binds exact scope, commit, archive, lock and raw receipt SHA,
+validates complete locked inventory and engine exit with the existing
+canonical receipt parser, then emits bounded public tuple identifiers
+with hashes, never raw scanner data. Only strict recognized GHSA/CVE namespace syntax is displayed; all other
+identifiers (including unknown OSV namespaces and token-like strings) are
+hashed/redacted. Syntax is not a publication or authority claim; repository,
+commit and archive provenance comes from the guarded caller. Zero commit
+is rejected. Invalid advisory identifiers are redacted, and the full sorted diagnostic digest includes all entries
+including any omitted display tail. At most 128 rows / 64 KiB row data
+are emitted per scope. This is not independent applicability agreement.
+
+The identity guard independently emits only affected advisory identifiers
+(recognized GHSA/CVE namespace syntax or redacted), record SHA-256 and closed reason
+codes, with the same bound, total count, truncation flag and full digest.
+No advisory descriptions, payloads, raw archive, raw scanner receipt,
+artifact upload or new permissions are introduced. Console diagnostics
+do not alter the final report status and cannot turn identity HOLD into
+agreement. An incomplete or unclassifiable archive still HOLDs.
+
+Original actual main 34d86dbf3c3f0f8698159ab6fed74021649adac8,
+OSV run 52949620067: archive SHA-256
+3bb13d1cb42ad78816ea1ca55e6bf72b555686be72995e1f28a39beb660dd307;
+identity HOLD 122/235092, root no matches reported, uploader findings
+reported, both advisory match coverage unverified. Original raw receipts
+not retained. An earlier independently cached public snapshot had a
+different hash; it cannot establish the exact hosted findings. No
+new archive or scanner executed for this diagnostic change.
+
+The existing rerun commands now additionally cover literal canonical
+summary provenance/status, bounded receipt diagnostics, record identity
+and redaction, digest tail coverage, missing/foreign lock or receipt
+identity, and actual source/diagnostic mutations. The prior exact
+synthetic guard and comparator evidence is preserved.

@@ -11,6 +11,7 @@ from urllib.parse import unquote
 import zipfile
 
 import report
+import diagnostic
 
 LOCKS={'root':'package-lock.json','uploader':'verification/release-auto-publisher/uploader/package-lock.json'}
 MAX_ZIP=512*1024*1024
@@ -98,7 +99,7 @@ def classify_identity(record,by_scope):
                     findings.add((scope,'name-purl-conflict'))
     return findings,False
 
-def evaluate(archive,by_scope):
+def evaluate(archive,by_scope,diagnostics=None):
     require(set(by_scope)==set(LOCKS) and all(by_scope.values()),'both nonempty lock inventories required')
     counts={'records':0,'withdrawn':0,'unresolved_records':0,'members':0}
     ids=set();reasons={}
@@ -126,13 +127,17 @@ def evaluate(archive,by_scope):
             counts['withdrawn']+=int(withdrawn)
             if findings:
                 counts['unresolved_records']+=1
+                if diagnostics is not None:
+                    diagnostics.append({'id':aid if diagnostic.public_id(aid) else None,
+                        'id_sha256':sha(aid.encode('utf-8')),'record_sha256':sha(raw),
+                        'reasons':sorted(scope+':'+reason for scope,reason in findings)})
                 for scope,reason in findings:
                     key=scope+':'+reason
                     reasons[key]=reasons.get(key,0)+1
     require(counts['records']>0,'empty archive records')
     return counts,dict(sorted(reasons.items()))
-def run(commit,archive,expected):
-    require(re.fullmatch(r'[0-9a-f]{40}',commit) is not None and HEX.fullmatch(expected),'invalid identity input')
+def run(commit,archive,expected,diagnostic_file=None):
+    require(re.fullmatch(r'[0-9a-f]{40}',commit) is not None and commit!='0'*40 and HEX.fullmatch(expected),'invalid identity input')
     require(subprocess.check_output(['git','rev-parse','HEAD']).decode().strip()==commit,'checkout mismatch')
     pins={};lock_hashes={}
     for scope,path in LOCKS.items():
@@ -145,7 +150,13 @@ def run(commit,archive,expected):
     with Path(archive).open('rb') as f:
         f.seek(0,2);require(0<f.tell()<=MAX_ZIP,'archive byte cap')
         f.seek(0);require(hashlib.file_digest(f,'sha256').hexdigest()==expected,'archive digest mismatch')
-        f.seek(0);counts,reasons=evaluate(f,pins)
+        diagnostics=[]
+        f.seek(0);counts,reasons=evaluate(f,pins,diagnostics)
+    if diagnostic_file is not None:
+        evidence={'kind':'unresolved-identity-only','commit':commit,'archive_sha256':expected,
+                  'lock_sha256':lock_hashes,'records':counts['records'],
+                  'unresolved':diagnostic.bounded_rows(diagnostics)}
+        with Path(diagnostic_file).open('xb') as out:out.write(diagnostic.packed(evidence)+b'\n')
     state='IDENTITY GUARD HOLD' if reasons else 'IDENTITY GUARD PASS'
     return (f"{state}; commit={commit}; archive-sha256={expected}; root-lock-sha256={lock_hashes['root']}; "
             f"uploader-lock-sha256={lock_hashes['uploader']}; root-pairs={len(pins['root'])}; "
@@ -154,8 +165,9 @@ def run(commit,archive,expected):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--commit',required=True);p.add_argument('--archive',required=True);p.add_argument('--archive-sha256',required=True)
+    p.add_argument('--diagnostic-file',type=Path)
     a=p.parse_args()
-    try:message,code=run(a.commit,a.archive,a.archive_sha256)
+    try:message,code=run(a.commit,a.archive,a.archive_sha256,a.diagnostic_file)
     except (OSError,ValueError,UnicodeError,RuntimeError,RecursionError,zipfile.BadZipFile,subprocess.CalledProcessError):
         message,code='IDENTITY GUARD HOLD (invalid or incomplete input)',2
     print(message)
