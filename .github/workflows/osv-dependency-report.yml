@@ -1,0 +1,118 @@
+name: OSV npm dependency report (advisory)
+on:
+  pull_request:
+    branches: [fork-main]
+    paths:
+      - 'package-lock.json'
+      - 'verification/release-auto-publisher/uploader/package-lock.json'
+      - '.github/workflows/osv-dependency-report.yml'
+      - 'verification/osv-report/run-main.sh'
+      - 'verification/osv-report/check.py'
+      - 'verification/osv-report/push-event.py'
+      - 'verification/osv-report/report.py'
+      - 'verification/osv-report/npm-coverage.py'
+      - 'verification/osv-report/identity-check.py'
+      - 'verification/osv-report/test-npm-coverage.py'
+  push:
+    branches: [fork-main]
+    paths:
+      - 'package-lock.json'
+      - 'verification/release-auto-publisher/uploader/package-lock.json'
+      - '.github/workflows/osv-dependency-report.yml'
+      - 'verification/osv-report/run-main.sh'
+      - 'verification/osv-report/check.py'
+      - 'verification/osv-report/push-event.py'
+      - 'verification/osv-report/report.py'
+      - 'verification/osv-report/npm-coverage.py'
+      - 'verification/osv-report/identity-check.py'
+      - 'verification/osv-report/test-npm-coverage.py'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'push' && format('osv-fork-main-{0}', github.sha) || format('osv-fixture-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  fixture:
+    if: github.repository == 'altsun/manga-translator' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify scope and synthetic coverage controls
+        run: |
+          python3 -B verification/osv-report/check.py
+          python3 -B verification/osv-report/test-npm-coverage.py
+  report:
+    if: github.repository == 'altsun/manga-translator' && github.event_name == 'push' && github.ref == 'refs/heads/fork-main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require exact fork-main push before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          # Exact public push authority: standalone CLI and identical pre-checkout body.
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          MAX_EVENT=4*1024*1024
+
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  if k in out:raise ValueError('duplicate key')
+                  out[k]=v
+              return out
+
+          def reject_constant(value):
+              raise ValueError('non-JSON constant')
+
+          def admitted(env,event):
+              sha=env.get('GITHUB_SHA','')
+              if (env.get('GITHUB_REPOSITORY')!='altsun/manga-translator' or
+                  env.get('GITHUB_REF')!='refs/heads/fork-main' or
+                  env.get('GITHUB_EVENT_NAME')!='push' or
+                  not re.fullmatch(r'[0-9a-f]{40}',sha) or sha=='0'*40 or
+                  not isinstance(event,dict)):return False
+              repo=event.get('repository')
+              if not isinstance(repo,dict):return False
+              owner=repo.get('owner')
+              return (event.get('ref')=='refs/heads/fork-main' and event.get('after')==sha and
+                      event.get('deleted') is False and event.get('forced') is False and
+                      repo.get('full_name')=='altsun/manga-translator' and
+                      type(repo.get('id')) is int and repo['id']==1469579118 and
+                      repo.get('private') is False and repo.get('visibility','public')=='public' and
+                      repo.get('fork') is True and isinstance(owner,dict) and
+                      owner.get('login')=='altsun' and type(owner.get('id')) is int and owner['id']==23631165)
+
+          def main():
+              try:
+                  with Path(os.environ['GITHUB_EVENT_PATH']).open('rb') as f:
+                      raw=f.read(MAX_EVENT+1)
+                  if not 0<len(raw)<=MAX_EVENT:raise ValueError('event size')
+                  event=json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=reject_constant)
+                  if not admitted(os.environ,event):raise ValueError('event identity')
+              except (OSError,KeyError,ValueError,UnicodeError,RecursionError):
+                  print('NOT SCANNED (invalid public push event)')
+                  return 2
+              return 0
+
+          if __name__=='__main__':sys.exit(main())
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify scope and synthetic coverage controls
+        run: |
+          python3 -B verification/osv-report/check.py
+          python3 -B verification/osv-report/test-npm-coverage.py
+      - name: Report both exact tracked npm locks
+        shell: bash
+        run: bash verification/osv-report/run-main.sh
