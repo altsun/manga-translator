@@ -90,13 +90,13 @@
       <input id="threshold" type="range" min="0.1" max="0.9" step="0.05" value="0.4" />
     </label>
     <label class="menu-row" title="Cắt từng vùng rồi OCR riêng — chính xác hơn cho manga" data-i18n-title="cat-tung-vung-roi-ocr-rieng-chinh-xac-ho">
-      <input type="checkbox" id="ocrModeRegion" checked /> OCR theo từng vùng
+      <input type="checkbox" id="ocrModeRegion" checked /> <span data-i18n="ocr-theo-tung-vung">OCR theo từng vùng</span>
     </label>
     <label class="menu-row" title="Sau OCR, so khớp nét chữ gốc để tự chọn font tiếng Việt và độ đậm phù hợp nhất" data-i18n-title="sau-ocr-so-khop-net-chu-goc-de-tu-chon-f">
-      <input type="checkbox" id="autoFontToggle" checked /> Tự chọn font giống bản gốc sau OCR
+      <input type="checkbox" id="autoFontToggle" checked /> <span data-i18n="tu-chon-font-giong-ban-goc-sau-ocr">Tự chọn font giống bản gốc sau OCR</span>
     </label>
     <label class="menu-row" title="Chạy model trên GPU (WebGPU/Metal) — nhanh và mát máy hơn; tự quay về CPU nếu trình duyệt không hỗ trợ" data-i18n-title="chay-model-tren-gpu-webgpu-metal-nhanh-v">
-      <input type="checkbox" id="webgpuToggle" /> Tăng tốc WebGPU (GPU/Metal)
+      <input type="checkbox" id="webgpuToggle" /> <span data-i18n="tang-toc-webgpu-gpu-metal">Tăng tốc WebGPU (GPU/Metal)</span>
     </label>
     <div class="menu-sep"></div>
     <div class="menu-group-label"><i data-lucide="languages"></i><span data-i18n="dich">Dịch</span></div>
@@ -249,10 +249,10 @@
       <div class="zoombar">
         <div class="zone left">
           <label class="inline" title="Hiện nhãn “chữ trong bong bóng…” trên Bản gốc" data-i18n-title="hien-nhan-chu-trong-bong-bong-tren-ban-g">
-            <input type="checkbox" id="showRegionLabels" /> Nhãn bong bóng
+            <input type="checkbox" id="showRegionLabels" /> <span data-i18n="nhan-bong-bong">Nhãn bong bóng</span>
           </label>
           <label class="inline" title="Hiện/ẩn khung vùng trên cả hai ảnh" data-i18n-title="hien-an-khung-vung-tren-ca-hai-anh">
-            <input type="checkbox" id="showBoxes" checked /> Vùng
+            <input type="checkbox" id="showBoxes" checked /> <span data-i18n="vung">Vùng</span>
           </label>
         </div>
         <div class="zone center">
@@ -262,7 +262,7 @@
         </div>
         <div class="zone right">
           <label class="inline" title="Mở khung thứ hai để đối chiếu Bản gốc và Bản dịch" data-i18n-title="mo-khung-thu-hai-de-doi-chieu-ban-goc-va">
-            <input type="checkbox" id="compareToggle" /> Đối chiếu
+            <input type="checkbox" id="compareToggle" /> <span data-i18n="doi-chieu">Đối chiếu</span>
           </label>
         </div>
       </div>
@@ -305,18 +305,15 @@
   <div class="modal hidden" id="urlModal">
     <div class="modal-box">
       <div class="modal-title"><span data-i18n="them-anh-bang-url">Thêm ảnh bằng URL</span></div>
-      <p class="muted">
-        Dán <b><span data-i18n="url-anh-truc-tiep">URL ảnh trực tiếp</span></b> <span data-i18n="hoac-2">hoặc</span> <b><span data-i18n="url-trang-chuong">URL trang chương</span></b> (mỗi dòng một URL). Nếu là trang web,
-        tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.
-      </p>
+      <p class="muted"><span data-i18n="dan-url">Dán</span> <b><span data-i18n="url-anh-truc-tiep">URL ảnh trực tiếp</span></b> <span data-i18n="hoac-2">hoặc</span> <b><span data-i18n="url-trang-chuong">URL trang chương</span></b> <span data-i18n="moi-dong-mot-url-trang-web-doc-qua-jina">(mỗi dòng một URL). Nếu là trang web, tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.</span></p>
       <textarea id="urlInput" spellcheck="false" placeholder="https://example.com/chapter/001.jpg&#10;https://example.com/manga/chapter-36/&#10;https://example.com/chapter/010.jpg"></textarea>
       <label class="inline modal-inline">
         <input type="checkbox" id="urlProxy" />
-        Dùng proxy ảnh (images.weserv.nl) khi host chặn CORS
+        <span data-i18n="dung-proxy-anh-khi-host-chan-cors">Dùng proxy ảnh (images.weserv.nl) khi host chặn CORS</span>
       </label>
       <label class="inline modal-inline">
         <input type="checkbox" id="urlJina" />
-        Đọc URL trang chương bằng Jina Reader (tự trích ảnh)
+        <span data-i18n="doc-url-trang-chuong-bang-jina-reader">Đọc URL trang chương bằng Jina Reader (tự trích ảnh)</span>
       </label>
       <label class="modal-inline modal-key">
         <span><span data-i18n="jina-api-key-tuy-chon-de-tang-gioi-han">Jina API key (tuỳ chọn, để tăng giới hạn)</span></span>
@@ -463,12 +460,7 @@
           <li><span class="hb"><i data-lucide="wand-sparkles"></i><b><span data-i18n="xoa-chu-ai-3">Xoá chữ AI</span></b></span> <span data-i18n="hoac-3">hoặc</span> <span class="hb"><i data-lucide="brush"></i><b><span data-i18n="co-tay-4">Cọ tẩy</span></b></span> <span data-i18n="don-chu-goc-tai-tao-nen-co-the-to-truc-t">— dọn chữ gốc, tái tạo nền. Có thể tô trực tiếp trên bản gốc hoặc bản dịch; nét cọ luôn tác dụng lên ảnh gốc.</span> <span class="hb"><i data-lucide="rotate-ccw"></i></span> <span data-i18n="de-hoan-tac-xoa">để hoàn tác xoá.</span></li>
           <li><span class="hb"><i data-lucide="file-archive"></i><b><span data-i18n="xuat-zip-ca-bo">Xuất ZIP (cả bộ)</span></b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> <span data-i18n="xuat-anh-da-dich-2">— xuất ảnh đã dịch.</span></li>
         </ol>
-        <p class="muted">
-          Mẹo: bật <b><span data-i18n="doi-chieu">Đối chiếu</span></b> <span data-i18n="de-xem-goc-dich-canh-nhau">để xem gốc | dịch cạnh nhau;</span> <b>double-click</b> khung để zoom;
-          <b><span data-i18n="keo-xoay-da-giac">kéo/xoay/đa giác</span></b> <span data-i18n="de-khop-chu">để khớp chữ;</span> <b>K</b> <span data-i18n="giu-nguyen-vung">giữ nguyên vùng;</span> <b>Ctrl/Cmd+Z</b> hoàn tác.
-          Bật <b><span data-i18n="giu-nguyen-trang-2">Giữ nguyên trang</span></b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.
-          Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu <span class="hb"><i data-lucide="ellipsis"></i></span>.
-        </p>
+        <p class="muted"><span data-i18n="meo-bat">Mẹo: bật</span> <b><span data-i18n="doi-chieu">Đối chiếu</span></b> <span data-i18n="de-xem-goc-dich-canh-nhau">để xem gốc | dịch cạnh nhau;</span> <b>double-click</b> <span data-i18n="khung-de-zoom">khung để zoom;</span> <b><span data-i18n="keo-xoay-da-giac">kéo/xoay/đa giác</span></b> <span data-i18n="de-khop-chu">để khớp chữ;</span> <b>K</b> <span data-i18n="giu-nguyen-vung">giữ nguyên vùng;</span> <b>Ctrl/Cmd+Z</b> <span data-i18n="hoan-tac-4">hoàn tác.</span> <span data-i18n="bat">Bật</span> <b><span data-i18n="giu-nguyen-trang-2">Giữ nguyên trang</span></b> <span data-i18n="o-thanh-chuong-de-bo-qua-tu-dong">ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.</span> <span data-i18n="bang-thuat-ngu-bo-nho-dich-o-menu">Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu</span> <span class="hb"><i data-lucide="ellipsis"></i></span>.</p>
       </div>
       <div class="modal-actions"><button id="helpClose" class="primary"><span data-i18n="da-hieu">Đã hiểu</span></button></div>
     </div>
@@ -478,8 +470,8 @@
     <div class="modal-box">
       <div class="modal-title"><span data-i18n="nhap-gemini-api-key">Nhập Gemini API key</span></div>
       <p class="muted">
-        Lấy key miễn phí ở <b>Google AI Studio</b> (aistudio.google.com). Key chỉ lưu trong máy bạn.
-        Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — <b><span data-i18n="khong-can-ocr">không cần OCR</span></b>.
+        <span><span data-i18n="lay-key-mien-phi-o">Lấy key miễn phí ở</span> <b>Google AI Studio</b> <span data-i18n="key-chi-luu-trong-may-ban">(aistudio.google.com). Key chỉ lưu trong máy bạn.</span></span>
+        <span><span data-i18n="gemini-doc-chu-truc-tiep-tu-anh">Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh —</span> <b><span data-i18n="khong-can-ocr">không cần OCR</span></b>.</span>
       </p>
       <input type="password" id="keyInput" placeholder="AIza…" spellcheck="false" />
       <div id="keyStatus" class="modal-status"></div>
