@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "provider": "Google Cloud",
+  "ocr_method": "Cloud Vision DOCUMENT_TEXT_DETECTION",
+  "nmt_method": "Cloud Translation Advanced general/nmt",
+  "source_receipt_sha256": "c944793e66c3e8db730e371dda580ae7498a5658c5f514f823ba9cfcef691ed2",
+  "corpus_sha256": "b0e06614d2565d0aa41704acb0ee61d12cba07104ea8afa9a3d048ec0ca241ba",
+  "started_utc": "2027-01-01T11:39:09.6770643Z",
+  "finished_utc": "2027-01-01T11:39:14.7345934Z",
+  "one_attempt": true,
+  "status": "COMPLETE",
+  "calls": [
+    {
+      "stage": "vision-12",
+      "http": 200,
+      "ms": 1830
+    },
+    {
+      "stage": "nmt-ja",
+      "http": 200,
+      "ms": 447
+    },
+    {
+      "stage": "nmt-ko",
+      "http": 200,
+      "ms": 377
+    },
+    {
+      "stage": "nmt-zh",
+      "http": 200,
+      "ms": 389
+    }
+  ],
+  "ocr": [
+    {
+      "id": "ja1",
+      "lang": "ja",
+      "variant": "clean",
+      "text": "急いで! 電車がもうすぐ来るよ。",
+      "errorCode": 0
+    },
+    {
+      "id": "ja1",
+      "lang": "ja",
+      "variant": "stress",
+      "text": "急いで!電車がもうすぐ来るよ",
+      "errorCode": 0
+    },
+    {
+      "id": "ja2",
+      "lang": "ja",
+      "variant": "clean",
+      "text": "約束を忘れていない。 3時に会おう!",
+      "errorCode": 0
+    },
+    {
+      "id": "ja2",
+      "lang": "ja",
+      "variant": "stress",
+      "text": "約束を忘れていない。3時に会おう-",
+      "errorCode": 0
+    },
+    {
+      "id": "ko1",
+      "lang": "ko",
+      "variant": "clean",
+      "text": "빨리 와! 기차가 곧 도착해.",
+      "errorCode": 0
+    },
+    {
+      "id": "ko1",
+      "lang": "ko",
+      "variant": "stress",
+      "text": "빨리 와! 기차가 곧 도착해.",
+      "errorCode": 0
+    },
+    {
+      "id": "ko2",
+      "lang": "ko",
+      "variant": "clean",
+      "text": "비밀을 말하지 않았어. 3시에 만나자!",
+      "errorCode": 0
+    },
+    {
+      "id": "ko2",
+      "lang": "ko",
+      "variant": "stress",
+      "text": "비밀을 말하지 않았어. 3시에 만나자!",
+      "errorCode": 0
+    },
+    {
+      "id": "zh1",
+      "lang": "zh",
+      "variant": "clean",
+      "text": "快点!火车马上就要到了。",
+      "errorCode": 0
+    },
+    {
+      "id": "zh1",
+      "lang": "zh",
+      "variant": "stress",
+      "text": "快点 ! 火车马上就要到了。",
+      "errorCode": 0
+    },
+    {
+      "id": "zh2",
+      "lang": "zh",
+      "variant": "clean",
+      "text": "我没有忘记约定。三点见!",
+      "errorCode": 0
+    },
+    {
+      "id": "zh2",
+      "lang": "zh",
+      "variant": "stress",
+      "text": "我没有忘记约定。三点见!",
+      "errorCode": 0
+    }
+  ],
+  "nmt": [
+    {
+      "id": "ja1",
+      "lang": "ja",
+      "text": "Nhanh lên! Tàu sắp đến rồi.",
+      "manual_note": "Natural and faithful."
+    },
+    {
+      "id": "ja2",
+      "lang": "ja",
+      "text": "Tôi chưa quên lời hứa của chúng ta đâu. Hẹn gặp nhau lúc 3 giờ nhé!",
+      "manual_note": "Negation, promise and time preserved; adds \"cua chung ta\"/\"our\"."
+    },
+    {
+      "id": "ko1",
+      "lang": "ko",
+      "text": "Nhanh lên! Tàu sắp đến rồi.",
+      "manual_note": "Urgency, train and imminent arrival preserved; loses explicit \"come\"."
+    },
+    {
+      "id": "ko2",
+      "lang": "ko",
+      "text": "Tôi chưa tiết lộ bí mật cho bạn. Hẹn gặp nhau lúc 3 giờ nhé!",
+      "manual_note": "Negation, secret and time preserved; adds \"cho ban\"/\"to you\"."
+    },
+    {
+      "id": "zh1",
+      "lang": "zh",
+      "text": "Nhanh lên! Tàu sắp đến rồi.",
+      "manual_note": "Natural and faithful."
+    },
+    {
+      "id": "zh2",
+      "lang": "zh",
+      "text": "Tôi chưa quên lời hứa của chúng ta đâu. Hẹn gặp lại lúc 3 giờ chiều!",
+      "manual_note": "Negation and 3 o clock preserved; adds \"our\", \"again\", and \"afternoon\" not specified by source."
+    }
+  ],
+  "metrics_claim": {
+    "overall": {
+      "edits": 9,
+      "reference_characters": 170,
+      "images": 12,
+      "cer_percent": 5.29
+    },
+    "ja": {
+      "edits": 5,
+      "reference_characters": 64,
+      "images": 4,
+      "cer_percent": 7.81
+    },
+    "clean": {
+      "edits": 4,
+      "reference_characters": 85,
+      "images": 6,
+      "cer_percent": 4.71
+    },
+    "horizontal": {
+      "edits": 4,
+      "reference_characters": 114,
+      "images": 8,
+      "cer_percent": 3.51
+    },
+    "stress": {
+      "edits": 5,
+      "reference_characters": 85,
+      "images": 6,
+      "cer_percent": 5.88
+    },
+    "vertical": {
+      "edits": 5,
+      "reference_characters": 56,
+      "images": 4,
+      "cer_percent": 8.93
+    },
+    "ko": {
+      "edits": 0,
+      "reference_characters": 58,
+      "images": 4,
+      "cer_percent": 0.0
+    },
+    "zh": {
+      "edits": 4,
+      "reference_characters": 48,
+      "images": 4,
+      "cer_percent": 8.33
+    }
+  },
+  "letters_numbers_exact_claim": 12
+}
