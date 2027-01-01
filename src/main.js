@@ -7116,12 +7116,22 @@ function renderProfileAssistantPane() {
       <button type="button" id="profileRunAssistant" class="primary" ${profileAssistantBusy ? "disabled" : ""}>${profileAssistantBusy ? uiTextIn(null, "ai-dang-soan") : uiTextIn(null, "ai-de-xuat-ho-so")}</button>
     </div>
     <p class="profile-hint">${uiTextIn(null, "can-gemini-api-key-da-nhap-trong-menu")}</p>`;
-  els.profilePane.querySelector("#profileAssistantInstruction")?.addEventListener("input", (e) => {
-    profileAssistantInstructionDraft = e.target.value;
-  });
-  els.profilePane.querySelector("#profileAssistantSamples")?.addEventListener("change", (e) => {
-    profileAssistantSamplesDraft = e.target.checked;
-  });
+  const instructionInput = els.profilePane.querySelector("#profileAssistantInstruction");
+  if (instructionInput) {
+    // The HTML parser drops one leading LF immediately after a <textarea>
+    // start tag, so restore the exact unsaved draft as a DOM property.
+    instructionInput.value = profileAssistantInstructionDraft;
+    instructionInput.addEventListener("input", (e) => {
+      profileAssistantInstructionDraft = e.target.value;
+    });
+  }
+  const samplesInput = els.profilePane.querySelector("#profileAssistantSamples");
+  if (samplesInput) {
+    samplesInput.checked = profileAssistantSamplesDraft;
+    samplesInput.addEventListener("change", (e) => {
+      profileAssistantSamplesDraft = e.target.checked;
+    });
+  }
   els.profilePane.querySelector("#profileRunAssistant")?.addEventListener("click", () => {
     void runProfileAssistant({
       mode: "profile",

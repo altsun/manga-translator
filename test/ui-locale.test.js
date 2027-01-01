@@ -341,16 +341,25 @@ test("batch 2 template placeholders survive translation in both locales", () => 
   }
 });
 
-test("profile assistant draft survives a pane rebuild and resets on reopen", () => {
+test("profile assistant draft survives a pane rebuild, including a leading newline and HTML-sensitive text, and resets on reopen", () => {
   const body = functionBody(main, "renderProfileAssistantPane");
   assert.ok(body.length > 200);
   const listeners = {};
+  let elements = {};
   const pane = {
-    innerHTML: "",
+    _html: "",
+    get innerHTML() { return this._html; },
+    set innerHTML(value) {
+      this._html = value;
+      // Rebuilding the pane replaces its child elements, like the real DOM.
+      elements = {};
+    },
     querySelector(selector) {
       const match = selector.match(/^#(profileAssistantInstruction|profileAssistantSamples|profileRunAssistant)$/);
       if (!match) return null;
-      return {
+      return elements[match[1]] ||= {
+        value: undefined,
+        checked: undefined,
         addEventListener(type, handler) { listeners[match[1] + ":" + type] = handler; },
       };
     },
@@ -369,11 +378,15 @@ test("profile assistant draft survives a pane rebuild and resets on reopen", () 
   context.renderAssistant();
   assert.match(pane.innerHTML, /id="profileAssistantInstruction"[^>]*><\/textarea>/);
   assert.match(pane.innerHTML, /id="profileAssistantSamples" checked\//);
-  listeners["profileAssistantInstruction:input"]({ target: { value: 'Keep <tone> & "syntax"' } });
+  assert.equal(elements.profileAssistantInstruction.value, "");
+  assert.equal(elements.profileAssistantSamples.checked, true);
+  const instruction = '\nKeep <tone> & "syntax"';
+  listeners["profileAssistantInstruction:input"]({ target: { value: instruction } });
   listeners["profileAssistantSamples:change"]({ target: { checked: false } });
   context.renderAssistant();
-  assert.match(pane.innerHTML, />Keep &lt;tone&gt; &amp; &quot;syntax&quot;<\/textarea>/);
-  assert.doesNotMatch(pane.innerHTML, /id="profileAssistantSamples" checked/);
+  assert.ok(pane.innerHTML.includes(">\nKeep &lt;tone&gt; &amp; &quot;syntax&quot;</textarea>"));
+  assert.equal(elements.profileAssistantInstruction.value, instruction);
+  assert.equal(elements.profileAssistantSamples.checked, false);
   const open = functionBody(main, "openProfileModal");
   assert.match(open, /profileAssistantInstructionDraft = ""/);
   assert.match(open, /profileAssistantSamplesDraft = true/);
