@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
+import { runInNewContext } from "node:vm";
+import { escapeHtml } from "../src/util.js";
 import { DEFAULT_UI_LOCALE, UI_I18N_ATTRS, UI_LOCALE_STORAGE_KEY, UI_LOCALES, applyUiLocale, catalogKeys, hasUiKey, missingUiKeys, normalizeUiLocale, readUiLocale, resolveUiLocale, uiText, writeUiLocale } from "../src/ui-locale.js";
 
 const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -337,6 +339,57 @@ test("batch 2 template placeholders survive translation in both locales", () => 
       assert.match(value, /\{0\}/, key + " (" + locale + ") must keep {0}");
     }
   }
+});
+
+test("profile assistant draft survives a pane rebuild, including a leading newline and HTML-sensitive text, and resets on reopen", () => {
+  const body = functionBody(main, "renderProfileAssistantPane");
+  assert.ok(body.length > 200);
+  const listeners = {};
+  let elements = {};
+  const pane = {
+    _html: "",
+    get innerHTML() { return this._html; },
+    set innerHTML(value) {
+      this._html = value;
+      // Rebuilding the pane replaces its child elements, like the real DOM.
+      elements = {};
+    },
+    querySelector(selector) {
+      const match = selector.match(/^#(profileAssistantInstruction|profileAssistantSamples|profileRunAssistant)$/);
+      if (!match) return null;
+      return elements[match[1]] ||= {
+        value: undefined,
+        checked: undefined,
+        addEventListener(type, handler) { listeners[match[1] + ":" + type] = handler; },
+      };
+    },
+  };
+  const context = {
+    els: { profilePane: pane },
+    escapeHtml,
+    uiTextIn: (_, key) => uiText(key, "en"),
+    profileAssistantSummary: "",
+    profileAssistantBusy: false,
+    profileAssistantInstructionDraft: "",
+    profileAssistantSamplesDraft: true,
+    runProfileAssistant: () => {},
+  };
+  runInNewContext(body + "\nthis.renderAssistant = renderProfileAssistantPane;", context);
+  context.renderAssistant();
+  assert.match(pane.innerHTML, /id="profileAssistantInstruction"[^>]*><\/textarea>/);
+  assert.match(pane.innerHTML, /id="profileAssistantSamples" checked\//);
+  assert.equal(elements.profileAssistantInstruction.value, "");
+  assert.equal(elements.profileAssistantSamples.checked, true);
+  const instruction = '\nKeep <tone> & "syntax"';
+  listeners["profileAssistantInstruction:input"]({ target: { value: instruction } });
+  listeners["profileAssistantSamples:change"]({ target: { checked: false } });
+  context.renderAssistant();
+  assert.ok(pane.innerHTML.includes(">\nKeep &lt;tone&gt; &amp; &quot;syntax&quot;</textarea>"));
+  assert.equal(elements.profileAssistantInstruction.value, instruction);
+  assert.equal(elements.profileAssistantSamples.checked, false);
+  const open = functionBody(main, "openProfileModal");
+  assert.match(open, /profileAssistantInstructionDraft = ""/);
+  assert.match(open, /profileAssistantSamplesDraft = true/);
 });
 
 test("applying a locale also refreshes the labels and panels that bypass data-i18n", () => {

@@ -6667,6 +6667,8 @@ let profileDraft = null;
 let profileActiveTab = "style";
 let profileAssistantSummary = "";
 let profileAssistantBusy = false;
+let profileAssistantInstructionDraft = "";
+let profileAssistantSamplesDraft = true;
 
 function chapterNumberFor(chapter, index = state.chapters.indexOf(chapter)) {
   if (!chapter) return null;
@@ -7107,13 +7109,29 @@ function renderProfileAssistantPane() {
     <p class="profile-hint">${uiTextIn(null, "ai-chi-tao-hoac-sua-ban-nhap-ho-so")}</p>
     ${profileAssistantSummary ? `<div class="profile-warning-box"><b>${uiTextIn(null, "de-xuat-ai-da-nap-vao-ban-nhap")}</b><br/>${escapeHtml(profileAssistantSummary)}</div>` : ""}
     <label>${uiTextIn(null, "yeu-cau-bang-ngon-ngu-tu-nhien")}
-      <textarea id="profileAssistantInstruction" placeholder="${uiTextIn(null, "vi-du-them-hung-va-lan-la-hoc-sinh-cung-lop")}"></textarea>
+      <textarea id="profileAssistantInstruction" placeholder="${uiTextIn(null, "vi-du-them-hung-va-lan-la-hoc-sinh-cung-lop")}">${escapeHtml(profileAssistantInstructionDraft)}</textarea>
     </label>
-    <label class="inline"><input type="checkbox" id="profileAssistantSamples" checked/> ${uiTextIn(null, "gui-kem-chu-goc-ban-dich-cua-chuong-dang-mo-lam-bang-chung")}</label>
+    <label class="inline"><input type="checkbox" id="profileAssistantSamples" ${profileAssistantSamplesDraft ? "checked" : ""}/> ${uiTextIn(null, "gui-kem-chu-goc-ban-dich-cua-chuong-dang-mo-lam-bang-chung")}</label>
     <div class="region-actions">
       <button type="button" id="profileRunAssistant" class="primary" ${profileAssistantBusy ? "disabled" : ""}>${profileAssistantBusy ? uiTextIn(null, "ai-dang-soan") : uiTextIn(null, "ai-de-xuat-ho-so")}</button>
     </div>
     <p class="profile-hint">${uiTextIn(null, "can-gemini-api-key-da-nhap-trong-menu")}</p>`;
+  const instructionInput = els.profilePane.querySelector("#profileAssistantInstruction");
+  if (instructionInput) {
+    // The HTML parser drops one leading LF immediately after a <textarea>
+    // start tag, so restore the exact unsaved draft as a DOM property.
+    instructionInput.value = profileAssistantInstructionDraft;
+    instructionInput.addEventListener("input", (e) => {
+      profileAssistantInstructionDraft = e.target.value;
+    });
+  }
+  const samplesInput = els.profilePane.querySelector("#profileAssistantSamples");
+  if (samplesInput) {
+    samplesInput.checked = profileAssistantSamplesDraft;
+    samplesInput.addEventListener("change", (e) => {
+      profileAssistantSamplesDraft = e.target.checked;
+    });
+  }
   els.profilePane.querySelector("#profileRunAssistant")?.addEventListener("click", () => {
     void runProfileAssistant({
       mode: "profile",
@@ -7172,6 +7190,8 @@ function openProfileModal(tab = null) {
   if (!profileDraft) profileDraft = normalizeTranslationProfile(state.translationProfile);
   if (tab) profileActiveTab = tab;
   profileAssistantSummary = "";
+  profileAssistantInstructionDraft = "";
+  profileAssistantSamplesDraft = true;
   setProfileStatus(uiTextIn(null, "dang-chinh-ban-nhap-ho-so-2"));
   els.profileModal?.classList.remove("hidden");
   renderProfileModal();
