@@ -305,7 +305,7 @@
   <div class="modal hidden" id="urlModal">
     <div class="modal-box">
       <div class="modal-title"><span data-i18n="them-anh-bang-url">Thêm ảnh bằng URL</span></div>
-      <p class="muted" data-i18n-html="dan-url-anh-hoac-url-trang-chuong-2">Dán <b>URL ảnh trực tiếp</b> hoặc <b>URL trang chương</b> (mỗi dòng một URL). Nếu là trang web, tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.</p>
+      <p class="muted"><span data-i18n="dan-url">Dán</span> <b><span data-i18n="url-anh-truc-tiep">URL ảnh trực tiếp</span></b> <span data-i18n="hoac-2">hoặc</span> <b><span data-i18n="url-trang-chuong">URL trang chương</span></b> <span data-i18n="moi-dong-mot-url-trang-web-doc-qua-jina">(mỗi dòng một URL). Nếu là trang web, tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.</span></p>
       <textarea id="urlInput" spellcheck="false" placeholder="https://example.com/chapter/001.jpg&#10;https://example.com/manga/chapter-36/&#10;https://example.com/chapter/010.jpg"></textarea>
       <label class="inline modal-inline">
         <input type="checkbox" id="urlProxy" />
@@ -460,7 +460,7 @@
           <li><span class="hb"><i data-lucide="wand-sparkles"></i><b><span data-i18n="xoa-chu-ai-3">Xoá chữ AI</span></b></span> <span data-i18n="hoac-3">hoặc</span> <span class="hb"><i data-lucide="brush"></i><b><span data-i18n="co-tay-4">Cọ tẩy</span></b></span> <span data-i18n="don-chu-goc-tai-tao-nen-co-the-to-truc-t">— dọn chữ gốc, tái tạo nền. Có thể tô trực tiếp trên bản gốc hoặc bản dịch; nét cọ luôn tác dụng lên ảnh gốc.</span> <span class="hb"><i data-lucide="rotate-ccw"></i></span> <span data-i18n="de-hoan-tac-xoa">để hoàn tác xoá.</span></li>
           <li><span class="hb"><i data-lucide="file-archive"></i><b><span data-i18n="xuat-zip-ca-bo">Xuất ZIP (cả bộ)</span></b></span> trong menu <span class="hb"><i data-lucide="ellipsis"></i></span> <span data-i18n="xuat-anh-da-dich-2">— xuất ảnh đã dịch.</span></li>
         </ol>
-        <p class="muted" data-i18n-html="meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau">Mẹo: bật <b>Đối chiếu</b> để xem gốc | dịch cạnh nhau; <b>double-click</b> khung để zoom; <b>kéo/xoay/đa giác</b> để khớp chữ; <b>K</b> giữ nguyên vùng; <b>Ctrl/Cmd+Z</b> hoàn tác. Bật <b>Giữ nguyên trang</b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ. Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu <span class="hb"><i data-lucide="ellipsis"></i></span>.</p>
+        <p class="muted"><span data-i18n="meo-bat">Mẹo: bật</span> <b><span data-i18n="doi-chieu">Đối chiếu</span></b> <span data-i18n="de-xem-goc-dich-canh-nhau">để xem gốc | dịch cạnh nhau;</span> <b>double-click</b> <span data-i18n="khung-de-zoom">khung để zoom;</span> <b><span data-i18n="keo-xoay-da-giac">kéo/xoay/đa giác</span></b> <span data-i18n="de-khop-chu">để khớp chữ;</span> <b>K</b> <span data-i18n="giu-nguyen-vung">giữ nguyên vùng;</span> <b>Ctrl/Cmd+Z</b> <span data-i18n="hoan-tac-4">hoàn tác.</span> <span data-i18n="bat">Bật</span> <b><span data-i18n="giu-nguyen-trang-2">Giữ nguyên trang</span></b> <span data-i18n="o-thanh-chuong-de-bo-qua-tu-dong">ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.</span> <span data-i18n="bang-thuat-ngu-bo-nho-dich-o-menu">Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu</span> <span class="hb"><i data-lucide="ellipsis"></i></span>.</p>
       </div>
       <div class="modal-actions"><button id="helpClose" class="primary"><span data-i18n="da-hieu">Đã hiểu</span></button></div>
     </div>
@@ -470,8 +470,8 @@
     <div class="modal-box">
       <div class="modal-title"><span data-i18n="nhap-gemini-api-key">Nhập Gemini API key</span></div>
       <p class="muted">
-        <span data-i18n-html="lay-key-mien-phi-o-google-ai-studio">Lấy key miễn phí ở <b>Google AI Studio</b> (aistudio.google.com). Key chỉ lưu trong máy bạn.</span>
-        <span data-i18n-html="gemini-doc-chu-truc-tiep-tu-anh">Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — <b>không cần OCR</b>.</span>
+        <span><span data-i18n="lay-key-mien-phi-o">Lấy key miễn phí ở</span> <b>Google AI Studio</b> <span data-i18n="key-chi-luu-trong-may-ban">(aistudio.google.com). Key chỉ lưu trong máy bạn.</span></span>
+        <span><span data-i18n="gemini-doc-chu-truc-tiep-tu-anh">Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh —</span> <b><span data-i18n="khong-can-ocr">không cần OCR</span></b>.</span>
       </p>
       <input type="password" id="keyInput" placeholder="AIza…" spellcheck="false" />
       <div id="keyStatus" class="modal-status"></div>

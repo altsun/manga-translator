@@ -406,44 +406,24 @@ test("applying a locale also refreshes the labels and panels that bypass data-i1
   assert.match(labels, /uiTextIn\(null, "lam-lai"\)/);
 });
 
-// Batch 3: sentences whose markup is part of the sentence (bold/link spans)
-// are authored as HTML in both catalogs through data-i18n-html. Everything
-// else must stay plain textContent so a catalog value can never inject markup
-// into a text node.
-test("batch 3: data-i18n-html writes markup, data-i18n keeps writing plain text", () => {
-  const htmlEl = {
-    key: "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau",
-    innerHTML: "",
-    textContent: "",
-    getAttribute(name) { return name === "data-i18n-html" ? this.key : null; },
-  };
-  const textEl = {
-    key: "hoan-tac",
-    textContent: "",
-    getAttribute(name) { return name === "data-i18n" ? this.key : null; },
-  };
-  const doc = {
-    documentElement: { lang: "vi" },
-    querySelectorAll(selector) {
-      if (selector === "[data-i18n]") return [textEl];
-      if (selector === "[data-i18n-html]") return [htmlEl];
-      return [];
-    },
-  };
-  assert.equal(applyUiLocale(doc, "en"), "en");
-  assert.equal(textEl.textContent, uiText("hoan-tac", "en"));
-  assert.ok(htmlEl.innerHTML.includes("<b>"), "HTML entry must keep its markup");
-  assert.ok(!htmlEl.innerHTML.includes("Mẹo"), "HTML entry must be the English translation");
-  applyUiLocale(doc, "vi");
-  assert.ok(htmlEl.innerHTML.includes("Mẹo"), "Vietnamese HTML entry must come back");
-});
-
-test("batch 3: every data-i18n-html key resolves in both catalogs", () => {
-  const keys = [...html.matchAll(/data-i18n-html="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(keys.length >= 3, "expected the migrated markup sentences");
-  for (const key of keys) {
-    assert.ok(hasUiKey("vi", key), "vi catalog missing " + key);
-    assert.ok(hasUiKey("en", key), "en catalog missing " + key);
+// Batch 3: sentences that wrap part of themselves in bold markup are built
+// from per-fragment catalog entries, so applyUiLocale keeps writing plain
+// textContent only (no catalog value is ever interpreted as HTML).
+test("batch 3: catalogue values are applied as plain text, never as markup", () => {
+  const source = fs.readFileSync(new URL("../src/ui-locale.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /innerHTML/, "locale application must not write HTML");
+  assert.doesNotMatch(html, /data-i18n-html/, "markup must not be stored in catalog values");
+  const parts = [
+    "dan-url", "moi-dong-mot-url-trang-web-doc-qua-jina", "meo-bat", "khung-de-zoom",
+    "hoan-tac-4", "bat", "o-thanh-chuong-de-bo-qua-tu-dong", "lay-key-mien-phi-o",
+    "key-chi-luu-trong-may-ban", "gemini-doc-chu-truc-tiep-tu-anh",
+  ];
+  for (const key of parts) {
+    for (const locale of ["vi", "en"]) {
+      const value = uiText(key, locale);
+      assert.notEqual(value, key, key + " missing in " + locale);
+      assert.doesNotMatch(value, /<[a-z/]|&amp;/, key + " (" + locale + ") must be plain text");
+    }
     assert.notEqual(uiText(key, "en"), uiText(key, "vi"), key + " must be translated");
   }
 });
@@ -499,10 +479,7 @@ test("batch 3: static Vietnamese text in index.html is marked for translation", 
 test("batch 3: new labels exist in both catalogs with distinct translations", () => {
   const keys = [
     "ocr-theo-tung-vung", "tu-chon-font-giong-ban-goc-sau-ocr", "tang-toc-webgpu-gpu-metal",
-    "nhan-bong-bong", "dung-proxy-anh-khi-host-chan-cors",
-    "doc-url-trang-chuong-bang-jina-reader", "lay-key-mien-phi-o-google-ai-studio",
-    "gemini-doc-chu-truc-tiep-tu-anh", "dan-url-anh-hoac-url-trang-chuong-2",
-    "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau", "bat-giu-nguyen-trang-de-bo-qua-tu-dong",
+    "nhan-bong-bong", "dung-proxy-anh-khi-host-chan-cors", "doc-url-trang-chuong-bang-jina-reader",
     "bang-thuat-ngu-bo-nho-dich-o-menu",
   ];
   for (const key of keys) {
