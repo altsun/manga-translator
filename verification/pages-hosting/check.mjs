@@ -301,10 +301,12 @@ try {
   const readId = () => readFileSync(join(revisions, '.hosting-dist', 'src', 'build-info.js'), 'utf8');
   const editorSource = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
   const wireStart = editorSource.indexOf('function wire() {');
-  const nextSection = editorSource.indexOf('  const isMac', wireStart);
-  assert.ok(wireStart >= 0 && nextSection > wireStart, 'Missing menu setup in editor');
+  const menuStart = editorSource.indexOf('  if (els.appVersion)', wireStart);
+  const menuEnd = editorSource.indexOf('  refreshHistoryLabels();', menuStart);
+  assert.ok(wireStart >= 0 && menuStart > wireStart && menuEnd > menuStart,
+    'Missing menu setup in editor');
   const renderLabels = new Function('els', 'APP_VERSION', 'BUILD_COMMIT',
-    editorSource.slice(wireStart + 'function wire() {'.length, nextSection));
+    editorSource.slice(menuStart, menuEnd));
   const renderedLabel = (build) => {
     const els = { appVersion: {}, menuVersion: {} };
     renderLabels(els, '1.2.3', build);
