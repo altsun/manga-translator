@@ -122,16 +122,66 @@ function scenario(options={}) {
   };
   return {input,fixture,calls,writes:()=>writes,reads:()=>reads};
 }
+// Independent literal fixture oracle. Each parsed, canonical URL must
+// exactly equal one of the fixture's known method/origin/path/query tuples;
+// an unrelated or lookalike host is not allowed, even on a HOLD result.
+const routeTable=new Map([
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/git/ref/tags/mana-mt-upload-rehearsal-20270101-01",""],"tag"],
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/releases/1001",""],"draft"],
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/releases/1001/assets","?per_page=100"],"assets"],
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/releases","?per_page=100&page=1"],"census"],
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/releases/assets/2001",""],"binary"],
+  [["GET","https://api.github.com","/repos/altsun/manga-translator/releases/assets/2002",""],"binary"],
+  [["GET","https://objects.githubusercontent.com","/synthetic/2001",""],"signed-download"],
+  [["POST","https://uploads.github.com","/repos/altsun/manga-translator/releases/1001/assets","?name=synthetic-upload-rehearsal-marker.json"],"upload"],
+].map(([tuple,role])=>[JSON.stringify(tuple),role]));
+function routeOf({url,method}){
+  if(typeof url!=="string")return null;
+  try{
+    const u=new URL(url);
+    if(u.protocol!=="https:"||u.username||u.password||u.port||u.hash||u.href!==url)return null;
+    return routeTable.get(JSON.stringify([method,u.origin,u.pathname,u.search]))??null;
+  }catch{return null;}
+}
+function checkRouteOracle(route){
+  const known=[
+    ["GET","https://api.github.com/repos/altsun/manga-translator/releases/1001","draft"],
+    ["GET","https://api.github.com/repos/altsun/manga-translator/releases/assets/2001","binary"],
+    ["GET","https://objects.githubusercontent.com/synthetic/2001","signed-download"],
+    ["POST","https://uploads.github.com/repos/altsun/manga-translator/releases/1001/assets?name=synthetic-upload-rehearsal-marker.json","upload"],
+  ];
+  const forbidden=[
+    ["GET","not-a-url"],
+    ["GET","https://api.github.com.example.invalid/repos/altsun/manga-translator/releases/1001"],
+    ["GET","https://api.github.com@other.invalid/repos/altsun/manga-translator/releases/1001"],
+    ["GET","https://example.invalid/repos/altsun/manga-translator/releases/1001"],
+    ["GET","https://api.github.com/repos/altsun/manga-translator/releases/1002"],
+    ["GET","https://api.github.com/repos/altsun/manga-translator/releases/1001?unexpected=1"],
+    ["GET","http://api.github.com/repos/altsun/manga-translator/releases/1001"],
+    ["GET","https://api.github.com:443/repos/altsun/manga-translator/releases/1001"],
+    ["GET","https://api.github.com/repos/altsun/manga-translator/releases/1001#fragment"],
+    ["POST","https://api.github.com/repos/altsun/manga-translator/releases/1001"],
+    ["POST","https://uploads.github.com/repos/altsun/manga-translator/releases/1001/assets?name=manga-static.tar"],
+    ["GET","https://objects.githubusercontent.com.example.invalid/synthetic/2001"],
+  ];
+  for(const [method,url,role] of known)assert.equal(route({url,method}),role);
+  for(const [method,url] of forbidden)assert.equal(route({url,method}),null);
+  return {positive:known.length,negative:forbidden.length};
+}
+const routeControls=checkRouteOracle(routeOf);
+// Independent negative control: a permissive route decision must be
+// rejected by the same literal oracle.
+assert.throws(()=>checkRouteOracle(call=>routeOf(call)??"accepted"),assert.AssertionError);
 async function exercise(run,options,status,writes){
   const f=scenario(options);
   const r=await run(f.input,f.fixture);
   assert.equal(r.status,status);assert.equal(r.writes,writes);assert.equal(f.writes(),writes);
   assert.equal(r.hostedAuthority,false);assert.equal(r.publicationApproved,false);assert.equal(r.syntheticOnly,true);
-  assert.ok(f.calls.every(x=>(x.method==="GET"||x.method==="POST")&&!x.url.startsWith("https://example.invalid")));
-  assert.ok(f.calls.filter(x=>x.url.includes("/releases/assets/")).every(x=>x.method==="GET"&&x.accept==="application/octet-stream"));
+  assert.ok(f.calls.every(x=>routeOf(x)!==null));
+  assert.ok(f.calls.filter(x=>routeOf(x)==="binary").every(x=>x.method==="GET"&&x.accept==="application/octet-stream"));
   if(options.negotiationRefused||options.direct200){
     assert.equal(r.phase,"verify");
-    assert.equal(f.calls.filter(x=>x.url.includes("/releases/assets/")).length,1);
+    assert.equal(f.calls.filter(x=>routeOf(x)==="binary").length,1);
     assert.equal(f.reads(),0);
   }
   return f;
@@ -217,5 +267,5 @@ for(const [needle,replacement] of mutants){
   catch(e){assert.ok(e instanceof assert.AssertionError);killed++;continue;}
   console.log("surviving mutation",needle);
 }
-console.log(JSON.stringify({worlds:512,admitted:1,FP:0,FN:0,controls,mutants:mutants.length,killed,actualProviderCalls:0,hostedAuthority:false}));
+console.log(JSON.stringify({worlds:512,admitted:1,FP:0,FN:0,controls,mutants:mutants.length,killed,actualProviderCalls:0,hostedAuthority:false,routeControls,routeNegativeControl:1}));
 assert.equal(killed,mutants.length);

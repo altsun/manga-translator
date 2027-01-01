@@ -154,3 +154,30 @@ Corrected V2 native Windows and WSL Node24.22.3: 512 bounded worlds,
 one admitted, FP/FN 0/0, 48 controls, 39/39 source omission mutants.
 Prior production source, admission guards and active workflow remain
 byte-identical. No real provider call or live authority.
+
+## V3 exact fixture-route oracle correction
+
+On PR #131 HEAD c2e8398c988b45a342a13b76a8b1851aa21a67ed, stored
+CodeQL JavaScript/TypeScript analysis 2524795398 reported alert #16
+(js/incomplete-url-substring-sanitization) on the test-only URL predicate.
+The historical negative-prefix predicate admitted an unrelated decoy host
+because it only rejected one example.invalid prefix. This was not a
+production request path, but it weakened the independent fixture oracle.
+
+The oracle now parses each URL, rejects malformed/noncanonical forms,
+credentials, fragment, non-HTTPS or explicit port, and requires an exact
+literal independent method/origin/path/query tuple for the specific
+synthetic fixture routes. Binary read classification also uses the exact
+route role instead of a substring. Four literal route positive controls
+and twelve negative controls cover lookalike/decoy hosts, misleading
+userinfo, malformed URL, wrong ID, unexpected query, wrong scheme,
+explicit default port, fragment, wrong method and wrong asset name.
+The permissive route negative control is rejected. The original
+controller source and its bounded admission/transport mutants are
+unchanged. No new scanner execution, dismissal or provider operation.
+
+Corrected V3 native Windows and WSL Node 24.22.3: all 512 worlds, FP/FN
+0/0, 48 transaction controls, 39/39 actual controller omission mutants,
+4 route positives and 12 route negatives plus the permissive negative
+control pass. The local result does not establish hosted CodeQL clearance;
+that must come from normal exact-head CI after separately approved push.
