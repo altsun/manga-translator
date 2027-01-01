@@ -119,64 +119,68 @@ def main(argv: list[str] | None = None) -> int:
     ):
         fail("bridge workflow_run list is malformed")
     canonical_path = args.canonical_profile
-    if canonical_path is None and (root / CANONICAL).exists():
+    if canonical_path is None:
         canonical_path = root / CANONICAL
-    canonical_digest = None
-    if canonical_path is not None:
-        try:
-            canonical = json.loads(blob(root, str(CANONICAL)).decode("utf-8")) if canonical_path == root / CANONICAL else json.loads(canonical_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-            fail(f"canonical profile is unreadable: {error}")
-        if not isinstance(canonical, dict) or canonical.get("schema_version") != 1:
-            fail("canonical profile schema_version is not 1")
-        if canonical.get("repository") != repository:
-            fail("canonical and local profile repositories differ")
-        required = canonical.get("required_workflows")
-        if not isinstance(required, list) or not required:
-            fail("canonical mandatory workflow inventory is empty")
-        required_names = {
-            item.get("name")
-            for item in required
-            if isinstance(item, dict) and isinstance(item.get("name"), str)
-        }
-        if not required_names.issubset(set(bridge_workflows)):
-            fail("bridge workflow_run list omits one or more required workflow names")
-        canonical_jobs: dict[str, set[str]] = {}
-        checked_files: list[str] = []
-        for item in required:
-            if not isinstance(item, dict):
-                fail("canonical required workflow is malformed")
-            path = item.get("path")
-            jobs = item.get("required_jobs")
-            digest = item.get("file_sha256")
-            if (
-                not isinstance(path, str)
-                or not isinstance(jobs, list)
-                or not jobs
-                or not isinstance(digest, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", digest)
-            ):
-                fail("canonical required workflow has an invalid identity or job list")
-            actual = hashlib.sha256(blob(root, path)).hexdigest()
-            if actual != digest:
-                fail(f"workflow file digest drifted for {path}")
-            canonical_jobs[path] = set(jobs)
-            checked_files.append(path)
-        local_by_path: dict[str, set[str]] = {}
-        for item in local_jobs:
-            if not isinstance(item, dict):
-                fail("local required job is malformed")
-            path = item.get("workflow_path")
-            name = item.get("name")
-            if not isinstance(path, str) or not isinstance(name, str):
-                fail("local required job is missing workflow_path or name")
-            local_by_path.setdefault(path, set()).add(name)
-        for path, jobs in canonical_jobs.items():
-            if not jobs.issubset(local_by_path.get(path, set())):
-                fail(f"local profile removes canonical jobs for {path}")
-        canonical_digest = hashlib.sha256(
-            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+    try:
+        canonical = json.loads(blob(root, str(CANONICAL)).decode("utf-8")) if canonical_path == root / CANONICAL else json.loads(canonical_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        if args.canonical_profile is None:
+            fail(
+                "canonical profile is required for a successful integrity check; "
+                "pass --canonical-profile or provide .github/merge-gate/canonical-profile.v1.json "
+                f"({error})"
+            )
+        fail(f"canonical profile is unreadable: {error}")
+    if not isinstance(canonical, dict) or canonical.get("schema_version") != 1:
+        fail("canonical profile schema_version is not 1")
+    if canonical.get("repository") != repository:
+        fail("canonical and local profile repositories differ")
+    required = canonical.get("required_workflows")
+    if not isinstance(required, list) or not required:
+        fail("canonical mandatory workflow inventory is empty")
+    required_names = {
+        item.get("name")
+        for item in required
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    if not required_names.issubset(set(bridge_workflows)):
+        fail("bridge workflow_run list omits one or more required workflow names")
+    canonical_jobs: dict[str, set[str]] = {}
+    checked_files: list[str] = []
+    for item in required:
+        if not isinstance(item, dict):
+            fail("canonical required workflow is malformed")
+        path = item.get("path")
+        jobs = item.get("required_jobs")
+        digest = item.get("file_sha256")
+        if (
+            not isinstance(path, str)
+            or not isinstance(jobs, list)
+            or not jobs
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        ):
+            fail("canonical required workflow has an invalid identity or job list")
+        actual = hashlib.sha256(blob(root, path)).hexdigest()
+        if actual != digest:
+            fail(f"workflow file digest drifted for {path}")
+        canonical_jobs[path] = set(jobs)
+        checked_files.append(path)
+    local_by_path: dict[str, set[str]] = {}
+    for item in local_jobs:
+        if not isinstance(item, dict):
+            fail("local required job is malformed")
+        path = item.get("workflow_path")
+        name = item.get("name")
+        if not isinstance(path, str) or not isinstance(name, str):
+            fail("local required job is missing workflow_path or name")
+        local_by_path.setdefault(path, set()).add(name)
+    for path, jobs in canonical_jobs.items():
+        if not jobs.issubset(local_by_path.get(path, set())):
+            fail(f"local profile removes canonical jobs for {path}")
+    canonical_digest = hashlib.sha256(
+        json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     output: dict[str, Any] = {
         "schema_version": 1,
         "ok": True,
