@@ -183,6 +183,8 @@ try {
     readFileSync(new URL('../../scripts/vendor-assets.mjs', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'src', 'browser-deps.js'),
     readFileSync(new URL('../../src/browser-deps.js', import.meta.url), 'utf8'));
+  writeFileSync(join(real, 'src', 'ui-locale.js'),
+    readFileSync(new URL('../../src/ui-locale.js', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'package.json'), '{"type":"module"}');
   vendorFixture(real);
 

@@ -307,19 +307,19 @@ export function profileValidationErrors(profile) {
   const characterIds = new Set(normalized.characters.map((item) => item.id));
   for (const rule of normalized.addressRules) {
     if (rule.startChapter != null && rule.endChapter != null && rule.startChapter > rule.endChapter) {
-      errors.push(uiTemplateCanonical("quy-tac-0-chuong-bat-dau-lon-hon-chuong-ket-thuc", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-chuong-bat-dau-lon-hon-chuong-ket-thuc", rule.label || rule.id));
     }
     if (rule.speakerId && !characterIds.has(rule.speakerId)) {
-      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-noi", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-noi", rule.label || rule.id));
     }
     if (rule.listenerId && !characterIds.has(rule.listenerId)) {
-      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-nghe", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-nghe", rule.label || rule.id));
     }
     if (!rule.selfTerm && !rule.addressTerm) {
-      errors.push(uiTemplateCanonical("quy-tac-0-can-it-nhat-mot-cach-tu-xung-hoac-goi-", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-0-can-it-nhat-mot-cach-tu-xung-hoac-goi-", rule.label || rule.id));
     }
     if (rule.enforcement === "locked" && (!rule.selfTerm || !rule.addressTerm)) {
-      errors.push(uiTemplateCanonical("quy-tac-khoa-cung-0-can-du-ca-tu-xung-va-cach-go", undefined, rule.label || rule.id));
+      errors.push(uiTemplateCanonical("quy-tac-khoa-cung-0-can-du-ca-tu-xung-va-cach-go", rule.label || rule.id));
     }
   }
   for (let i = 0; i < normalized.addressRules.length; i++) {
@@ -332,7 +332,7 @@ export function profileValidationErrors(profile) {
       const sameTarget = a.speakerId === b.speakerId && a.listenerId === b.listenerId &&
         a.listenerGroup === b.listenerGroup;
       if (sameTarget) {
-        errors.push(uiTemplateCanonical("hai-quy-tac-cung-pham-vi-dang-chong-lan-0-va-1", undefined, a.label || a.id, b.label || b.id));
+        errors.push(uiTemplateCanonical("hai-quy-tac-cung-pham-vi-dang-chong-lan-0-va-1", a.label || a.id, b.label || b.id));
       }
     }
   }
@@ -363,7 +363,7 @@ export function validateRegionTranslation({
       warnings.push({
         code: "locked-glossary",
         ruleId: entry.src,
-        message: uiTemplateCanonical("thuat-ngu-khoa-cung-0-phai-dung-1", undefined, entry.src, entry.dst),
+        message: uiTemplateCanonical("thuat-ngu-khoa-cung-0-phai-dung-1", entry.src, entry.dst),
       });
     }
   }
@@ -376,7 +376,7 @@ export function validateRegionTranslation({
     warnings.push({
       code: "address-conflict",
       ruleId: "",
-      get message() { return uiTextIn(null, "nhieu-quy-tac-xung-ho-cung-do-cu-the-dang-chong-"); },
+      message: uiTextCanonical("nhieu-quy-tac-xung-ho-cung-do-cu-the-dang-chong-"),
     });
   } else if (resolved.rule?.enforcement === "locked") {
     const allowedSelf = declaredTerms(resolved.rule.selfTerm);
@@ -394,13 +394,13 @@ export function validateRegionTranslation({
           warnings.push({
             code: `unverified-address-${role}`,
             ruleId: resolved.rule.id,
-            message: uiTemplateCanonical("chua-xac-minh-cach-0-sau-khi-sua-ban-dich", undefined, label),
+            message: uiTemplateCanonical("chua-xac-minh-cach-0-sau-khi-sua-ban-dich", label),
           });
         } else if (status === "explicit" && !allowed.some((value) => exact(value) === exact(term))) {
           warnings.push({
             code: `locked-address-${role}`,
             ruleId: resolved.rule.id,
-            message: uiTemplateCanonical("cach-0-1-trai-quy-tac-khoa-cung-2", undefined, label, term, allowed.join(" / ")),
+            message: uiTemplateCanonical("cach-0-1-trai-quy-tac-khoa-cung-2", label, term, allowed.join(" / ")),
           });
         }
       }
@@ -411,14 +411,14 @@ export function validateRegionTranslation({
         warnings.push({
           code: "locked-address-self",
           ruleId: resolved.rule.id,
-          message: uiTemplateCanonical("cach-tu-xung-0-trai-quy-tac-khoa-cung-1", undefined, usedSelf, allowedSelf.join(" / ")),
+          message: uiTemplateCanonical("cach-tu-xung-0-trai-quy-tac-khoa-cung-1", usedSelf, allowedSelf.join(" / ")),
         });
       }
       if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
         warnings.push({
           code: "locked-address-listener",
           ruleId: resolved.rule.id,
-          message: uiTemplateCanonical("cach-goi-0-trai-quy-tac-khoa-cung-1", undefined, usedAddress, allowedAddress.join(" / ")),
+          message: uiTemplateCanonical("cach-goi-0-trai-quy-tac-khoa-cung-1", usedAddress, allowedAddress.join(" / ")),
         });
       }
     }

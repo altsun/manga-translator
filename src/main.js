@@ -364,7 +364,12 @@ function refreshIcons() {
 function applyUiLocaleSelection(locale) {
   const resolved = applyUiLocale(document, locale);
   if (els.uiLocale) els.uiLocale.value = resolved;
-  if (els.btnTheme) applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  renderThemeLabel(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  refreshChapterLocale();
+  refreshPageKeepLabels();
+  updatePageInfo();
+  const fit = els.zoomSelect?.querySelector('option[value="fit"]');
+  if (fit) fit.textContent = uiTextIn(null, "vua-khung-3");
   return resolved;
 }
 
@@ -388,6 +393,10 @@ function applyTheme(mode) {
   } catch {
     /* ignore */
   }
+  renderThemeLabel(next);
+}
+
+function renderThemeLabel(next) {
   if (els.btnTheme) {
     els.btnTheme.innerHTML =
       next === "dark"
@@ -1340,7 +1349,34 @@ function chapterProgressLabel(chapter) {
     if (missing) return uiTemplate("0-1-trang-thieu-2", undefined, total - missing, total, missing);
     return uiTemplate("0-trang-da-du", undefined, total);
   }
-  return `${chapterPageCount(chapter)} trang`;
+  return uiTemplate("0-trang", undefined, chapterPageCount(chapter));
+}
+
+function chapterOptionLabel(chapter, index) {
+  const prefix = chapter.kind === "reader" ? "Reader" : uiTextIn(null, "nhap-tay");
+  const missing = chapterMissingCount(chapter);
+  return chapter.kind === "reader" && missing
+    ? uiTemplate("0-1-thieu-2", undefined, prefix, chapterLabel(chapter, index), missing)
+    : uiTemplate("0-1", undefined, prefix, chapterLabel(chapter, index));
+}
+
+function refreshChapterLocale() {
+  const chapters = state.chapters || [];
+  for (const select of [els.chapterSelect, els.chapterSelectMain]) {
+    if (!select) continue;
+    for (const option of select.options) {
+      const index = chapters.findIndex((chapter) => chapter.id === option.value);
+      if (index >= 0) option.textContent = chapterOptionLabel(chapters[index], index);
+    }
+  }
+  const chapter = activeChapter(state);
+  if (els.chapterStatus) {
+    els.chapterStatus.textContent = chapter
+      ? chapters.length > 1
+        ? uiTemplate("0-1-2-chuong", undefined, chapterProgressLabel(chapter), chapters.indexOf(chapter) + 1, chapters.length)
+        : chapterProgressLabel(chapter)
+      : uiTextIn(null, "chua-co-chuong");
+  }
 }
 
 function renderChaptersUI() {
@@ -1350,25 +1386,14 @@ function renderChaptersUI() {
     select.replaceChildren();
     chapters.forEach((chapter, index) => {
       const option = document.createElement("option");
-      const prefix = chapter.kind === "reader" ? "Reader" : uiTextIn(null, "nhap-tay");
-      const missing = chapterMissingCount(chapter);
       option.value = chapter.id;
-      option.textContent = chapter.kind === "reader" && missing
-        ? uiTemplate("0-1-thieu-2", undefined, prefix, chapterLabel(chapter, index), missing)
-        : uiTemplate("0-1", undefined, prefix, chapterLabel(chapter, index));
+      option.textContent = chapterOptionLabel(chapter, index);
       option.selected = chapter.id === state.activeChapterId;
       select.appendChild(option);
     });
     select.disabled = !chapters.length;
   }
-  const chapter = activeChapter(state);
-  if (els.chapterStatus) {
-    els.chapterStatus.textContent = chapter
-      ? state.chapters.length > 1
-        ? uiTemplate("0-1-2-chuong", undefined, chapterProgressLabel(chapter), state.chapters.indexOf(chapter) + 1, state.chapters.length)
-        : chapterProgressLabel(chapter)
-      : uiTextIn(null, "chua-co-chuong");
-  }
+  refreshChapterLocale();
 }
 
 function cleanupRecoveryWarningMessages(project) {
@@ -2269,6 +2294,13 @@ function syncPageKeepUI() {
     els.btnKeepPage.disabled = !page || pageActionsBlocked();
     els.btnKeepPage.setAttribute("aria-pressed", String(kept));
     els.btnKeepPage.classList.toggle("active", kept);
+  }
+  refreshPageKeepLabels();
+}
+
+function refreshPageKeepLabels() {
+  const kept = keepOriginalEnabled(activePage());
+  if (els.btnKeepPage) {
     els.btnKeepPage.title = kept
       ? uiTextIn(null, "dang-giu-nguyen-trang-nay-bam-de-bo-che-do-giu-n-2")
       : uiTextIn(null, "giu-nguyen-trang-dang-xem-bo-qua-tu-dong-khong-d-2");
