@@ -1435,6 +1435,17 @@ const CATALOGS = {
     "0-nhan-vat-1-quy-tac": "{0} nhân vật · {1} quy tắc",
     "nap-vao-ban-nhap": "Nạp vào bản nháp",
     "chua-co-lich-su-ap-dung": "Chưa có lịch sử áp dụng.",
+    "ocr-theo-tung-vung": "OCR theo từng vùng",
+    "tang-toc-webgpu-gpu-metal": "Tăng tốc WebGPU (GPU/Metal)",
+    "nhan-bong-bong": "Nhãn bong bóng",
+    "dan-url-anh-hoac-url-trang-chuong-2": "Dán <b>URL ảnh trực tiếp</b> hoặc <b>URL trang chương</b> (mỗi dòng một URL). Nếu là trang web, tool sẽ đọc nội dung qua Jina Reader rồi tự trích các ảnh truyện theo đúng thứ tự.",
+    "dung-proxy-anh-khi-host-chan-cors": "Dùng proxy ảnh (images.weserv.nl) khi host chặn CORS",
+    "doc-url-trang-chuong-bang-jina-reader": "Đọc URL trang chương bằng Jina Reader (tự trích ảnh)",
+    "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau": "Mẹo: bật <b>Đối chiếu</b> để xem gốc | dịch cạnh nhau; <b>double-click</b> khung để zoom; <b>kéo/xoay/đa giác</b> để khớp chữ; <b>K</b> giữ nguyên vùng; <b>Ctrl/Cmd+Z</b> hoàn tác.",
+    "bat-giu-nguyen-trang-de-bo-qua-tu-dong": "Bật <b>Giữ nguyên trang</b> ở thanh chương để bỏ qua tự động và xuất đúng ảnh gốc cho trang bìa/minh hoạ.",
+    "bang-thuat-ngu-bo-nho-dich-o-menu": "Bảng thuật ngữ &amp; Bộ nhớ dịch ở menu <span class=\"hb\"><i data-lucide=\"ellipsis\"></i></span>.",
+    "lay-key-mien-phi-o-google-ai-studio": "Lấy key miễn phí ở <b>Google AI Studio</b> (aistudio.google.com). Key chỉ lưu trong máy bạn.",
+    "gemini-doc-chu-truc-tiep-tu-anh": "Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — <b>không cần OCR</b>.",
   },
   en: {
     "0-1": "{0} · {1}",
@@ -2862,6 +2873,17 @@ const CATALOGS = {
     "0-nhan-vat-1-quy-tac": "{0} characters · {1} rules",
     "nap-vao-ban-nhap": "Load into draft",
     "chua-co-lich-su-ap-dung": "No apply history yet.",
+    "ocr-theo-tung-vung": "OCR per region",
+    "tang-toc-webgpu-gpu-metal": "WebGPU acceleration (GPU/Metal)",
+    "nhan-bong-bong": "Bubble labels",
+    "dan-url-anh-hoac-url-trang-chuong-2": "Paste a <b>direct image URL</b> or a <b>chapter page URL</b> (one URL per line). For a web page, the tool reads it through Jina Reader and extracts the manga images in order.",
+    "dung-proxy-anh-khi-host-chan-cors": "Use the image proxy (images.weserv.nl) when the host blocks CORS",
+    "doc-url-trang-chuong-bang-jina-reader": "Read chapter page URLs with Jina Reader (auto-extract images)",
+    "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau": "Tip: enable <b>Compare</b> to see the original | translation side by side; <b>double-click</b> a pane to zoom; <b>drag/rotate/polygon</b> to fit the text; <b>K</b> keeps the region as is; <b>Ctrl/Cmd+Z</b> undoes.",
+    "bat-giu-nguyen-trang-de-bo-qua-tu-dong": "Turn on <b>Keep page as is</b> in the chapter bar to skip automation and export the original image for covers/illustrations.",
+    "bang-thuat-ngu-bo-nho-dich-o-menu": "Glossary &amp; Translation memory are in the menu <span class=\"hb\"><i data-lucide=\"ellipsis\"></i></span>.",
+    "lay-key-mien-phi-o-google-ai-studio": "Get a free key at <b>Google AI Studio</b> (aistudio.google.com). The key is stored on this machine only.",
+    "gemini-doc-chu-truc-tiep-tu-anh": "Gemini reads the text straight from the image and translates with context — <b>no OCR needed</b>.",
   },
 };
 
@@ -2924,7 +2946,10 @@ export function writeUiLocale(locale, storage) {
 }
 
 // Static markup marks translatable nodes with data-i18n attributes:
-//   data-i18n="key"               -> element text content
+//   data-i18n="key"               -> element text content (plain text)
+//   data-i18n-html="key"          -> element innerHTML (catalog entry may carry
+//                                    inline markup such as <b>...</b>; used where
+//                                    the sentence wraps part of itself in bold)
 //   data-i18n-title="key"         -> title attribute
 //   data-i18n-placeholder="key"   -> placeholder attribute
 //   data-i18n-aria-label="key"    -> aria-label attribute
@@ -2954,6 +2979,19 @@ export function applyUiLocale(doc, locale) {
     } else {
       element.textContent = value;
     }
+  }
+
+  // Sentences that wrap part of themselves in inline markup are authored as
+  // HTML in both catalogs. Only entries referenced by data-i18n-html are
+  // written as markup, so a malformed catalog value can never reach a plain
+  // text node; everything else stays textContent.
+  const htmlNodes = doc?.querySelectorAll?.("[data-i18n-html]") || [];
+  for (const element of htmlNodes) {
+    const key = element.getAttribute?.("data-i18n-html");
+    if (!key) continue;
+    const value = uiText(key, resolved);
+    if (element.innerHTML !== undefined) element.innerHTML = value;
+    else element.textContent = value;
   }
 
   for (const attr of UI_I18N_ATTRS) {

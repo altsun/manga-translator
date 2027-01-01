@@ -405,3 +405,110 @@ test("applying a locale also refreshes the labels and panels that bypass data-i1
   assert.match(labels, /uiTextIn\(null, "hoan-tac"\)/);
   assert.match(labels, /uiTextIn\(null, "lam-lai"\)/);
 });
+
+// Batch 3: sentences whose markup is part of the sentence (bold/link spans)
+// are authored as HTML in both catalogs through data-i18n-html. Everything
+// else must stay plain textContent so a catalog value can never inject markup
+// into a text node.
+test("batch 3: data-i18n-html writes markup, data-i18n keeps writing plain text", () => {
+  const htmlEl = {
+    key: "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau",
+    innerHTML: "",
+    textContent: "",
+    getAttribute(name) { return name === "data-i18n-html" ? this.key : null; },
+  };
+  const textEl = {
+    key: "hoan-tac",
+    textContent: "",
+    getAttribute(name) { return name === "data-i18n" ? this.key : null; },
+  };
+  const doc = {
+    documentElement: { lang: "vi" },
+    querySelectorAll(selector) {
+      if (selector === "[data-i18n]") return [textEl];
+      if (selector === "[data-i18n-html]") return [htmlEl];
+      return [];
+    },
+  };
+  assert.equal(applyUiLocale(doc, "en"), "en");
+  assert.equal(textEl.textContent, uiText("hoan-tac", "en"));
+  assert.ok(htmlEl.innerHTML.includes("<b>"), "HTML entry must keep its markup");
+  assert.ok(!htmlEl.innerHTML.includes("Mẹo"), "HTML entry must be the English translation");
+  applyUiLocale(doc, "vi");
+  assert.ok(htmlEl.innerHTML.includes("Mẹo"), "Vietnamese HTML entry must come back");
+});
+
+test("batch 3: every data-i18n-html key resolves in both catalogs", () => {
+  const keys = [...html.matchAll(/data-i18n-html="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 3, "expected the migrated markup sentences");
+  for (const key of keys) {
+    assert.ok(hasUiKey("vi", key), "vi catalog missing " + key);
+    assert.ok(hasUiKey("en", key), "en catalog missing " + key);
+    assert.notEqual(uiText(key, "en"), uiText(key, "vi"), key + " must be translated");
+  }
+});
+
+test("batch 3: static Vietnamese text in index.html is marked for translation", () => {
+  const VIETNAMESE = /[\u00C0-\u00C3\u00C8-\u00CA\u00CC-\u00CD\u00D2-\u00D5\u00D9-\u00DA\u00DD\u00E0-\u00E3\u00E8-\u00EA\u00EC-\u00ED\u00F2-\u00F5\u00F9-\u00FA\u00FD\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/;
+  const stack = [];
+  const uncovered = [];
+  let i = 0;
+  while (i < html.length) {
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i);
+      i = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    if (html[i] === "<") {
+      let j = i + 1;
+      let quote = null;
+      while (j < html.length) {
+        const c = html[j];
+        if (quote) { if (c === quote) quote = null; }
+        else if (c === '"' || c === "'") quote = c;
+        else if (c === ">") break;
+        j++;
+      }
+      const tag = html.slice(i, j + 1);
+      i = j + 1;
+      const close = tag.match(/^<\/\s*([A-Za-z][\w:-]*)/);
+      if (close) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].tag === close[1].toLowerCase()) { stack.length = k; break; }
+        }
+        continue;
+      }
+      const open = tag.match(/^<\s*([A-Za-z][\w:-]*)/);
+      if (!open) continue;
+      const name = open[1].toLowerCase();
+      const voidTags = ["input", "img", "br", "hr", "meta", "link", "source", "area", "base", "col", "embed", "param", "track", "wbr"];
+      const selfClose = /\/\s*>$/.test(tag) || voidTags.includes(name);
+      const covered = stack.some((s) => s.covered) || /\sdata-i18n(=|-html=)"/.test(tag);
+      if (!selfClose) stack.push({ tag: name, covered });
+      continue;
+    }
+    let k = i;
+    while (k < html.length && html[k] !== "<") k++;
+    const text = html.slice(i, k);
+    if (VIETNAMESE.test(text) && !stack.some((s) => s.covered)) uncovered.push(text.trim().slice(0, 120));
+    i = k;
+  }
+  assert.deepEqual(uncovered, [], "unmarked Vietnamese text in index.html");
+});
+
+test("batch 3: new labels exist in both catalogs with distinct translations", () => {
+  const keys = [
+    "ocr-theo-tung-vung", "tu-chon-font-giong-ban-goc-sau-ocr", "tang-toc-webgpu-gpu-metal",
+    "nhan-bong-bong", "dung-proxy-anh-khi-host-chan-cors",
+    "doc-url-trang-chuong-bang-jina-reader", "lay-key-mien-phi-o-google-ai-studio",
+    "gemini-doc-chu-truc-tiep-tu-anh", "dan-url-anh-hoac-url-trang-chuong-2",
+    "meo-bat-doi-chieu-de-xem-goc-dich-canh-nhau", "bat-giu-nguyen-trang-de-bo-qua-tu-dong",
+    "bang-thuat-ngu-bo-nho-dich-o-menu",
+  ];
+  for (const key of keys) {
+    assert.ok(hasUiKey("vi", key), "vi catalog missing " + key);
+    assert.ok(hasUiKey("en", key), "en catalog missing " + key);
+    assert.notEqual(uiText(key, "vi"), key, key);
+    assert.notEqual(uiText(key, "en"), uiText(key, "vi"), key + " must have English text");
+  }
+});
