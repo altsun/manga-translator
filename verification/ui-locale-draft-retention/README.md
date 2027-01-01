@@ -11,6 +11,10 @@ meaning at `verification/ui-locale-batch2/`; it documents merged PR #135 base
 `8237edc720970f6e10367101ca5787f7e8495cde` and is not current PR #140
 evidence.
 
+For the post-merge correction to the stale PR #140 description, see
+[Corrected PR #140 summary and verification status](#corrected-pr-140-summary-and-verification-status)
+below.
+
 ## Exact reviewed revisions
 
 - BEFORE (current PR #140 base):
@@ -107,3 +111,79 @@ fix.
 - The historical #135 bundle under `verification/ui-locale-batch2/` is kept
   separately for provenance and is not reused as PR #140 current-base/current-
   HEAD evidence.
+
+## Corrected PR #140 summary and verification status
+
+This section records the correction for the non-blocking P3 finding in the
+exact-HEAD review at
+[altsun/manga-translator#140 comment 8286378653](https://github.com/altsun/manga-translator/pull/140#issuecomment-8286378653):
+the merged PR #140 description was stale relative to the final HEAD. PR #140
+is merged, so this versioned record supersedes the stale description text; the
+historical PR body itself is left unchanged.
+
+- Merged PR #140 commit: `4acc5cdf36f35b6002784284f2aae2aff10b3f40`
+  (merged 2027-01-01T17:12:34Z).
+- Reviewed base: `21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763`.
+- Reviewed/merged head: `878508fa1d9732b4b66d32dd351fd924b5ba3777`.
+- Captured AFTER source revision: `479785d894a8a5b9ea3c70dc46a75205c0c94f1b`
+  (tree `83af44f94645ff23cbc12682a153b18dbb9de332`); the evidence-only commit
+  `878508f` adds only generated screenshots, `screenshots/receipt.json` and
+  documentation.
+
+### Corrected scope
+
+All 38 changed paths are limited to the application, test and verification
+artifacts:
+
+- `src/main.js` (22 additions, 2 deletions): preserve the unsaved AI-assistant
+  instruction and samples checkbox across locale-triggered profile pane
+  rebuilds, escape the restored instruction, and reset both drafts when the
+  profile modal opens.
+- `test/ui-locale.test.js` (53 additions): VM-rendered regression covering
+  pane element replacement, a leading-newline instruction with HTML-sensitive
+  text, checkbox state and the reopen reset.
+- `verification/ui-locale-batch2/`: historical PR #135 locale-panel bundle.
+  It records merged PR #135 base
+  `25ee6b179745ed5cc737327248379b4e99904e66` and head
+  `8237edc720970f6e10367101ca5787f7e8495cde`; it is historical-only and is
+  not current PR #140 paired evidence.
+- `verification/ui-locale-draft-retention/`: current PR #140
+  current-base/current-HEAD paired evidence (this directory), including the
+  leading-newline fix commit
+  `479785d894a8a5b9ea3c70dc46a75205c0c94f1b`.
+
+The correction also records the leading-newline fix the stale PR #140 body
+omitted: commit `479785d` restores the exact draft through the textarea DOM
+`value` property so a leading `\n` dropped by HTML parsing survives a pane
+rebuild.
+
+### Verification status at exact head
+
+Local checks recorded by the exact-HEAD review:
+
+- `node --test test/ui-locale.test.js test/ui-locale-regression.test.js`:
+  PASS, exit 0, 25 passed, 0 failed, 0 skipped (Node 26.13.0, Windows).
+- Fresh run of `verification/ui-locale-draft-retention/check-browser.py` with
+  `--base-revision 21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763` and
+  `--after-revision 479785d894a8a5b9ea3c70dc46a75205c0c94f1b`: PASS, exit 0,
+  12 BEFORE/AFTER PNGs (6 scenarios) plus `receipt.json` (Chrome
+  `159.0.8154.113`).
+- `git diff --check` on the PR diff: PASS.
+
+Hosted checks observed at exact HEAD `878508f` before the review comment:
+
+- `Unit, verification, and static build`: success.
+- `Windows unit, verification, and static build`: success.
+- All three CodeQL analyses: success.
+- Snyk: success.
+- `agent-ops / quality-gate`: action_required (re-evaluated after review).
+- CodeRabbit: skipped (advisory).
+
+Independent review at exact HEAD: APPROVE, with only this non-blocking P3
+description finding remaining
+([review comment 8286378653](https://github.com/altsun/manga-translator/pull/140#issuecomment-8286378653)).
+That approval is scoped to head `878508f` and base `21f3ce3`; it is not an
+overall security pass or merge/deploy authorization. The limits above still
+apply: Windows desktop Chrome only, closed fixture projection with fallback
+fonts/icons, and no live provider calls, real manga data, mobile/dark-theme
+captures, production or deployment.
