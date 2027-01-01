@@ -36,34 +36,51 @@ function exercise(source) {
     +slice(source,"function refreshPageKeepLabels(", "function leavePageEditModes(")
     +slice(source,"function updatePageInfo(", "/* ---------------- Detection");
   runInNewContext(code+"\ninitUiLocale();",env);
-  assert.deepEqual(writes,[]);
+  assert.deepEqual(writes,[],"locale storage writes at initialization");
   for (const [lang,label,chapterLabel,status,info,zoom,theme] of [
     ["en","Kept original","Manual · Manual chapter","1 pages","64×32px · keeping the original page · 1 pages kept as original","Fit to frame","Light background"],
     ["vi","Đang giữ gốc","Nhập tay · Chương nhập tay","1 trang","64×32px · giữ nguyên trang gốc · 1 trang giữ gốc","Vừa khung","Nền sáng"],
   ]) {
     choice.value=lang;choice.change();
     assert.equal(doc.documentElement.lang,lang);
-    assert.equal(els.btnKeepPageLabel.textContent,label);
-    assert.equal(option.textContent,chapterLabel);assert.equal(option2.textContent,chapterLabel);
+    assert.equal(els.btnKeepPageLabel.textContent,label,"keep label");
+    assert.equal(option.textContent,chapterLabel,"chapter options");assert.equal(option2.textContent,chapterLabel,"chapter options");
     assert.equal(els.chapterStatus.textContent,status);
-    assert.equal(els.pageInfo.textContent,info);assert.equal(fit.textContent,zoom);
+    assert.equal(els.pageInfo.textContent,info,"page info");assert.equal(fit.textContent,zoom,"fit label");
     assert.ok(els.btnTheme.innerHTML.endsWith(theme),els.btnTheme.innerHTML);
     assert.equal(els.chapterSelect.value,"ch");assert.equal(els.chapterSelectMain.value,"ch");
     assert.equal(JSON.stringify(state),before);
   }
-  assert.deepEqual(writes,[["mt-ui-locale","en"],["mt-ui-locale","vi"]]);
+  assert.deepEqual(writes,[["mt-ui-locale","en"],["mt-ui-locale","vi"]],"locale storage writes");
 }
 test("actual locale change handler changes only locale storage and refreshes dynamic presentation",()=>{
-  exercise(main);
-  for(const [old,changed] of [
-    ['renderThemeLabel(document.documentElement.dataset.theme === "dark" ? "dark" : "light");','applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");'],
-    ['  refreshChapterLocale();\n  refreshPageKeepLabels();','  refreshPageKeepLabels();'],
-    ['  refreshPageKeepLabels();\n  updatePageInfo();','  updatePageInfo();'],
-    ['  updatePageInfo();\n  const fit','  const fit'],
-    ['if (fit) fit.textContent = uiTextIn(null, "vua-khung-3");','void fit;'],
-  ]) {
-    assert.equal(main.split(old).length,2);
-    assert.throws(()=>exercise(main.replace(old,changed)),{name:"AssertionError"});
+  // The source may be checked out as LF or CRLF. Exercise each actual
+  // source variant, including its own line-ending-matched mutations.
+  const lf=main.replaceAll("\r\n","\n");
+  assert.ok(!lf.includes("\r"),"unsupported bare CR in source");
+  const crlf=lf.replaceAll("\n","\r\n");
+  assert.ok(main===lf || main===crlf,"unexpected mixed source line endings");
+  const mutations=[
+    ['renderThemeLabel(document.documentElement.dataset.theme === "dark" ? "dark" : "light");','applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");',"locale storage writes"],
+    ['  refreshChapterLocale();\n  refreshPageKeepLabels();','  refreshPageKeepLabels();',"chapter options"],
+    ['  refreshPageKeepLabels();\n  updatePageInfo();','  updatePageInfo();',"keep label"],
+    ['  updatePageInfo();\n  const fit','  const fit',"page info"],
+    ['if (fit) fit.textContent = uiTextIn(null, "vua-khung-3");','void fit;',"fit label"],
+  ];
+  // Reproduce the original Windows failure: a literal LF multiline
+  // anchor is present once in LF but absent from CRLF.
+  assert.equal(lf.split(mutations[1][0]).length,2);
+  assert.equal(crlf.split(mutations[1][0]).length,1);
+  for(const [source,eol] of [[lf,"\n"],[crlf,"\r\n"]]){
+    exercise(source);
+    for(const [old,changed,reason] of mutations){
+      const anchor=old.replaceAll("\n",eol);
+      const replacement=changed.replaceAll("\n",eol);
+      assert.equal(source.split(anchor).length,2,"exactly one mutation target");
+      const mutant=source.replace(anchor,replacement);
+      assert.notEqual(mutant,source,"mutation must alter actual source");
+      assert.throws(()=>exercise(mutant),error=>error?.name==="AssertionError"&&error.message.includes(reason),reason);
+    }
   }
 });
 

@@ -151,3 +151,38 @@ The raw Windows capture receipt is retained unchanged (SHA256
 The staged JSON copy normalizes only CRLF to LF for Git whitespace
 checks (SHA256 0bb593ea428e798aeb992fda98cd9181f72658f805406f8d6c80fee22e64e6d1);
 JSON values and all screenshot bytes are identical.
+
+## Hosted Windows CRLF test portability correction
+
+Exact hosted #130 correction head 05f3bd83cbdb5e5ab8cde09efa5c1c52a725cd1a
+failed Windows unit job 164334789206 (run 53069927034), at
+test/ui-locale-regression.test.js line 65: expected split length 2,
+actual 1. The mutation anchor contained literal LF while the checked-out
+application source used CRLF. Actual isolated native checkout of that
+exact commit with core.autocrlf=true reproduced exit 1 and the same
+assertion, with 8470 CRLF line endings in src/main.js.
+
+Test-only correction: require a uniform LF or CRLF source; construct
+both real equivalent source variants and execute the identical actual
+handler oracle against both. Match each of five mutation anchors and
+replacements to the variant's line endings; require exactly one anchor
+and changed source, and reject each mutation for its specific observed
+invariant (initialization/event storage writes, chapter options, keep
+label, page info, fit label). A literal old LF multi-line anchor is
+independently shown present in LF and absent in CRLF. Bare CR or mixed
+line endings are not silently treated as valid. Both normal sources
+pass and all ten mutated sources are rejected; no mutation is skipped.
+Other two canonical message mutants and all existing assertions remain.
+The first enhanced reason check revealed the theme-write mutant fires
+at initialization, so the assertion now identifies that exact write
+before the final successful run.
+
+Rerun: node --test test/ui-locale-regression.test.js (4/4 PASS); full
+native Windows Node 24.22.3 on actual CRLF checkout (381 passed,
+4 expected platform skips, 0 failed, exit 0) with the same existing
+Python 3.12.0 process-only alias described above. WSL Node unavailable;
+no new package acquisition. No browser rerun is required for this
+test-only change: application source, CSS, fixture browser script,
+exact screenshot bytes and previous actual receipt are unchanged.
+Full formal suite NOT RUN on this correction; prior directly relevant
+formal receipts remain applicable to unchanged source. No remote writes.
