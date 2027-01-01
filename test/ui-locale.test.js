@@ -411,7 +411,9 @@ test("applying a locale also refreshes the labels and panels that bypass data-i1
 // textContent only (no catalog value is ever interpreted as HTML).
 test("batch 3: catalogue values are applied as plain text, never as markup", () => {
   const source = fs.readFileSync(new URL("../src/ui-locale.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /innerHTML/, "locale application must not write HTML");
+  // Strip comments so explanatory prose cannot break this source contract.
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  assert.doesNotMatch(code, /innerHTML/, "locale application must not write HTML");
   assert.doesNotMatch(html, /data-i18n-html/, "markup must not be stored in catalog values");
   const parts = [
     "dan-url", "moi-dong-mot-url-trang-web-doc-qua-jina", "meo-bat", "khung-de-zoom",
@@ -474,6 +476,12 @@ test("batch 3: static Vietnamese text in index.html is marked for translation", 
     i = k;
   }
   assert.deepEqual(uncovered, [], "unmarked Vietnamese text in index.html");
+});
+
+test("batch 4: key dialog keeps a space between its two sentences in both locales", () => {
+  const keyModal = html.slice(html.indexOf('id="keyModal"'));
+  const paragraph = keyModal.slice(0, keyModal.indexOf("</p>") + 4);
+  assert.match(paragraph, /<\/span><\/span>\s+<span><span data-i18n="gemini-doc-chu-truc-tiep-tu-anh">/);
 });
 
 test("batch 3: new labels exist in both catalogs with distinct translations", () => {
