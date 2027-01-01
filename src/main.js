@@ -72,7 +72,7 @@ import {
   needsAutoOcr,
   processAutomaticPage,
 } from "./automation.js";
-import { applyUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
+import { applyUiLocale, getActiveUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 import { APP_VERSION } from "./version.js";
 import { BUILD_COMMIT } from "./build-info.js";
 import {
@@ -361,6 +361,18 @@ function refreshIcons() {
   }
 }
 
+// Undo/redo labels are injected by wire(), so they are refreshed here as well:
+// initUiLocale() runs after wire() and a live locale switch must relabel them.
+function refreshHistoryLabels() {
+  const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
+  const mod = isMac ? "⌘" : "Ctrl+";
+  const bu = document.getElementById?.("btnUndo");
+  const br = document.getElementById?.("btnRedo");
+  if (bu) bu.innerHTML = `<i data-lucide="undo-2"></i>${uiTextIn(null, "hoan-tac")} <span class="kbd">${mod}Z</span>`;
+  if (br) br.innerHTML = `<i data-lucide="redo-2"></i>${uiTextIn(null, "lam-lai")} <span class="kbd">${mod}${isMac ? "⇧" : "Shift+"}Z</span>`;
+  refreshIcons();
+}
+
 function applyUiLocaleSelection(locale) {
   const resolved = applyUiLocale(document, locale);
   if (els.uiLocale) els.uiLocale.value = resolved;
@@ -370,6 +382,13 @@ function applyUiLocaleSelection(locale) {
   updatePageInfo();
   const fit = els.zoomSelect?.querySelector('option[value="fit"]');
   if (fit) fit.textContent = uiTextIn(null, "vua-khung-3");
+  refreshHistoryLabels();
+  // The inspector and profile panes are built from catalog lookups, so rebuild
+  // the visible ones instead of leaving them in the previous language.
+  // Renderers are guarded so a store-only harness can apply a locale without them.
+  if (els.globalFields && typeof renderGlobalFields === "function") renderGlobalFields();
+  if (els.fields && typeof renderFields === "function") renderFields();
+  if (typeof profileDraft !== "undefined" && profileDraft && typeof renderProfilePane === "function") renderProfilePane();
   return resolved;
 }
 
@@ -6967,7 +6986,7 @@ function renderProfileAddressPane() {
             <label>${uiTextIn(null, "nguoi-noi")}<select data-rule-field="speakerId">${characterOptions(rule.speakerId)}</select></label>
             <label>${uiTextIn(null, "nguoi-nghe-cu-the")}<select data-rule-field="listenerId">${listenerOptions(rule.listenerId)}</select></label>
             <label>${uiTextIn(null, "hoac-nhom-nguoi-nghe")}<select data-rule-field="listenerGroup" ${rule.listenerId ? "disabled" : ""}><option value="">${uiTextIn(null, "khong-dung-nhom")}</option>${valuesHtml(ADDRESS_GROUPS, rule.listenerGroup)}</select></label>
-            <label>${uiTextIn(null, "tu-xung")}<input data-rule-field="selfTerm" value="${escapeHtml(rule.selfTerm)}" placeholder="${uiTextIn(null, "to-minh-em")}"/></label>
+            <label>${uiTextIn(null, "tu-xung-2")}<input data-rule-field="selfTerm" value="${escapeHtml(rule.selfTerm)}" placeholder="${uiTextIn(null, "to-minh-em")}"/></label>
             <label>${uiTextIn(null, "cach-goi-nguoi-nghe")}<input data-rule-field="addressTerm" value="${escapeHtml(rule.addressTerm)}" placeholder="${uiTextIn(null, "cau-ban-thay")}"/></label>
             <label>${uiTextIn(null, "muc-thuc-thi")}<select data-rule-field="enforcement">${valuesHtml(ENFORCEMENT_MODES, rule.enforcement)}</select></label>
             <label>${uiTextIn(null, "tu-chuong")}<input data-rule-field="startChapter" type="number" min="1" value="${rule.startChapter ?? ""}" placeholder="${uiTextIn(null, "khong-gioi-han")}"/></label>
@@ -7114,7 +7133,7 @@ function renderProfileHistoryPane() {
         const profile = normalizeTranslationProfile(entry.profile);
         return `<div class="profile-history-row">
           <div><b>${escapeHtml(entry.reason || uiTextIn(null, "thay-doi-ho-so"))}</b>
-            <small>${escapeHtml(entry.at ? new Date(entry.at).toLocaleString("vi-VN") : uiTextIn(null, "khong-ro-thoi-gian"))} · ${uiTemplate("0-nhan-vat-1-quy-tac", undefined, profile.characters.length, profile.addressRules.length)}</small>
+            <small>${escapeHtml(entry.at ? new Date(entry.at).toLocaleString(getActiveUiLocale() === "en" ? "en-US" : "vi-VN") : uiTextIn(null, "khong-ro-thoi-gian"))} · ${uiTemplate("0-nhan-vat-1-quy-tac", undefined, profile.characters.length, profile.addressRules.length)}</small>
           </div>
           <button type="button" data-restore-profile="${originalIndex}">${uiTextIn(null, "nap-vao-ban-nhap")}</button>
         </div>`;
@@ -7888,12 +7907,7 @@ function wire() {
       ? ` · ${BUILD_COMMIT.slice(0, 12)}` : "";
     els.menuVersion.textContent = `Manga Translator v${APP_VERSION}${buildLabel}`;
   }
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
-  const mod = isMac ? "⌘" : "Ctrl+";
-  const bu = $("btnUndo");
-  const br = $("btnRedo");
-  if (bu) bu.innerHTML = `<i data-lucide="undo-2"></i>${uiTextIn(null, "hoan-tac")} <span class="kbd">${mod}Z</span>`;
-  if (br) br.innerHTML = `<i data-lucide="redo-2"></i>${uiTextIn(null, "lam-lai")} <span class="kbd">${mod}${isMac ? "⇧" : "Shift+"}Z</span>`;
+  refreshHistoryLabels();
   buildZoomSelect();
   $("btnAddImages").addEventListener("click", () => els.fileInput.click());
   $("btnAddUrl").addEventListener("click", openUrlModal);

@@ -361,7 +361,9 @@ function auditWiring(main, index, project, regions, locale) {
   if (!main.includes('uiTextIn(null, "uu-tien-khi-hien-thi-chinh-tay-khop-ban-goc-mac-dinh")')) {
     failures.push("UI hint must be rendered from the locale catalog");
   }
-  if (!/Ưu tiên khi hiển thị:[\s\S]*?chỉnh tay[\s\S]*?khớp bản gốc[\s\S]*?mặc định dự án[\s\S]*?mặc định ứng dụng/u.test(locale)) {
+  const hintEntry = locale.match(/"uu-tien-khi-hien-thi-chinh-tay-khop-ban-goc-mac-dinh":\s*("(?:[^"\\]|\\.)*")/u);
+  const hintValue = hintEntry ? JSON.parse(hintEntry[1]) : "";
+  if (!/Ưu tiên khi hiển thị:[\s\S]*?chỉnh tay[\s\S]*?khớp bản gốc[\s\S]*?mặc định dự án[\s\S]*?mặc định ứng dụng/u.test(hintValue)) {
     failures.push("UI hint must state manual > detected > project > app");
   }
   if (!/function updateGlobalStyle\(key, value\)[\s\S]{0,420}?reconcileProjectTypography\(\)/u.test(main)) {

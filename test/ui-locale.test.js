@@ -338,3 +338,17 @@ test("batch 2 template placeholders survive translation in both locales", () => 
     }
   }
 });
+
+test("applying a locale also refreshes the labels and panels that bypass data-i18n", () => {
+  // wire() writes the undo/redo labels before initUiLocale() runs and the
+  // inspector/profile panes are rebuilt from catalog lookups, so applying a
+  // locale must relabel and re-render them.
+  const apply = functionBody(main, "applyUiLocaleSelection");
+  assert.match(apply, /refreshHistoryLabels\(\)/, "undo/redo labels must follow the applied locale");
+  assert.match(apply, /renderGlobalFields\(\)/, "typography panel must be rebuilt for the new locale");
+  assert.match(apply, /renderFields\(\)/, "region fields panel must be rebuilt for the new locale");
+  assert.match(apply, /renderProfilePane\(\)/, "open profile pane must be rebuilt for the new locale");
+  const labels = functionBody(main, "refreshHistoryLabels");
+  assert.match(labels, /uiTextIn\(null, "hoan-tac"\)/);
+  assert.match(labels, /uiTextIn\(null, "lam-lai"\)/);
+});
