@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/manga-translator",
+  "required_jobs": [
+    {"workflow_path": ".github/workflows/ci.yml", "name": "Unit, verification, and static build"},
+    {"workflow_path": ".github/workflows/windows-ci.yml", "name": "Windows unit, verification, and static build"}
+  ],
+  "test_commands": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm test",
+    "npm run verify:formal",
+    "npm run verify:pages",
+    "node verification/windows-ci/check.mjs",
+    "node verification/ink-mask/check.mjs",
+    "node verification/translation-display/check.mjs",
+    "node verification/region-guides/check.mjs",
+    "node verification/pages-hosting/check.mjs",
+    "node scripts/prepare-pages.mjs"
+  ],
+  "coverage": null,
+  "notes": "Preserves Linux and Windows CI, formal/static verification, release-pages integrity, and the version-only release policy. The gate does not bump versions or deploy."
+}
