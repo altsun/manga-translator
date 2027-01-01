@@ -72,7 +72,7 @@ import {
   needsAutoOcr,
   processAutomaticPage,
 } from "./automation.js";
-import { applyUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
+import { applyUiLocale, getActiveUiLocale, readUiLocale, resolveUiLocale, writeUiLocale, uiText, uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 import { APP_VERSION } from "./version.js";
 import { BUILD_COMMIT } from "./build-info.js";
 import {
@@ -361,6 +361,18 @@ function refreshIcons() {
   }
 }
 
+// Undo/redo labels are injected by wire(), so they are refreshed here as well:
+// initUiLocale() runs after wire() and a live locale switch must relabel them.
+function refreshHistoryLabels() {
+  const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
+  const mod = isMac ? "⌘" : "Ctrl+";
+  const bu = document.getElementById?.("btnUndo");
+  const br = document.getElementById?.("btnRedo");
+  if (bu) bu.innerHTML = `<i data-lucide="undo-2"></i>${uiTextIn(null, "hoan-tac")} <span class="kbd">${mod}Z</span>`;
+  if (br) br.innerHTML = `<i data-lucide="redo-2"></i>${uiTextIn(null, "lam-lai")} <span class="kbd">${mod}${isMac ? "⇧" : "Shift+"}Z</span>`;
+  refreshIcons();
+}
+
 function applyUiLocaleSelection(locale) {
   const resolved = applyUiLocale(document, locale);
   if (els.uiLocale) els.uiLocale.value = resolved;
@@ -370,6 +382,13 @@ function applyUiLocaleSelection(locale) {
   updatePageInfo();
   const fit = els.zoomSelect?.querySelector('option[value="fit"]');
   if (fit) fit.textContent = uiTextIn(null, "vua-khung-3");
+  refreshHistoryLabels();
+  // The inspector and profile panes are built from catalog lookups, so rebuild
+  // the visible ones instead of leaving them in the previous language.
+  // Renderers are guarded so a store-only harness can apply a locale without them.
+  if (els.globalFields && typeof renderGlobalFields === "function") renderGlobalFields();
+  if (els.fields && typeof renderFields === "function") renderFields();
+  if (typeof profileDraft !== "undefined" && profileDraft && typeof renderProfilePane === "function") renderProfilePane();
   return resolved;
 }
 
@@ -1035,65 +1054,64 @@ function renderGlobalFields() {
   ).join("");
   els.globalFields.innerHTML = `
     <p class="muted" style="margin:0;font-size:11px;line-height:1.45">
-      Ưu tiên khi hiển thị: <b>chỉnh tay</b> &gt; <b>khớp bản gốc</b> &gt;
-      <b>mặc định dự án</b> &gt; <b>mặc định ứng dụng</b>.
+      ${uiTextIn(null, "uu-tien-khi-hien-thi-chinh-tay-khop-ban-goc-mac-dinh")}
     </p>
     <div>
-      <label>Mặc định kiểu chữ của dự án</label>
+      <label>${uiTextIn(null, "mac-dinh-kieu-chu-cua-du-an")}</label>
       <select id="gFamily">${fontOptions}</select>
     </div>
     <div class="row">
-      <input type="text" id="gFontCustom" list="localFontsList" placeholder="Font tùy chỉnh…" value="${escapeHtml(customFontName(g.family))}"/>
-      <button id="gFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
+      <input type="text" id="gFontCustom" list="localFontsList" placeholder="${uiTextIn(null, "font-tuy-chinh-2")}" value="${escapeHtml(customFontName(g.family))}"/>
+      <button id="gFontPick" title="${uiTextIn(null, "chon-font-cai-trong-may-chrome-edge")}">${uiTextIn(null, "font-may")}</button>
     </div>
     <div class="region-actions">
-      <button type="button" id="gFontAutoPage" style="flex:1" title="So khớp nét chữ gốc cho mọi vùng có nguyên văn trên trang đang xem">Tự chọn font giống bản gốc (trang này)</button>
-      <button type="button" id="gResetStyle" title="Đưa mặc định dự án về kiểu chữ mặc định của ứng dụng; phần chỉnh tay và phần khớp bản gốc được giữ nguyên">Mặc định app</button>
+      <button type="button" id="gFontAutoPage" style="flex:1" title="${uiTextIn(null, "so-khop-net-chu-goc-cho-moi-vung-co-nguyen-van-tren-trang-dang-xem")}">${uiTextIn(null, "tu-chon-font-giong-ban-goc-trang-nay")}</button>
+      <button type="button" id="gResetStyle" title="${uiTextIn(null, "dua-mac-dinh-du-an-ve-kieu-chu-mac-dinh-cua-ung-dung")}">${uiTextIn(null, "mac-dinh-app")}</button>
     </div>
-    <label class="inline" style="text-transform:none;color:var(--text)" title="Sau OCR hoặc Gemini đọc chữ, tự chọn font tiếng Việt, độ đậm, màu chữ, viền và độ nghiêng khớp bản gốc nhất; bỏ qua ảnh nhiễu hoặc chữ không phải Latin">
-      <input type="checkbox" id="gAutoFont" ${autoFont ? "checked" : ""}/> Tự chọn font giống bản gốc sau OCR
+    <label class="inline" style="text-transform:none;color:var(--text)" title="${uiTextIn(null, "sau-ocr-hoac-gemini-doc-chu-tu-chon-font-tieng-viet")}">
+      <input type="checkbox" id="gAutoFont" ${autoFont ? "checked" : ""}/> ${uiTextIn(null, "tu-chon-font-giong-ban-goc-sau-ocr")}
     </label>
     <div class="grid3">
-      <div><label>Cỡ chữ tối đa khi tự co</label><input type="number" id="gSize" min="7" max="160" value="${escapeHtml(g.size)}"/></div>
-      <div><label>Kiểu</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>Thường</option><option value="700" ${g.weight === "700" ? "selected" : ""}>Đậm</option></select></div>
-      <div><label>Màu</label><input type="color" id="gColor"/></div>
+      <div><label>${uiTextIn(null, "co-chu-toi-da-khi-tu-co")}</label><input type="number" id="gSize" min="7" max="160" value="${escapeHtml(g.size)}"/></div>
+      <div><label>${uiTextIn(null, "kieu")}</label><select id="gWeight"><option value="400" ${g.weight === "400" ? "selected" : ""}>${uiTextIn(null, "thuong")}</option><option value="700" ${g.weight === "700" ? "selected" : ""}>${uiTextIn(null, "dam")}</option></select></div>
+      <div><label>${uiTextIn(null, "mau")}</label><input type="color" id="gColor"/></div>
     </div>
     <div class="row">
-      <div><label>Dạng chữ thủ công</label><select id="gTransform" ${autoUppercase ? "disabled" : ""}>
-        <option value="none" ${g.textTransform === "none" ? "selected" : ""}>Bình thường</option>
-        <option value="uppercase" ${g.textTransform === "uppercase" ? "selected" : ""}>IN HOA</option>
-        <option value="lowercase" ${g.textTransform === "lowercase" ? "selected" : ""}>in thường</option>
-        <option value="capitalize" ${g.textTransform === "capitalize" ? "selected" : ""}>Viết Hoa</option>
+      <div><label>${uiTextIn(null, "dang-chu-thu-cong")}</label><select id="gTransform" ${autoUppercase ? "disabled" : ""}>
+        <option value="none" ${g.textTransform === "none" ? "selected" : ""}>${uiTextIn(null, "binh-thuong")}</option>
+        <option value="uppercase" ${g.textTransform === "uppercase" ? "selected" : ""}>${uiTextIn(null, "in-hoa")}</option>
+        <option value="lowercase" ${g.textTransform === "lowercase" ? "selected" : ""}>${uiTextIn(null, "in-thuong")}</option>
+        <option value="capitalize" ${g.textTransform === "capitalize" ? "selected" : ""}>${uiTextIn(null, "viet-hoa")}</option>
       </select></div>
-      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gItalic" ${g.italic ? "checked" : ""}/> In nghiêng</label>
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gItalic" ${g.italic ? "checked" : ""}/> ${uiTextIn(null, "in-nghieng")}</label>
     </div>
-    <label class="inline" style="text-transform:none;color:var(--text)" title="Mặc định theo nguyên văn của từng vùng: viết hoa toàn bộ nếu nguyên văn viết hoa hết, bình thường nếu nguyên văn còn chữ thường.">
-      <input type="checkbox" id="gAutoUppercase" ${autoUppercase ? "checked" : ""}/> Tự động viết hoa theo nguyên văn
+    <label class="inline" style="text-transform:none;color:var(--text)" title="${uiTextIn(null, "mac-dinh-theo-nguyen-van-cua-tung-vung")}">
+      <input type="checkbox" id="gAutoUppercase" ${autoUppercase ? "checked" : ""}/> ${uiTextIn(null, "tu-dong-viet-hoa-theo-nguyen-van")}
     </label>
     <div class="row">
-      <div><label>Ngang</label><select id="gAlign">
-        <option value="left" ${g.align === "left" ? "selected" : ""}>Trái</option>
-        <option value="center" ${g.align === "center" ? "selected" : ""}>Theo ảnh gốc (nếu nhận ra cột)</option>
-        <option value="right" ${g.align === "right" ? "selected" : ""}>Phải</option>
+      <div><label>${uiTextIn(null, "ngang")}</label><select id="gAlign">
+        <option value="left" ${g.align === "left" ? "selected" : ""}>${uiTextIn(null, "trai")}</option>
+        <option value="center" ${g.align === "center" ? "selected" : ""}>${uiTextIn(null, "theo-anh-goc-neu-nhan-ra-cot")}</option>
+        <option value="right" ${g.align === "right" ? "selected" : ""}>${uiTextIn(null, "phai")}</option>
       </select></div>
-      <div><label>Dọc</label><select id="gValign">
-        <option value="top" ${g.valign === "top" ? "selected" : ""}>Trên</option>
-        <option value="middle" ${g.valign === "middle" ? "selected" : ""}>Giữa</option>
-        <option value="bottom" ${g.valign === "bottom" ? "selected" : ""}>Dưới</option>
+      <div><label>${uiTextIn(null, "doc")}</label><select id="gValign">
+        <option value="top" ${g.valign === "top" ? "selected" : ""}>${uiTextIn(null, "tren")}</option>
+        <option value="middle" ${g.valign === "middle" ? "selected" : ""}>${uiTextIn(null, "giua")}</option>
+        <option value="bottom" ${g.valign === "bottom" ? "selected" : ""}>${uiTextIn(null, "duoi")}</option>
       </select></div>
     </div>
     <div class="row">
-      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gAutoFit" ${g.autoFit ? "checked" : ""}/> Tự co chữ cho vừa</label>
-      <div><label>Giãn dòng</label><input type="number" id="gLineHeight" min="0.8" max="2.5" step="0.05" value="${escapeHtml(g.lineHeight)}"/></div>
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gAutoFit" ${g.autoFit ? "checked" : ""}/> ${uiTextIn(null, "tu-co-chu-cho-vua")}</label>
+      <div><label>${uiTextIn(null, "gian-dong")}</label><input type="number" id="gLineHeight" min="0.8" max="2.5" step="0.05" value="${escapeHtml(g.lineHeight)}"/></div>
     </div>
     <div class="row">
-      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gOutline" ${g.outline ? "checked" : ""}/> Viền chữ</label>
-      <div><label>Màu viền</label><input type="color" id="gOutlineColor"/></div>
-      <div><label>Độ dày</label><input type="number" id="gOutlineWidth" min="0" max="10" value="${escapeHtml(g.outlineWidth || 2)}"/></div>
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px"><input type="checkbox" id="gOutline" ${g.outline ? "checked" : ""}/> ${uiTextIn(null, "vien-chu")}</label>
+      <div><label>${uiTextIn(null, "mau-vien")}</label><input type="color" id="gOutlineColor"/></div>
+      <div><label>${uiTextIn(null, "do-day")}</label><input type="number" id="gOutlineWidth" min="0" max="10" value="${escapeHtml(g.outlineWidth || 2)}"/></div>
     </div>
     <div class="row">
-      <div><label title="Thêm ký tự TRƯỚC bản dịch">Ký tự trước</label><input type="text" id="gPrefix" maxlength="12" value="${escapeHtml(g.prefix || "")}" placeholder="—"/></div>
-      <div><label title="Thêm ký tự SAU bản dịch">Ký tự sau</label><input type="text" id="gSuffix" maxlength="12" value="${escapeHtml(g.suffix || "")}" placeholder="—"/></div>
+      <div><label title="${uiTextIn(null, "them-ky-tu-truoc-ban-dich")}">${uiTextIn(null, "ky-tu-truoc")}</label><input type="text" id="gPrefix" maxlength="12" value="${escapeHtml(g.prefix || "")}" placeholder="—"/></div>
+      <div><label title="${uiTextIn(null, "them-ky-tu-sau-ban-dich")}">${uiTextIn(null, "ky-tu-sau")}</label><input type="text" id="gSuffix" maxlength="12" value="${escapeHtml(g.suffix || "")}" placeholder="—"/></div>
     </div>`;
 
   els.globalFields.querySelector("#gColor").value = normalizeHexColor(g.color);
@@ -2171,7 +2189,7 @@ async function renderPages() {
       div.className = "page-thumb pending";
       div.dataset.id = page.id;
       div.title = uiTextIn(null, "trang-chua-tai-duoc-mo-lai-lien-ket-tu-manga-rea-2");
-      div.innerHTML = `<span class="missing-label">Thiếu trang ${i + 1}</span><span class="num">!</span>`;
+      div.innerHTML = `<span class="missing-label">${uiTemplate("thieu-trang-0", undefined, i + 1)}</span><span class="num">!</span>`;
       els.pagesList.appendChild(div);
       continue;
     }
@@ -2187,12 +2205,12 @@ async function renderPages() {
     div.innerHTML = `
       <img alt="">
       <span class="num ${status}" title="${STATUS_LABEL[status]}">${i + 1}</span>
-      <button class="del" title="Xoá trang">×</button>
-      ${page.sourceUrl ? '<button class="copy" title="Sao chép URL nguồn">URL</button>' : ""}
-      ${hasClean ? '<button class="restore" title="Phục hồi ảnh gốc (bỏ nền đã xoá chữ AI)">↺</button>' : ""}
-      ${kept ? '<span class="badge original" title="Giữ nguyên trang gốc">GỐC</span>'
-        : page.cleanBlob ? '<span class="badge ai" title="Đã xoá chữ bằng AI">AI</span>' : ""}
-      ${count ? `<span class="badge" title="${count} vùng đã dịch">${count}</span>` : ""}`;
+      <button class="del" title="${uiTextIn(null, "xoa-trang")}">×</button>
+      ${page.sourceUrl ? `<button class="copy" title="${uiTextIn(null, "sao-chep-url-nguon")}">URL</button>` : ""}
+      ${hasClean ? `<button class="restore" title="${uiTextIn(null, "phuc-hoi-anh-goc-bo-nen-da-xoa-chu-ai")}">↺</button>` : ""}
+      ${kept ? `<span class="badge original" title="${uiTextIn(null, "giu-nguyen-trang-goc-2")}">${uiTextIn(null, "goc")}</span>`
+        : page.cleanBlob ? `<span class="badge ai" title="${uiTextIn(null, "da-xoa-chu-bang-ai")}">AI</span>` : ""}
+      ${count ? `<span class="badge" title="${uiTemplate("0-vung-da-dich-2", undefined, count)}">${count}</span>` : ""}`;
     const thumbnail = div.querySelector("img");
     if (page.thumb) thumbnail.src = page.thumb;
     else queueThumb(page, thumbnail);
@@ -3851,198 +3869,198 @@ function renderFields() {
   const dialogueGroups = groupProfileWarnings({ chapters: state.chapters, profile: profileState });
   const profileWarningHtml = fieldProfileWarningHtml(r);
   const staleHtml = r.profileStale
-    ? `<div class="profile-warning-box"><b>Bản dịch có thể đã cũ.</b> Hồ sơ dịch đã thay đổi sau lần dịch này; bản cũ được giữ nguyên và không tự ghi đè.</div>`
+    ? `<div class="profile-warning-box">${uiTextIn(null, "ban-dich-co-the-da-cu")}</div>`
     : "";
 
   els.fields.innerHTML = `
     <div class="inline-title">
-      <label style="margin:0">Bản dịch</label>
+      <label style="margin:0">${uiTextIn(null, "ban-dich-4")}</label>
 <span class="cls">${escapeHtml(CLASS_LABEL_VI[r.cls] || r.cls)} · ${escapeHtml(String(r.w))}×${escapeHtml(String(r.h))}</span>
     </div>
     <div class="custom-row">
-      <label><input type="checkbox" id="fldCustom" ${r.custom ? "checked" : ""}/> Tùy chỉnh riêng khung này</label>
-      ${r.custom ? '<button id="btnUseGlobal">Dùng kiểu dự án</button>' : '<span class="cls">đang dùng kiểu mặc định dự án</span>'}
+      <label><input type="checkbox" id="fldCustom" ${r.custom ? "checked" : ""}/> ${uiTextIn(null, "tuy-chinh-rieng-khung-nay")}</label>
+      ${r.custom ? `<button id="btnUseGlobal">${uiTextIn(null, "dung-kieu-du-an")}</button>` : `<span class="cls">${uiTextIn(null, "dang-dung-kieu-mac-dinh-du-an")}</span>`}
     </div>
     <div class="preset-row">
-      <label style="margin:0">Kiểu chữ nhanh</label>
+      <label style="margin:0">${uiTextIn(null, "kieu-chu-nhanh")}</label>
       <div class="preset-chips">
-        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${escapeHtml(p.id)}" title="${p.id === activePresetId ? "Đang dùng — bấm để bỏ về kiểu chung" : "Áp kiểu"} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${escapeHtml(p.id)}" title="Xoá kiểu">×</span></button>`).join("")}
-        <button type="button" class="preset-chip add" id="btnSavePreset" title="Lưu kiểu chữ đang dùng thành kiểu nhanh">＋ Lưu kiểu</button>
+        ${(state.styles || []).map((p) => `<button type="button" class="preset-chip${p.id === activePresetId ? " active" : ""}" data-id="${escapeHtml(p.id)}" title="${p.id === activePresetId ? uiTextIn(null, "dang-dung-bam-de-bo-ve-kieu-chung") : uiTextIn(null, "ap-kieu")} : ${escapeHtml(p.name)}">${escapeHtml(p.name)}<span class="preset-del" data-del="${escapeHtml(p.id)}" title="${uiTextIn(null, "xoa-kieu")}">×</span></button>`).join("")}
+        <button type="button" class="preset-chip add" id="btnSavePreset" title="${uiTextIn(null, "luu-kieu-chu-dang-dung-thanh-kieu-nhanh")}">${uiTextIn(null, "luu-kieu")}</button>
       </div>
     </div>
-    <textarea id="fldText" aria-describedby="fldOverflow" placeholder="Nhập bản dịch của bạn… (Enter để xuống hàng theo ý)">${escapeHtml(r.text || "")}</textarea>
+    <textarea id="fldText" aria-describedby="fldOverflow" placeholder="${uiTextIn(null, "nhap-ban-dich-cua-ban-enter-de-xuong-hang-theo-y")}">${escapeHtml(r.text || "")}</textarea>
     <p id="fldOverflow" role="status" style="margin:0"></p>
     <div id="fldProfileStale">${staleHtml}</div>
     <div id="fldProfileWarnings" aria-live="polite">${profileWarningHtml}</div>
     <div class="field-assignment">
       <div class="inline-title">
-        <label style="margin:0">Người nói → người nghe</label>
-        <span class="assign-state${r.assignmentConfirmed ? " confirmed" : ""}">${r.assignmentConfirmed ? "Đã xác nhận" : (r.speakerId || r.listenerId) ? "AI đề xuất — chưa xác nhận" : "Chưa gán"}</span>
+        <label style="margin:0">${uiTextIn(null, "nguoi-noi-nguoi-nghe")}</label>
+        <span class="assign-state${r.assignmentConfirmed ? " confirmed" : ""}">${r.assignmentConfirmed ? uiTextIn(null, "da-xac-nhan") : (r.speakerId || r.listenerId) ? uiTextIn(null, "ai-de-xuat-chua-xac-nhan") : uiTextIn(null, "chua-gan-2")}</span>
       </div>
       ${profileState.characters.length ? `
         <div class="grid2">
-          <label>Người nói<select id="fldSpeaker">${characterOptions(r.speakerId || "")}</select></label>
-          <label>Người nghe<select id="fldListener">${characterOptions(r.listenerId || "")}</select></label>
-        </div>` : '<p class="muted">Chưa có nhân vật trong hồ sơ. Mở “Hồ sơ dịch” để thêm hoặc để AI soạn bản nháp.</p>'}
-      ${ruleNote ? `<p class="profile-hint">Quy tắc đang áp dụng: ${escapeHtml(ruleNote)}</p>` : ""}
+          <label>${uiTextIn(null, "nguoi-noi")}<select id="fldSpeaker">${characterOptions(r.speakerId || "")}</select></label>
+          <label>${uiTextIn(null, "nguoi-nghe")}<select id="fldListener">${characterOptions(r.listenerId || "")}</select></label>
+        </div>` : `<p class="muted">${uiTextIn(null, "chua-co-nhan-vat-trong-ho-so")}</p>`}
+      ${ruleNote ? `<p class="profile-hint">${uiTemplate("quy-tac-dang-ap-dung", undefined, escapeHtml(ruleNote))}</p>` : ""}
       <div class="field-profile-tools">
-        ${profileState.characters.length ? '<button id="btnConfirmAssignment" type="button">Xác nhận cặp</button>' : ""}
-        <button id="btnOpenProfileFromField" type="button">Hồ sơ dịch…</button>
-        ${(r.speakerId || r.listenerId) ? '<button id="btnQuickAddressRule" type="button">Lưu xưng hô thành quy tắc…</button>' : ""}
-        <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>Lưu cụm từ vào glossary</button>
-        <button id="btnAcceptWarnings" type="button" ${activeWarnings.length ? "" : "hidden"}>Chấp nhận ngoại lệ</button>
-        <button id="btnDialogueExceptions" type="button" ${dialogueGroups.length ? "" : "hidden"}>Duyệt ngoại lệ đối thoại (${dialogueGroups.length})…</button>
+        ${profileState.characters.length ? `<button id="btnConfirmAssignment" type="button">${uiTextIn(null, "xac-nhan-cap")}</button>` : ""}
+        <button id="btnOpenProfileFromField" type="button">${uiTextIn(null, "ho-so-dich-2")}</button>
+        ${(r.speakerId || r.listenerId) ? `<button id="btnQuickAddressRule" type="button">${uiTextIn(null, "luu-xung-ho-thanh-quy-tac")}</button>` : ""}
+        <button id="btnQuickGlossary" type="button" ${r.source && r.text ? "" : "disabled"}>${uiTextIn(null, "luu-cum-tu-vao-glossary")}</button>
+        <button id="btnAcceptWarnings" type="button" ${activeWarnings.length ? "" : "hidden"}>${uiTextIn(null, "chap-nhan-ngoai-le")}</button>
+        <button id="btnDialogueExceptions" type="button" ${dialogueGroups.length ? "" : "hidden"}>${uiTemplate("duyet-ngoai-le-doi-thoai-0", undefined, dialogueGroups.length)}</button>
       </div>
     </div>
 
     <div>
-      <label>Nguyên văn (OCR)</label>
-      <textarea id="fldSource" style="min-height:48px" placeholder="Chưa có…">${escapeHtml(r.source || "")}</textarea>
+      <label>${uiTextIn(null, "nguyen-van-ocr")}</label>
+      <textarea id="fldSource" style="min-height:48px" placeholder="${uiTextIn(null, "chua-co-2")}">${escapeHtml(r.source || "")}</textarea>
       <div class="region-actions">
-        <button id="btnUseSource" style="flex:1">Dùng nguyên văn</button>
+        <button id="btnUseSource" style="flex:1">${uiTextIn(null, "dung-nguyen-van")}</button>
       </div>
     </div>
 
     <div>
-      <label>Kiểu chữ</label>
+      <label>${uiTextIn(null, "kieu-chu")}</label>
       <select id="fldFamily" ${dis}>${fontOptions}</select>
       <div class="region-actions">
-        <input type="text" id="fldFontCustom" list="localFontsList" placeholder="Font tùy chỉnh…" value="${escapeHtml(customFontName(r.style.family))}"/>
-        <button id="fldFontPick" title="Chọn font cài trong máy (Chrome/Edge)">Font máy</button>
+        <input type="text" id="fldFontCustom" list="localFontsList" placeholder="${uiTextIn(null, "font-tuy-chinh-2")}" value="${escapeHtml(customFontName(r.style.family))}"/>
+        <button id="fldFontPick" title="${uiTextIn(null, "chon-font-cai-trong-may-chrome-edge")}">${uiTextIn(null, "font-may")}</button>
       </div>
       <div class="region-actions">
-        <button type="button" id="btnFontFromSource" style="flex:1" ${fontMatchText(r) ? "" : "disabled"} title="${fontMatchText(r) ? "So khớp nét chữ trong vùng gốc để chọn font tiếng Việt và độ đậm giống nhất" : "Cần OCR hoặc nhập nguyên văn trước khi so khớp font"}">Tự chọn font giống bản gốc</button>
+        <button type="button" id="btnFontFromSource" style="flex:1" ${fontMatchText(r) ? "" : "disabled"} title="${fontMatchText(r) ? uiTextIn(null, "so-khop-net-chu-trong-vung-goc-de-chon-font-tieng-viet") : uiTextIn(null, "can-ocr-hoac-nhap-nguyen-van-truoc-khi-so-khop-font")}">${uiTextIn(null, "tu-chon-font-giong-ban-goc")}</button>
       </div>
       <div class="region-actions">
-        <button id="btnFamilyAll" style="flex:1" title="Đặt kiểu chữ này cho mọi vùng của tất cả các trang">Áp dụng cho tất cả vùng</button>
+        <button id="btnFamilyAll" style="flex:1" title="${uiTextIn(null, "dat-kieu-chu-nay-cho-moi-vung-cua-tat-ca-cac-trang")}">${uiTextIn(null, "ap-dung-cho-tat-ca-vung")}</button>
       </div>
     </div>
 
     <div class="grid3">
       <div>
-        <label>Cỡ chữ tối đa khi tự co</label>
+        <label>${uiTextIn(null, "co-chu-toi-da-khi-tu-co")}</label>
         <input type="number" id="fldSize" min="7" max="160" value="${effectiveTextSize(r, globalTextStyle().size)}" ${dis}/>
       </div>
       <div>
-        <label>Kiểu</label>
+        <label>${uiTextIn(null, "kieu")}</label>
         <select id="fldWeight" ${dis}>
-          <option value="400" ${r.style.weight === "400" ? "selected" : ""}>Thường</option>
-          <option value="700" ${r.style.weight === "700" ? "selected" : ""}>Đậm</option>
+          <option value="400" ${r.style.weight === "400" ? "selected" : ""}>${uiTextIn(null, "thuong")}</option>
+          <option value="700" ${r.style.weight === "700" ? "selected" : ""}>${uiTextIn(null, "dam")}</option>
         </select>
       </div>
       <div>
-        <label>Màu</label>
+        <label>${uiTextIn(null, "mau")}</label>
         <div class="color-row">
-          <button type="button" class="swatch" style="--sw:#111111" data-target="fldColor" data-color="#111111" title="Đen"></button>
-          <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldColor" data-color="#ffffff" title="Trắng"></button>
+          <button type="button" class="swatch" style="--sw:#111111" data-target="fldColor" data-color="#111111" title="${uiTextIn(null, "den")}"></button>
+          <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldColor" data-color="#ffffff" title="${uiTextIn(null, "trang")}"></button>
           <input type="color" id="fldColor" ${dis} class="hidden-color"/>
-          <button type="button" class="palette-btn" data-target="fldColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
+          <button type="button" class="palette-btn" data-target="fldColor" title="${uiTextIn(null, "bang-mau-cua-project")}"><i data-lucide="palette"></i></button>
         </div>
       </div>
     </div>
 
     <div class="row">
       <div>
-        <label>Dạng chữ</label>
+        <label>${uiTextIn(null, "dang-chu")}</label>
         <select id="fldTransform" ${dis}>
-          <option value="none" ${effectiveTransform === "none" ? "selected" : ""}>Bình thường</option>
-          <option value="uppercase" ${effectiveTransform === "uppercase" ? "selected" : ""}>IN HOA</option>
-          <option value="lowercase" ${effectiveTransform === "lowercase" ? "selected" : ""}>in thường</option>
-          <option value="capitalize" ${effectiveTransform === "capitalize" ? "selected" : ""}>Viết Hoa</option>
+          <option value="none" ${effectiveTransform === "none" ? "selected" : ""}>${uiTextIn(null, "binh-thuong")}</option>
+          <option value="uppercase" ${effectiveTransform === "uppercase" ? "selected" : ""}>${uiTextIn(null, "in-hoa")}</option>
+          <option value="lowercase" ${effectiveTransform === "lowercase" ? "selected" : ""}>${uiTextIn(null, "in-thuong")}</option>
+          <option value="capitalize" ${effectiveTransform === "capitalize" ? "selected" : ""}>${uiTextIn(null, "viet-hoa")}</option>
         </select>
       </div>
       <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px">
-        <input type="checkbox" id="fldItalic" ${r.style.italic ? "checked" : ""} ${dis}/> In nghiêng
+        <input type="checkbox" id="fldItalic" ${r.style.italic ? "checked" : ""} ${dis}/> ${uiTextIn(null, "in-nghieng")}
       </label>
     </div>
-    <label class="inline" style="text-transform:none;color:var(--text)" title="Mặc định bật nếu nguyên văn viết hoa hết; tắt nếu nguyên văn không viết hoa hết.">
-      <input type="checkbox" id="fldUppercase" ${effectiveTransform === "uppercase" ? "checked" : ""} ${dis}/> Viết hoa toàn bộ bản dịch
-      <span class="cls">· ${autoUppercase ? "tự động theo nguyên văn" : "đặt thủ công"}</span>
+    <label class="inline" style="text-transform:none;color:var(--text)" title="${uiTextIn(null, "mac-dinh-bat-neu-nguyen-van-viet-hoa-het-tat-neu-nguyen-van-khong")}">
+      <input type="checkbox" id="fldUppercase" ${effectiveTransform === "uppercase" ? "checked" : ""} ${dis}/> ${uiTextIn(null, "viet-hoa-toan-bo-ban-dich")}
+      <span class="cls">· ${autoUppercase ? uiTextIn(null, "tu-dong-theo-nguyen-van") : uiTextIn(null, "dat-thu-cong")}</span>
     </label>
-    <p class="muted" style="margin:0;font-size:11px">Mặc định bật khi bản gốc viết hoa hết, tắt khi bản gốc không viết hoa hết.</p>
+    <p class="muted" style="margin:0;font-size:11px">${uiTextIn(null, "mac-dinh-bat-khi-ban-goc-viet-hoa-het-tat-khi-ban-goc-khong")}</p>
 
     <div class="row">
       <div>
-        <label>Ngang</label>
+        <label>${uiTextIn(null, "ngang")}</label>
         <select id="fldAlign" ${dis}>
-          <option value="left" ${r.style.align === "left" ? "selected" : ""}>Trái</option>
-          <option value="center" ${r.style.align === "center" ? "selected" : ""}>Giữa</option>
-          <option value="right" ${r.style.align === "right" ? "selected" : ""}>Phải</option>
+          <option value="left" ${r.style.align === "left" ? "selected" : ""}>${uiTextIn(null, "trai")}</option>
+          <option value="center" ${r.style.align === "center" ? "selected" : ""}>${uiTextIn(null, "giua")}</option>
+          <option value="right" ${r.style.align === "right" ? "selected" : ""}>${uiTextIn(null, "phai")}</option>
         </select>
       </div>
       <div>
-        <label>Dọc</label>
+        <label>${uiTextIn(null, "doc")}</label>
         <select id="fldValign" ${dis}>
-          <option value="top" ${r.style.valign === "top" ? "selected" : ""}>Trên</option>
-          <option value="middle" ${r.style.valign === "middle" ? "selected" : ""}>Giữa</option>
-          <option value="bottom" ${r.style.valign === "bottom" ? "selected" : ""}>Dưới</option>
+          <option value="top" ${r.style.valign === "top" ? "selected" : ""}>${uiTextIn(null, "tren")}</option>
+          <option value="middle" ${r.style.valign === "middle" ? "selected" : ""}>${uiTextIn(null, "giua")}</option>
+          <option value="bottom" ${r.style.valign === "bottom" ? "selected" : ""}>${uiTextIn(null, "duoi")}</option>
         </select>
       </div>
     </div>
 
     <label class="inline" style="text-transform:none;color:var(--text)">
-      <input type="checkbox" id="fldAutoFit" ${r.style.autoFit ? "checked" : ""} ${dis}/> Tự co chữ cho vừa
+      <input type="checkbox" id="fldAutoFit" ${r.style.autoFit ? "checked" : ""} ${dis}/> ${uiTextIn(null, "tu-co-chu-cho-vua")}
     </label>
 
-    <label class="inline" style="text-transform:none;color:var(--text)" title="Không dịch, không xoá nền, không vẽ đè vùng này — giữ nguyên nét gốc (ví dụ tên riêng). Phím tắt: K (hoặc Alt+K khi đang gõ)">
-      <input type="checkbox" id="fldKeep" ${r.style.keep ? "checked" : ""}/> Giữ nguyên (tên riêng — không dịch/xoá)
+    <label class="inline" style="text-transform:none;color:var(--text)" title="${uiTextIn(null, "khong-dich-khong-xoa-nen-khong-ve-de-vung-nay")}">
+      <input type="checkbox" id="fldKeep" ${r.style.keep ? "checked" : ""}/> ${uiTextIn(null, "giu-nguyen-ten-rieng-khong-dich-xoa")}
     </label>
 
     <div class="row">
       <label class="inline" style="text-transform:none;color:var(--text)">
-        <input type="checkbox" id="fldOutline" ${r.style.outline ? "checked" : ""}/> Viền chữ
+        <input type="checkbox" id="fldOutline" ${r.style.outline ? "checked" : ""}/> ${uiTextIn(null, "vien-chu")}
       </label>
       <span class="color-row">
-        <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldOutlineColor" data-color="#ffffff" title="Trắng"></button>
-        <button type="button" class="swatch" style="--sw:#111111" data-target="fldOutlineColor" data-color="#111111" title="Đen"></button>
+        <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldOutlineColor" data-color="#ffffff" title="${uiTextIn(null, "trang")}"></button>
+        <button type="button" class="swatch" style="--sw:#111111" data-target="fldOutlineColor" data-color="#111111" title="${uiTextIn(null, "den")}"></button>
         <input type="color" id="fldOutlineColor" class="hidden-color"/>
-        <button type="button" class="palette-btn" data-target="fldOutlineColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
+        <button type="button" class="palette-btn" data-target="fldOutlineColor" title="${uiTextIn(null, "bang-mau-cua-project")}"><i data-lucide="palette"></i></button>
       </span>
       <input type="number" id="fldOutlineWidth" min="0" max="10" value="${escapeHtml(r.style.outlineWidth || 2)}" style="max-width:64px"/>
     </div>
 
-    ${r.translationPosition ? '<div class="region-actions"><button type="button" id="btnResetTranslationPosition">Đưa chữ dịch về vùng gốc</button></div>' : ""}
+    ${r.translationPosition ? `<div class="region-actions"><button type="button" id="btnResetTranslationPosition">${uiTextIn(null, "dua-chu-dich-ve-vung-goc")}</button></div>` : ""}
     <details class="adv-fields">
-      <summary>Nâng cao</summary>
+      <summary>${uiTextIn(null, "nang-cao")}</summary>
     <div class="row">
       <div>
-        <label title="Xoay CHỮ theo độ (đa giác: chữ không tự xoay khi kéo đỉnh)">Xoay chữ (°)</label>
+        <label title="${uiTextIn(null, "xoay-chu-theo-do-da-giac-chu-khong-tu-xoay-khi-keo-dinh")}">${uiTextIn(null, "xoay-chu-do")}</label>
         <input type="number" id="fldRot" min="-180" max="180" step="1" value="${Math.round(r.rot || 0)}"/>
       </div>
-      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px" title="Kéo các đỉnh để khớp chữ nghiêng/hình thang">
-        <input type="checkbox" id="fldQuad" ${r.shape === "quad" ? "checked" : ""}/> Đa giác (4+ đỉnh)
+      <label class="inline" style="text-transform:none;color:var(--text);align-self:flex-end;padding-bottom:7px" title="${uiTextIn(null, "keo-cac-dinh-de-khop-chu-nghieng-hinh-thang")}">
+        <input type="checkbox" id="fldQuad" ${r.shape === "quad" ? "checked" : ""}/> ${uiTextIn(null, "da-giac-4-dinh")}
       </label>
     </div>
     ${r.shape === "quad" ? `<div class="region-actions">
-      <button id="btnAddVertex" title="Thêm một đỉnh vào cạnh dài nhất">+ Đỉnh</button>
-      <button id="btnDelVertex" ${r.quad.length <= 3 ? "disabled" : ""} title="Bỏ đỉnh cuối">− Đỉnh</button>
+      <button id="btnAddVertex" title="${uiTextIn(null, "them-mot-dinh-vao-canh-dai-nhat")}">${uiTextIn(null, "them-dinh")}</button>
+      <button id="btnDelVertex" ${r.quad.length <= 3 ? "disabled" : ""} title="${uiTextIn(null, "bo-dinh-cuoi")}">${uiTextIn(null, "bot-dinh")}</button>
     </div>` : ""}
 
     <div>
-      <label>Xoá nền gốc</label>
+      <label>${uiTextIn(null, "xoa-nen-goc")}</label>
       <select id="fldEraseMode">
-        <option value="text" ${r.style.eraseMode === "text" ? "selected" : ""}>Ô chữ — giữ viền bong bóng</option>
-        <option value="bubble" ${r.style.eraseMode === "bubble" ? "selected" : ""} ${r.bubble ? "" : "disabled"}>Cả bong bóng</option>
-        <option value="none" ${r.style.eraseMode === "none" ? "selected" : ""}>Không xoá</option>
+        <option value="text" ${r.style.eraseMode === "text" ? "selected" : ""}>${uiTextIn(null, "o-chu-giu-vien-bong-bong")}</option>
+        <option value="bubble" ${r.style.eraseMode === "bubble" ? "selected" : ""} ${r.bubble ? "" : "disabled"}>${uiTextIn(null, "ca-bong-bong")}</option>
+        <option value="none" ${r.style.eraseMode === "none" ? "selected" : ""}>${uiTextIn(null, "khong-xoa")}</option>
       </select>
     </div>
 
     <div class="grid3">
       <div>
-        <label>Màu nền</label>
+        <label>${uiTextIn(null, "mau-nen")}</label>
         <div class="color-row">
-          <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldFillColor" data-color="#ffffff" title="Trắng"></button>
-          <button type="button" class="swatch" style="--sw:#111111" data-target="fldFillColor" data-color="#111111" title="Đen"></button>
+          <button type="button" class="swatch" style="--sw:#ffffff" data-target="fldFillColor" data-color="#ffffff" title="${uiTextIn(null, "trang")}"></button>
+          <button type="button" class="swatch" style="--sw:#111111" data-target="fldFillColor" data-color="#111111" title="${uiTextIn(null, "den")}"></button>
           <input type="color" id="fldFillColor" class="hidden-color"/>
-          <button type="button" class="palette-btn" data-target="fldFillColor" title="Bảng màu của project"><i data-lucide="palette"></i></button>
+          <button type="button" class="palette-btn" data-target="fldFillColor" title="${uiTextIn(null, "bang-mau-cua-project")}"><i data-lucide="palette"></i></button>
         </div>
       </div>
       <div>
-        <label title="Chỉ dùng cho 'Cả bong bóng': chừa lại bao nhiêu px để giữ viền/nét">Lề viền</label>
+        <label title="${uiTextIn(null, "chi-dung-cho-ca-bong-bong-chua-lai-bao-nhieu-px")}">${uiTextIn(null, "le-vien")}</label>
         <input type="number" id="fldInset" min="0" max="60" value="${escapeHtml(r.style.eraseInset ?? 0)}"/>
       </div>
       <div>
-        <label>Mềm viền</label>
+        <label>${uiTextIn(null, "mem-vien")}</label>
         <input type="number" id="fldFeather" min="0" max="20" value="${escapeHtml(r.style.feather ?? 0)}"/>
       </div>
     </div>
@@ -4051,18 +4069,18 @@ function renderFields() {
 
     <div class="row">
       <div>
-        <label title="Ký tự thêm vào TRƯỚC bản dịch (vd: … · “ )">Ký tự trước</label>
+        <label title="${uiTextIn(null, "ky-tu-them-vao-truoc-ban-dich-vd")}">${uiTextIn(null, "ky-tu-truoc")}</label>
         <input type="text" id="fldPrefix" maxlength="12" value="${escapeHtml(r.style.prefix || "")}" placeholder="—"/>
       </div>
       <div>
-        <label title="Ký tự thêm vào SAU bản dịch (vd: … · ” )">Ký tự sau</label>
+        <label title="${uiTextIn(null, "ky-tu-them-vao-sau-ban-dich-vd")}">${uiTextIn(null, "ky-tu-sau")}</label>
         <input type="text" id="fldSuffix" maxlength="12" value="${escapeHtml(r.style.suffix || "")}" placeholder="—"/>
       </div>
     </div>
 
     <div class="region-actions">
-      <button id="btnZoomRegion" style="flex:1" title="Phóng to để đối chiếu kỹ vùng này">Zoom vào vùng</button>
-      <button id="btnDeleteRegion" class="danger" style="flex:1">Xoá vùng</button>
+      <button id="btnZoomRegion" style="flex:1" title="${uiTextIn(null, "phong-to-de-doi-chieu-ky-vung-nay")}">${uiTextIn(null, "zoom-vao-vung")}</button>
+      <button id="btnDeleteRegion" class="danger" style="flex:1">${uiTextIn(null, "xoa-vung")}</button>
     </div>`;
 
   els.fields.querySelector("#fldColor").value = normalizeHexColor(r.style.color);
@@ -6725,7 +6743,7 @@ async function reviewDialogueExceptions() {
 function fieldProfileWarningHtml(region) {
   const warnings = Array.isArray(region.validationWarnings) ? region.validationWarnings : [];
   return warnings.length
-    ? `<div class="profile-warning-box"><b>Kiểm tra quy tắc hồ sơ</b><ul>${warnings
+    ? `<div class="profile-warning-box"><b>${uiTextIn(null, "kiem-tra-quy-tac-ho-so")}</b><ul>${warnings
         .map((warning) => `<li>${escapeHtml(warning.message || warning)}${isProfileWarningExcepted(region, warning)
           ? uiTextIn(null, "da-co-ngoai-le") : ""}</li>`).join("")}</ul></div>`
     : "";
@@ -6832,30 +6850,30 @@ function profileDraftDirty() {
 function renderProfileStylePane() {
   const style = profileDraft.style;
   els.profilePane.innerHTML = `
-    <p class="profile-hint">Thiết lập chung cho bộ truyện; từng loại văn bản có thể ghi đè. Glossary nằm trong mục riêng ở menu Dịch.</p>
+    <p class="profile-hint">${uiTextIn(null, "thiet-lap-chung-cho-bo-truyen-tung-loai-van-ban-co-the-ghi-de")}</p>
     <div class="profile-grid">
-      <label>Phong cách chung<select id="profileStylePreset">${valuesHtml(STYLE_PRESETS, style.preset)}</select></label>
-      <label>Mức trang trọng<select id="profileFormality">${valuesHtml(FORMALITY_LEVELS, style.formality)}</select></label>
-      <label>Độ bám sát nghĩa<select id="profileFidelity">${valuesHtml(FIDELITY_LEVELS, style.fidelity)}</select></label>
-      <label>Mức Việt hóa<select id="profileLocalization">${valuesHtml(LOCALIZATION_LEVELS, style.localization)}</select></label>
-      <label>Hậu tố / danh xưng Nhật<select id="profileHonorifics">${valuesHtml(HONORIFIC_MODES, style.honorifics)}</select></label>
+      <label>${uiTextIn(null, "phong-cach-chung")}<select id="profileStylePreset">${valuesHtml(STYLE_PRESETS, style.preset)}</select></label>
+      <label>${uiTextIn(null, "muc-trang-trong")}<select id="profileFormality">${valuesHtml(FORMALITY_LEVELS, style.formality)}</select></label>
+      <label>${uiTextIn(null, "do-bam-sat-nghia")}<select id="profileFidelity">${valuesHtml(FIDELITY_LEVELS, style.fidelity)}</select></label>
+      <label>${uiTextIn(null, "muc-viet-hoa")}<select id="profileLocalization">${valuesHtml(LOCALIZATION_LEVELS, style.localization)}</select></label>
+      <label>${uiTextIn(null, "hau-to-danh-xung-nhat")}<select id="profileHonorifics">${valuesHtml(HONORIFIC_MODES, style.honorifics)}</select></label>
     </div>
-    <label>Ghi chú văn phong tự do
-      <textarea id="profileStyleNotes" placeholder="Ví dụ: Truyện học đường, khẩu ngữ tự nhiên; tránh từ Hán Việt nặng…">${escapeHtml(style.notes)}</textarea>
+    <label>${uiTextIn(null, "ghi-chu-van-phong-tu-do")}
+      <textarea id="profileStyleNotes" placeholder="${uiTextIn(null, "vd-truyen-hoc-duong-khau-ngu-tu-nhien-tranh-tu-han-viet-nang")}">${escapeHtml(style.notes)}</textarea>
     </label>
     <div class="profile-card-head">
-      <div class="profile-section-title">Thiết lập riêng theo loại văn bản</div>
-      <button type="button" id="profileOpenGlossary">Mở glossary…</button>
+      <div class="profile-section-title">${uiTextIn(null, "thiet-lap-rieng-theo-loai-van-ban")}</div>
+      <button type="button" id="profileOpenGlossary">${uiTextIn(null, "mo-glossary")}</button>
     </div>
     <div class="profile-list">
       ${PROFILE_TEXT_TYPES.map((type) => {
         const item = style.textTypes[type];
-        const choices = { inherit: "Kế thừa cài đặt chung", ...STYLE_PRESETS };
+        const choices = { inherit: uiTextIn(null, "ke-thua-cai-dat-chung"), ...STYLE_PRESETS };
         return `<div class="profile-card">
           <div class="profile-card-head"><b>${escapeHtml(PROFILE_TEXT_TYPE_LABELS[type])}</b></div>
           <div class="profile-grid">
-            <label>Phong cách<select data-profile-type="${type}" data-profile-type-field="preset">${valuesHtml(choices, item.preset)}</select></label>
-            <label>Ghi chú riêng<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder="${escapeHtml(uiTextIn(null, "tuy-chon-2"))}"/></label>
+            <label>${uiTextIn(null, "phong-cach")}<select data-profile-type="${type}" data-profile-type-field="preset">${valuesHtml(choices, item.preset)}</select></label>
+            <label>${uiTextIn(null, "ghi-chu-rieng")}<input data-profile-type="${type}" data-profile-type-field="notes" value="${escapeHtml(item.notes)}" placeholder="${escapeHtml(uiTextIn(null, "tuy-chon-2"))}"/></label>
           </div>
         </div>`;
       }).join("")}
@@ -6885,25 +6903,25 @@ function renderProfileStylePane() {
 function renderProfileCharactersPane() {
   const characters = profileDraft.characters;
   els.profilePane.innerHTML = `
-    <p class="profile-hint">Chỉ tên là bắt buộc. Các trường vai trò, nhóm xã hội, tính cách và khẩu ngữ giúp AI suy luận xưng hô mặc định; đây cũng là danh sách dùng để gán người nói/người nghe.</p>
+    <p class="profile-hint">${uiTextIn(null, "chi-ten-la-bat-buoc-cac-truong-vai-tro-nhom-xa-hoi")}</p>
     <div class="profile-list">
       ${characters.length ? characters.map((character, index) => `
         <div class="profile-card" data-character-index="${index}">
-          <div class="profile-card-head"><b>${escapeHtml(character.name || `Nhân vật ${index + 1}`)}</b><button type="button" class="danger" data-del-character="${index}">Xoá</button></div>
+          <div class="profile-card-head"><b>${escapeHtml(character.name || uiTemplate("nhan-vat-0-2", undefined, index + 1))}</b><button type="button" class="danger" data-del-character="${index}">${uiTextIn(null, "xoa-2")}</button></div>
           <div class="profile-grid">
-            <label>Tên *<input data-char-field="name" value="${escapeHtml(character.name)}"/></label>
-            <label>Bí danh (cách nhau bằng dấu phẩy)<input data-char-field="aliases" value="${escapeHtml(character.aliases.join(", "))}"/></label>
-            <label>Nhóm tuổi<input data-char-field="ageGroup" value="${escapeHtml(character.ageGroup)}" placeholder="học sinh, thiếu niên, trưởng thành…"/></label>
-            <label>Giới tính<input data-char-field="gender" value="${escapeHtml(character.gender)}"/></label>
-            <label>Vai trò / quan hệ xã hội<input data-char-field="role" value="${escapeHtml(character.role)}" placeholder="học sinh, giáo viên, senpai…"/></label>
-            <label>Nhóm dùng cho quy tắc “người nghe”<select data-char-field="socialGroup"><option value="">— chưa chọn —</option>${valuesHtml(ADDRESS_GROUPS, character.socialGroup)}</select></label>
-            <label>Mức lịch sự mặc định<select data-char-field="politeness">${valuesHtml(POLITENESS_LEVELS, character.politeness)}</select></label>
-            <label>Khẩu ngữ / vùng miền<input data-char-field="dialect" value="${escapeHtml(character.dialect)}"/></label>
+            <label>${uiTextIn(null, "ten")}<input data-char-field="name" value="${escapeHtml(character.name)}"/></label>
+            <label>${uiTextIn(null, "bi-danh-cach-nhau-bang-dau-phay")}<input data-char-field="aliases" value="${escapeHtml(character.aliases.join(", "))}"/></label>
+            <label>${uiTextIn(null, "nhom-tuoi")}<input data-char-field="ageGroup" value="${escapeHtml(character.ageGroup)}" placeholder="${uiTextIn(null, "hoc-sinh-thieu-nien-truong-thanh")}"/></label>
+            <label>${uiTextIn(null, "gioi-tinh")}<input data-char-field="gender" value="${escapeHtml(character.gender)}"/></label>
+            <label>${uiTextIn(null, "vai-tro-quan-he-xa-hoi")}<input data-char-field="role" value="${escapeHtml(character.role)}" placeholder="${uiTextIn(null, "hoc-sinh-giao-vien-senpai")}"/></label>
+            <label>${uiTextIn(null, "nhom-dung-cho-quy-tac-nguoi-nghe")}<select data-char-field="socialGroup"><option value="">${uiTextIn(null, "chua-chon")}</option>${valuesHtml(ADDRESS_GROUPS, character.socialGroup)}</select></label>
+            <label>${uiTextIn(null, "muc-lich-su-mac-dinh")}<select data-char-field="politeness">${valuesHtml(POLITENESS_LEVELS, character.politeness)}</select></label>
+            <label>${uiTextIn(null, "khau-ngu-vung-mien")}<input data-char-field="dialect" value="${escapeHtml(character.dialect)}"/></label>
           </div>
-          <label>Ghi chú riêng<textarea data-char-field="notes">${escapeHtml(character.notes)}</textarea></label>
-        </div>`).join("") : '<p class="muted">Chưa có nhân vật. Bạn có thể thêm thủ công hoặc dùng tab “Trợ lý AI”.</p>'}
+          <label>${uiTextIn(null, "ghi-chu-rieng")}<textarea data-char-field="notes">${escapeHtml(character.notes)}</textarea></label>
+        </div>`).join("") : `<p class="muted">${uiTextIn(null, "chua-co-nhan-vat-ban-co-the-them-thu-cong-hoac-dung-tab-tro-ly-ai")}</p>`}
     </div>
-    <div><button type="button" id="profileAddCharacter">+ Nhân vật</button></div>`;
+    <div><button type="button" id="profileAddCharacter">${uiTextIn(null, "them-nhan-vat")}</button></div>`;
   els.profilePane.querySelectorAll("[data-character-index]").forEach((card) => {
     const index = Number(card.dataset.characterIndex);
     const character = characters[index];
@@ -6954,29 +6972,29 @@ function renderProfileAddressPane() {
     ...characters.map((character) => `<option value="${escapeHtml(character.id)}" ${character.id === selected ? "selected" : ""}>${escapeHtml(character.name || character.id)}</option>`),
   ].join("");
   els.profilePane.innerHTML = `
-    <p class="profile-hint">Ưu tiên: cặp người nói → người nghe cụ thể &gt; người nói + nhóm người nghe &gt; mặc định nhân vật &gt; toàn truyện. Trong cùng mức, khoảng chương hẹp hơn thắng. Có thể dùng “tớ/mình” hoặc “cậu/bạn” để cho phép nhiều cách.</p>
-    ${errors.length ? `<div class="profile-error-box"><b>Chưa thể áp dụng</b><ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul></div>` : ""}
+    <p class="profile-hint">${uiTextIn(null, "uu-tien-cap-nguoi-noi-nguoi-nghe-cu-the")}</p>
+    ${errors.length ? `<div class="profile-error-box"><b>${uiTextIn(null, "chua-the-ap-dung")}</b><ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul></div>` : ""}
     <div class="profile-list">
       ${profileDraft.addressRules.length ? profileDraft.addressRules.map((rule, index) => `
         <div class="profile-card" data-rule-index="${index}">
           <div class="profile-card-head">
-            <b>${escapeHtml(rule.label || `Quy tắc ${index + 1}`)}</b>
-            <button type="button" class="danger" data-del-rule="${index}">Xoá</button>
+            <b>${escapeHtml(rule.label || uiTemplate("quy-tac-0", undefined, index + 1))}</b>
+            <button type="button" class="danger" data-del-rule="${index}">${uiTextIn(null, "xoa-2")}</button>
           </div>
           <div class="profile-grid three">
-            <label>Tên giai đoạn / ghi chú ngắn<input data-rule-field="label" value="${escapeHtml(rule.label)}" placeholder="Ví dụ: sau khi thân thiết"/></label>
-            <label>Người nói<select data-rule-field="speakerId">${characterOptions(rule.speakerId)}</select></label>
-            <label>Người nghe cụ thể<select data-rule-field="listenerId">${listenerOptions(rule.listenerId)}</select></label>
-            <label>Hoặc nhóm người nghe<select data-rule-field="listenerGroup" ${rule.listenerId ? "disabled" : ""}><option value="">— không dùng nhóm —</option>${valuesHtml(ADDRESS_GROUPS, rule.listenerGroup)}</select></label>
-            <label>Tự xưng<input data-rule-field="selfTerm" value="${escapeHtml(rule.selfTerm)}" placeholder="tớ / mình / em…"/></label>
-            <label>Cách gọi người nghe<input data-rule-field="addressTerm" value="${escapeHtml(rule.addressTerm)}" placeholder="cậu / bạn / thầy…"/></label>
-            <label>Mức thực thi<select data-rule-field="enforcement">${valuesHtml(ENFORCEMENT_MODES, rule.enforcement)}</select></label>
-            <label>Từ chương<input data-rule-field="startChapter" type="number" min="1" value="${rule.startChapter ?? ""}" placeholder="không giới hạn"/></label>
-            <label>Đến chương<input data-rule-field="endChapter" type="number" min="1" value="${rule.endChapter ?? ""}" placeholder="không giới hạn"/></label>
+            <label>${uiTextIn(null, "ten-giai-doan-ghi-chu-ngan")}<input data-rule-field="label" value="${escapeHtml(rule.label)}" placeholder="${uiTextIn(null, "vi-du-sau-khi-than-thiet")}"/></label>
+            <label>${uiTextIn(null, "nguoi-noi")}<select data-rule-field="speakerId">${characterOptions(rule.speakerId)}</select></label>
+            <label>${uiTextIn(null, "nguoi-nghe-cu-the")}<select data-rule-field="listenerId">${listenerOptions(rule.listenerId)}</select></label>
+            <label>${uiTextIn(null, "hoac-nhom-nguoi-nghe")}<select data-rule-field="listenerGroup" ${rule.listenerId ? "disabled" : ""}><option value="">${uiTextIn(null, "khong-dung-nhom")}</option>${valuesHtml(ADDRESS_GROUPS, rule.listenerGroup)}</select></label>
+            <label>${uiTextIn(null, "tu-xung-2")}<input data-rule-field="selfTerm" value="${escapeHtml(rule.selfTerm)}" placeholder="${uiTextIn(null, "to-minh-em")}"/></label>
+            <label>${uiTextIn(null, "cach-goi-nguoi-nghe")}<input data-rule-field="addressTerm" value="${escapeHtml(rule.addressTerm)}" placeholder="${uiTextIn(null, "cau-ban-thay")}"/></label>
+            <label>${uiTextIn(null, "muc-thuc-thi")}<select data-rule-field="enforcement">${valuesHtml(ENFORCEMENT_MODES, rule.enforcement)}</select></label>
+            <label>${uiTextIn(null, "tu-chuong")}<input data-rule-field="startChapter" type="number" min="1" value="${rule.startChapter ?? ""}" placeholder="${uiTextIn(null, "khong-gioi-han")}"/></label>
+            <label>${uiTextIn(null, "den-chuong")}<input data-rule-field="endChapter" type="number" min="1" value="${rule.endChapter ?? ""}" placeholder="${uiTextIn(null, "khong-gioi-han")}"/></label>
           </div>
-        </div>`).join("") : '<p class="muted">Chưa có quy tắc xưng hô. Hãy thêm một quy tắc hoặc để AI soạn bản nháp từ mô tả truyện.</p>'}
+        </div>`).join("") : `<p class="muted">${uiTextIn(null, "chua-co-quy-tac-xung-ho")}</p>`}
     </div>
-    <div><button type="button" id="profileAddRule">+ Quy tắc xưng hô</button></div>`;
+    <div><button type="button" id="profileAddRule">${uiTextIn(null, "them-quy-tac-xung-ho")}</button></div>`;
   els.profilePane.querySelectorAll("[data-rule-index]").forEach((card) => {
     const index = Number(card.dataset.ruleIndex);
     const rule = profileDraft.addressRules[index];
@@ -7034,18 +7052,18 @@ function renderProfileChapterPane() {
   }
   const entry = profileDraft.chapters[chapter.id] || { summary: "", castNotes: "", manualNotes: "" };
   els.profilePane.innerHTML = `
-    <p class="profile-hint">Áp dụng cho <b>${escapeHtml(chapterLabel(chapter))}</b>. AI có thể cập nhật tóm tắt và ghi chú nhân vật; ghi chú thủ công đã xác nhận luôn được ưu tiên và không bị AI ghi đè.</p>
-    <label>Ghi chú thủ công đã xác nhận (ưu tiên cao nhất)
-      <textarea id="profileChapterManual" placeholder="Ví dụ: Chương này Lan giận Hùng nên tạm xưng tao–mày; cả hai vẫn là học sinh…">${escapeHtml(entry.manualNotes)}</textarea>
+    <p class="profile-hint">${uiTemplate("ap-dung-cho-0-ai-co-the-cap-nhat-tom-tat-va-ghi-chu-nhan-vat", undefined, escapeHtml(chapterLabel(chapter)))}</p>
+    <label>${uiTextIn(null, "ghi-chu-thu-cong-da-xac-nhan-uu-tien-cao-nhat")}
+      <textarea id="profileChapterManual" placeholder="${uiTextIn(null, "vi-du-chuong-nay-lan-gian-hung-nen-tam-xung-tao-may")}">${escapeHtml(entry.manualNotes)}</textarea>
     </label>
-    <label>Tóm tắt chương — bản nháp AI / ngữ cảnh
-      <textarea id="profileChapterSummary" placeholder="Tóm tắt những sự kiện đã xảy ra trong chương…">${escapeHtml(entry.summary)}</textarea>
+    <label>${uiTextIn(null, "tom-tat-chuong-ban-nhap-ai-ngu-canh")}
+      <textarea id="profileChapterSummary" placeholder="${uiTextIn(null, "tom-tat-nhung-su-kien-da-xay-ra-trong-chuong")}">${escapeHtml(entry.summary)}</textarea>
     </label>
-    <label>Nhân vật có mặt &amp; trạng thái quan hệ
-      <textarea id="profileChapterCast" placeholder="Ví dụ: Hùng, Lan. Họ đang cãi nhau sau buổi học…">${escapeHtml(entry.castNotes)}</textarea>
+    <label>${uiTextIn(null, "nhan-vat-co-mat-trang-thai-quan-he")}
+      <textarea id="profileChapterCast" placeholder="${uiTextIn(null, "vi-du-hung-lan-ho-dang-cai-nhau-sau-buoi-hoc")}">${escapeHtml(entry.castNotes)}</textarea>
     </label>
     <div class="region-actions">
-      <button type="button" id="profileDraftChapterAI">AI cập nhật ngữ cảnh chương</button>
+      <button type="button" id="profileDraftChapterAI">${uiTextIn(null, "ai-cap-nhat-ngu-canh-chuong")}</button>
     </div>`;
   const bind = (id, key) => els.profilePane.querySelector(`#${id}`)?.addEventListener("input", (e) => {
     profileDraft.chapters[chapter.id] = entry;
@@ -7086,16 +7104,16 @@ function collectProfileSamples() {
 
 function renderProfileAssistantPane() {
   els.profilePane.innerHTML = `
-    <p class="profile-hint">AI chỉ tạo hoặc sửa <b>bản nháp hồ sơ</b>. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.</p>
-    ${profileAssistantSummary ? `<div class="profile-warning-box"><b>Đề xuất AI đã nạp vào bản nháp</b><br/>${escapeHtml(profileAssistantSummary)}</div>` : ""}
-    <label>Yêu cầu bằng ngôn ngữ tự nhiên
-      <textarea id="profileAssistantInstruction" placeholder="Ví dụ: Thêm Hùng và Lan là học sinh cùng lớp, bình thường xưng tớ–cậu. Từ chương 5 đến 7 hai người giận nhau nên dùng tao–mày. Giữ tên riêng Nhật."></textarea>
+    <p class="profile-hint">${uiTextIn(null, "ai-chi-tao-hoac-sua-ban-nhap-ho-so")}</p>
+    ${profileAssistantSummary ? `<div class="profile-warning-box"><b>${uiTextIn(null, "de-xuat-ai-da-nap-vao-ban-nhap")}</b><br/>${escapeHtml(profileAssistantSummary)}</div>` : ""}
+    <label>${uiTextIn(null, "yeu-cau-bang-ngon-ngu-tu-nhien")}
+      <textarea id="profileAssistantInstruction" placeholder="${uiTextIn(null, "vi-du-them-hung-va-lan-la-hoc-sinh-cung-lop")}"></textarea>
     </label>
-    <label class="inline"><input type="checkbox" id="profileAssistantSamples" checked/> Gửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng</label>
+    <label class="inline"><input type="checkbox" id="profileAssistantSamples" checked/> ${uiTextIn(null, "gui-kem-chu-goc-ban-dich-cua-chuong-dang-mo-lam-bang-chung")}</label>
     <div class="region-actions">
-      <button type="button" id="profileRunAssistant" class="primary" ${profileAssistantBusy ? "disabled" : ""}>${profileAssistantBusy ? "AI đang soạn…" : "AI đề xuất hồ sơ"}</button>
+      <button type="button" id="profileRunAssistant" class="primary" ${profileAssistantBusy ? "disabled" : ""}>${profileAssistantBusy ? uiTextIn(null, "ai-dang-soan") : uiTextIn(null, "ai-de-xuat-ho-so")}</button>
     </div>
-    <p class="profile-hint">Cần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái.</p>`;
+    <p class="profile-hint">${uiTextIn(null, "can-gemini-api-key-da-nhap-trong-menu")}</p>`;
   els.profilePane.querySelector("#profileRunAssistant")?.addEventListener("click", () => {
     void runProfileAssistant({
       mode: "profile",
@@ -7108,18 +7126,18 @@ function renderProfileAssistantPane() {
 function renderProfileHistoryPane() {
   const rows = [...(state.profileHistory || [])].reverse();
   els.profilePane.innerHTML = `
-    <p class="profile-hint">Mỗi lần áp dụng tạo một mốc để quay lại. Lịch sử chỉ lưu hồ sơ, không tự sửa bản dịch đã có.</p>
+    <p class="profile-hint">${uiTextIn(null, "moi-lan-ap-dung-tao-mot-moc-de-quay-lai")}</p>
     <div class="profile-list">
       ${rows.length ? rows.map((entry, reverseIndex) => {
         const originalIndex = state.profileHistory.indexOf(entry);
         const profile = normalizeTranslationProfile(entry.profile);
         return `<div class="profile-history-row">
-          <div><b>${escapeHtml(entry.reason || "Thay đổi hồ sơ")}</b>
-            <small>${escapeHtml(entry.at ? new Date(entry.at).toLocaleString("vi-VN") : "Không rõ thời gian")} · ${profile.characters.length} nhân vật · ${profile.addressRules.length} quy tắc</small>
+          <div><b>${escapeHtml(entry.reason || uiTextIn(null, "thay-doi-ho-so"))}</b>
+            <small>${escapeHtml(entry.at ? new Date(entry.at).toLocaleString(getActiveUiLocale() === "en" ? "en-US" : "vi-VN") : uiTextIn(null, "khong-ro-thoi-gian"))} · ${uiTemplate("0-nhan-vat-1-quy-tac", undefined, profile.characters.length, profile.addressRules.length)}</small>
           </div>
-          <button type="button" data-restore-profile="${originalIndex}">Nạp vào bản nháp</button>
+          <button type="button" data-restore-profile="${originalIndex}">${uiTextIn(null, "nap-vao-ban-nhap")}</button>
         </div>`;
-      }).join("") : '<p class="muted">Chưa có lịch sử áp dụng.</p>'}
+      }).join("") : `<p class="muted">${uiTextIn(null, "chua-co-lich-su-ap-dung")}</p>`}
     </div>`;
   els.profilePane.querySelectorAll("[data-restore-profile]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -7889,12 +7907,7 @@ function wire() {
       ? ` · ${BUILD_COMMIT.slice(0, 12)}` : "";
     els.menuVersion.textContent = `Manga Translator v${APP_VERSION}${buildLabel}`;
   }
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
-  const mod = isMac ? "⌘" : "Ctrl+";
-  const bu = $("btnUndo");
-  const br = $("btnRedo");
-  if (bu) bu.innerHTML = `<i data-lucide="undo-2"></i>Hoàn tác <span class="kbd">${mod}Z</span>`;
-  if (br) br.innerHTML = `<i data-lucide="redo-2"></i>Làm lại <span class="kbd">${mod}${isMac ? "⇧" : "Shift+"}Z</span>`;
+  refreshHistoryLabels();
   buildZoomSelect();
   $("btnAddImages").addEventListener("click", () => els.fileInput.click());
   $("btnAddUrl").addEventListener("click", openUrlModal);
