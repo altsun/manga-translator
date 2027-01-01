@@ -260,3 +260,81 @@ test("modules that call a locale helper import it", () => {
   }
   assert.deepEqual(missing, [], "a module that calls a locale helper must import it");
 });
+
+// Batch 2: the typography panel, region fields panel and the five profile
+// panes moved from hard-coded Vietnamese markup to the catalog. Their template
+// literals must not carry Vietnamese copy any more (comments may).
+const VIETNAMESE_LETTERS = /[\u00C0-\u00C3\u00C8-\u00CA\u00CC-\u00CD\u00D2-\u00D5\u00D9-\u00DA\u00DD\u00E0-\u00E3\u00E8-\u00EA\u00EC-\u00ED\u00F2-\u00F5\u00F9-\u00FA\u00FD\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/u;
+
+function functionBody(source, name) {
+  const start = source.search(new RegExp("function " + name + "\\b"));
+  if (start < 0) return "";
+  let depth = 0;
+  let begun = false;
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === "{") { depth++; begun = true; }
+    else if (source[i] === "}") {
+      depth--;
+      if (begun && depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  return "";
+}
+
+test("batch 2 panels: typography, region fields and profile panes render through the catalog", () => {
+  const names = [
+    "renderGlobalFields", "renderFields", "renderProfileStylePane",
+    "renderProfileCharactersPane", "renderProfileAddressPane", "renderProfileChapterPane",
+    "renderProfileAssistantPane", "renderProfileHistoryPane",
+  ];
+  const leftovers = [];
+  for (const name of names) {
+    const body = functionBody(main, name);
+    assert.ok(body.length > 200, name + " must exist in src/main.js");
+    assert.match(body, /uiTextIn\(|uiTemplate\(/, name + " must use the locale helpers");
+    // Strip comments and catalog key names, then look for Vietnamese copy.
+    const code = body
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/[^\n]*/g, "")
+      .replace(/ui(?:TextIn|Text|Template)\([^)]*\)/g, "");
+    for (const line of code.split("\n")) {
+      if (VIETNAMESE_LETTERS.test(line)) leftovers.push(name + ": " + line.trim().slice(0, 100));
+    }
+  }
+  assert.deepEqual(leftovers, [], "these panel strings are still hard-coded Vietnamese");
+});
+
+test("batch 2 catalog entries are reachable in English and differ from Vietnamese", () => {
+  const keys = [
+    "mac-dinh-kieu-chu-cua-du-an", "co-chu-toi-da-khi-tu-co", "tu-co-chu-cho-vua",
+    "nguoi-noi-nguoi-nghe", "xac-nhan-cap", "ho-so-dich-2", "bang-mau-cua-project",
+    "xoa-nen-goc", "giu-nguyen-ten-rieng-khong-dich-xoa", "them-mot-dinh-vao-canh-dai-nhat",
+    "thiet-lap-chung-cho-bo-truyen-tung-loai-van-ban-co-the-ghi-de", "phong-cach-chung",
+    "chi-ten-la-bat-buoc-cac-truong-vai-tro-nhom-xa-hoi", "them-nhan-vat",
+    "chua-co-quy-tac-xung-ho", "them-quy-tac-xung-ho", "tom-tat-chuong-ban-nhap-ai-ngu-canh",
+    "ai-de-xuat-ho-so", "nap-vao-ban-nhap", "hoan-tac", "lam-lai",
+  ];
+  for (const key of keys) {
+    const en = uiText(key, "en");
+    const vi = uiText(key, "vi");
+    assert.notEqual(vi, key, key + " must exist in the Vietnamese catalog");
+    assert.notEqual(en, key, key + " must exist in the English catalog");
+    assert.notEqual(en, vi, key + " must have its own English text");
+  }
+});
+
+test("batch 2 template placeholders survive translation in both locales", () => {
+  // {0}-style placeholders must be present in both languages so uiTemplate never
+  // prints a raw brace placeholder.
+  const templated = [
+    "thieu-trang-0", "0-vung-da-dich-2", "quy-tac-dang-ap-dung",
+    "duyet-ngoai-le-doi-thoai-0", "quy-tac-0", "nhan-vat-0-2",
+    "ap-dung-cho-0-ai-co-the-cap-nhat-tom-tat-va-ghi-chu-nhan-vat", "0-nhan-vat-1-quy-tac",
+  ];
+  for (const key of templated) {
+    for (const locale of ["vi", "en"]) {
+      const value = uiText(key, locale);
+      assert.match(value, /\{0\}/, key + " (" + locale + ") must keep {0}");
+    }
+  }
+});

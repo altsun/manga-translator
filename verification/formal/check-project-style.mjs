@@ -351,12 +351,17 @@ function verifyMigration() {
 }
 
 /* 6. Static wiring audit plus a mutation control. */
-function auditWiring(main, index, project, regions) {
+function auditWiring(main, index, project, regions, locale) {
   const failures = [];
   if (!index.includes("Kiểu chữ mặc định của dự án")) {
     failures.push("inspector must expose project-wide default typography");
   }
-  if (!/Ưu tiên khi hiển thị:[\s\S]*?chỉnh tay[\s\S]*?khớp bản gốc[\s\S]*?mặc định dự án[\s\S]*?mặc định ứng dụng/u.test(main)) {
+  // The hint is localised: main.js references the catalog key and the catalog
+  // text carries the precedence chain manual > detected > project > app.
+  if (!main.includes('uiTextIn(null, "uu-tien-khi-hien-thi-chinh-tay-khop-ban-goc-mac-dinh")')) {
+    failures.push("UI hint must be rendered from the locale catalog");
+  }
+  if (!/Ưu tiên khi hiển thị:[\s\S]*?chỉnh tay[\s\S]*?khớp bản gốc[\s\S]*?mặc định dự án[\s\S]*?mặc định ứng dụng/u.test(locale)) {
     failures.push("UI hint must state manual > detected > project > app");
   }
   if (!/function updateGlobalStyle\(key, value\)[\s\S]{0,420}?reconcileProjectTypography\(\)/u.test(main)) {
@@ -417,12 +422,16 @@ function verifyWiring() {
   const index = read("../../index.html");
   const project = read("../../src/project.js");
   const regions = read("../../src/regions.js");
-  const failures = auditWiring(main, index, project, regions);
+  const locale = read("../../src/ui-locale.js");
+  const failures = auditWiring(main, index, project, regions, locale);
   assert.deepEqual(failures, [], failures.join("\n"));
   const mutant = main.replace('markManualStyleKey(r.style, "family");', "");
-  assert.ok(auditWiring(mutant, index, project, regions).length > 0,
+  assert.ok(auditWiring(mutant, index, project, regions, locale).length > 0,
     "removing manual family ownership must be rejected");
-  return { checks: 23, negativeControls: 1 };
+  const hintMutant = main.replace('uiTextIn(null, "uu-tien-khi-hien-thi-chinh-tay-khop-ban-goc-mac-dinh")', '""');
+  assert.ok(auditWiring(hintMutant, index, project, regions, locale).length > 0,
+    "dropping the localised precedence hint must be rejected");
+  return { checks: 23, negativeControls: 2 };
 }
 
 const precedence = verifyPrecedence();
