@@ -110,13 +110,13 @@ const mutants = [
   ["older completion acknowledges later edit", "committed = Math.max(committed, ticket.generation)", "committed = generation", witness],
   ["reopen reuses old epoch identity", "epoch++;", "/* old epoch reused */", reopened],
   ["reopen leaves prior epoch tickets active", "pending = new Set();\n    publish();", "/* stale pending retained */\n    publish();", reopened],
-  ["failed write certifies generation", 'if (ticket.generation > committed) failure = rejection[0] || new Error("Không lưu được project.");', "committed = generation;", witness],
+  ["failed write certifies generation", 'if (ticket.generation > committed) failure = rejection[0] || new Error(uiTextIn(null, "khong-luu-duoc-project"));', "committed = generation;", witness],
   ["input debounce loses edit", "generation++;\n    publish();", "publish();", witness],
 ];
 for (const [name, before, after, trace] of mutants) {
   assert.equal(source.split(before).length, 2, name);
   // Run a semantic mutation of the actual controller, not a mutated oracle.
-  const code = source.replace(before, after).replace("export function ", "function ");
+  const code = source.replace(before, after).replace("export function ", "function ").replace(/^import .*$/gm, "");
   const factory = Function(code + "\nreturn createSaveIndicator;")();
   let detected = false;
   try { verify(trace, factory); }

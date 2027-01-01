@@ -1,3 +1,4 @@
+import { uiTextIn } from "./ui-locale.js";
 // These are pinned classic browser builds. Keep the action loader separate
 // from model/worker assets, which retain their existing loading and cache paths.
 export const browserPackages = Object.freeze({
@@ -24,7 +25,7 @@ export function createBrowserDependency(read, append) {
     if (!pending) {
       pending = Promise.resolve().then(append).then(() => {
         const value = read();
-        if (!value) throw new Error("Thư viện đã tải nhưng không khởi tạo được.");
+        if (!value) throw new Error(uiTextIn(null, "thu-vien-da-tai-nhung-khong-khoi-tao-duoc"));
         return value;
       }).finally(() => { pending = undefined; });
     }
@@ -36,7 +37,7 @@ function browserDependency(key) {
   const spec = browserPackages[key];
   return createBrowserDependency(() => globalThis[key], () => new Promise((resolve, reject) => {
     if (typeof document === "undefined") {
-      reject(new Error("Không tìm thấy " + spec.packageName + "."));
+      reject(new Error(uiTextIn(null, "khong-tim-thay") + spec.packageName + "."));
       return;
     }
     const script = document.createElement("script");
@@ -47,7 +48,7 @@ function browserDependency(key) {
     script.onload = () => { script.remove(); resolve(); };
     script.onerror = () => {
       script.remove();
-      reject(new Error("Không tải được " + spec.packageName + ". Thử lại."));
+      reject(new Error(uiTextIn(null, "khong-tai-duoc") + spec.packageName + uiTextIn(null, "thu-lai")));
     };
     document.head.append(script);
   }));

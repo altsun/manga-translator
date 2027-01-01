@@ -2,12 +2,23 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { runInNewContext as vmRunWithLocale } from "node:vm";
 import { activeChapter, addManualChapter, assertUniqueWorkspacePageIds, createReaderProject, makeProject } from "../../src/workspace-model.js";
 import { parseTransferLaunchHash, redeemTransfer, TransferHttpError } from "../../src/transfer-client.js";
 import { importReaderChapters } from "../../src/transfer-import.js";
 import { createSaveIndicator } from "../../src/save-indicator.js";
 import { createProjectOpenGate, prepareSavedProject } from "../../src/project-open.js";
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
+
+// Source slices executed here call the UI locale helpers; expose them on the sandbox.
+function runInNewContext(code, sandbox) {
+  sandbox.uiTextIn = uiTextIn;
+  sandbox.uiTextCanonical = uiTextCanonical;
+  sandbox.uiTemplate = uiTemplate;
+  sandbox.uiTemplateCanonical = uiTemplateCanonical;
+  return vmRunWithLocale(code, sandbox);
+}
+
 
 const main=readFileSync(new URL("../../src/main.js",import.meta.url),"utf8");
 if(Object.hasOwn(process.env,"MANGA_REFUSED_TRANSFER_REFERENCE")){
@@ -88,7 +99,7 @@ async function startup(source, restore, edit="none"){
   normalizeTranslationProfile:()=>({}),normalizeGlossaryEntries:()=>[],
   setStatus:msg=>messages.push(msg),handleTransferHash:noop,console:{warn:noop,error:noop},
  };
- for(const k of ["applyTheme","wire","restoreGeminiCooldown","setInterval","updateGeminiUsageUI","loadAppFonts",
+ for(const k of ["initUiLocale","applyTheme","wire","restoreGeminiCooldown","setInterval","updateGeminiUsageUI","loadAppFonts",
   "settlePendingTm","closeDrawers","clearResultRaster","enforceTranslationFontPolicy","revalidateProject",
   "setAutoFontSetting","autoFontEnabled","renderChaptersUI","renderGlobalFields","renderResult",
   "initGeminiLimitsUI","applyCompareUI","applyEnginePref","applyToolsPos","resetHistory","refreshIcons","bootDone"]){

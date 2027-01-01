@@ -1,3 +1,4 @@
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 
@@ -36,9 +37,9 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
     return await fetchImpl(url, { ...init, signal: controller.signal });
   } catch (err) {
     if (err?.name === "AbortError" || controller.signal.aborted) {
-      throw new TransferHttpError("Kết nối manga-reader quá thời gian chờ.", 0);
+      throw new TransferHttpError(uiTextIn(null, "ket-noi-manga-reader-qua-thoi-gian-cho"), 0);
     }
-    throw new TransferHttpError("Không kết nối được manga-reader. Kiểm tra mạng rồi tạo liên kết mới.", 0);
+    throw new TransferHttpError(uiTextIn(null, "khong-ket-noi-duoc-manga-reader-kiem-tra-mang-ro"), 0);
   } finally {
     clearTimeout(timer);
   }
@@ -46,24 +47,24 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
 
 async function errorFromResponse(res) {
   const data = await res.json().catch(() => ({}));
-  return new TransferHttpError(data.error || `manga-reader trả về lỗi ${res.status}.`, res.status);
+  return new TransferHttpError(data.error || uiTemplate("manga-reader-tra-ve-loi-0", undefined, res.status), res.status);
 }
 
 function validateManifest(data, expectedOrigin) {
   if (!data || typeof data !== "object" || !TOKEN.test(data.token || "")) {
-    throw new TransferHttpError("Phản hồi phiên chuyển không hợp lệ.", 502);
+    throw new TransferHttpError(uiTextIn(null, "phan-hoi-phien-chuyen-khong-hop-le"), 502);
   }
   if (safeReaderOrigin(data.readerUrl) !== expectedOrigin) {
-    throw new TransferHttpError("manga-reader trả về origin không khớp liên kết.", 502);
+    throw new TransferHttpError(uiTextIn(null, "manga-reader-tra-ve-origin-khong-khop-lien-ket"), 502);
   }
   if (!data.manga || typeof data.manga.slug !== "string" || !data.manga.slug ||
       !["vi", "en", "und"].includes(data.language) || !Array.isArray(data.chapters)) {
-    throw new TransferHttpError("Manifest truyện từ manga-reader không hợp lệ.", 502);
+    throw new TransferHttpError(uiTextIn(null, "manifest-truyen-tu-manga-reader-khong-hop-le"), 502);
   }
   const seen = new Set();
   const chapters = data.chapters.map((chapter) => {
     const id = String(chapter?.id || "");
-    if (!id || seen.has(id)) throw new TransferHttpError("Manifest có chương thiếu hoặc trùng mã.", 502);
+    if (!id || seen.has(id)) throw new TransferHttpError(uiTextIn(null, "manifest-co-chuong-thieu-hoac-trung-ma"), 502);
     seen.add(id);
     return {
       id,
@@ -87,7 +88,7 @@ function validateManifest(data, expectedOrigin) {
 /** Đổi mã một lần thành phiên trong bộ nhớ. Không tự thử lại vì mã đã có thể bị tiêu thụ. */
 export async function redeemTransfer(readerOrigin, code, { fetch: fetchImpl = fetch } = {}) {
   const origin = safeReaderOrigin(readerOrigin);
-  if (!origin || !TOKEN.test(code)) throw new TransferHttpError("Liên kết chuyển không hợp lệ.", 400);
+  if (!origin || !TOKEN.test(code)) throw new TransferHttpError(uiTextIn(null, "lien-ket-chuyen-khong-hop-le-2"), 400);
   const res = await fetchWithTimeout(fetchImpl, `${origin}/api/transfer/redeem`, {
     method: "POST",
     mode: "cors",
@@ -100,7 +101,7 @@ export async function redeemTransfer(readerOrigin, code, { fetch: fetchImpl = fe
 }
 
 function authHeaders(token, extra = {}) {
-  if (!TOKEN.test(token || "")) throw new TransferHttpError("Thiếu phiên chuyển.", 401);
+  if (!TOKEN.test(token || "")) throw new TransferHttpError(uiTextIn(null, "thieu-phien-chuyen"), 401);
   return { ...extra, Authorization: `Bearer ${token}` };
 }
 
@@ -111,7 +112,7 @@ export async function fetchTransferChapter(
   { fetch: fetchImpl = fetch } = {},
 ) {
   const origin = safeReaderOrigin(readerOrigin);
-  if (!origin) throw new TransferHttpError("Origin manga-reader không hợp lệ.", 400);
+  if (!origin) throw new TransferHttpError(uiTextIn(null, "origin-manga-reader-khong-hop-le"), 400);
   const url = new URL("/api/transfer/chapter", origin);
   url.searchParams.set("slug", chapterId);
   const res = await fetchWithTimeout(fetchImpl, url.href, {
@@ -123,7 +124,7 @@ export async function fetchTransferChapter(
   if (!res.ok) throw await errorFromResponse(res);
   const data = await res.json();
   if (!data || !data.chapter || !Array.isArray(data.pages) || !FINGERPRINT.test(data.fingerprint || "")) {
-    throw new TransferHttpError("Danh sách trang từ manga-reader không hợp lệ.", 502);
+    throw new TransferHttpError(uiTextIn(null, "danh-sach-trang-tu-manga-reader-khong-hop-le"), 502);
   }
   const seen = new Set();
   const pages = data.pages.map((page) => {
@@ -131,13 +132,13 @@ export async function fetchTransferChapter(
     const width = Number(page.width);
     const height = Number(page.height);
     if (!id || seen.has(id) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-      throw new TransferHttpError("Danh sách trang từ manga-reader bị trùng hoặc thiếu kích thước.", 502);
+      throw new TransferHttpError(uiTextIn(null, "danh-sach-trang-tu-manga-reader-bi-trung-hoac-th"), 502);
     }
     seen.add(id);
     return { id, width, height, mime: typeof page.mime === "string" ? page.mime : "image/webp" };
   });
   if (Number(data.chapter.pageCount) !== pages.length) {
-    throw new TransferHttpError("Số trang manifest không khớp danh sách trang thực tế.", 502);
+    throw new TransferHttpError(uiTextIn(null, "so-trang-manifest-khong-khop-danh-sach-trang-thu"), 502);
   }
   return {
     chapter: {
@@ -159,7 +160,7 @@ export async function fetchTransferImageBlob(
   { fetch: fetchImpl = fetch } = {},
 ) {
   const origin = safeReaderOrigin(readerOrigin);
-  if (!origin) throw new TransferHttpError("Origin manga-reader không hợp lệ.", 400);
+  if (!origin) throw new TransferHttpError(uiTextIn(null, "origin-manga-reader-khong-hop-le-2"), 400);
   const url = new URL("/api/transfer/image", origin);
   url.searchParams.set("chapter", chapterId);
   url.searchParams.set("page", pageId);
@@ -171,8 +172,8 @@ export async function fetchTransferImageBlob(
   }, 30_000);
   if (!res.ok) throw await errorFromResponse(res);
   const type = (res.headers.get("content-type") || "").toLowerCase();
-  if (!type.startsWith("image/")) throw new TransferHttpError("manga-reader không trả về tệp ảnh.", 502);
+  if (!type.startsWith("image/")) throw new TransferHttpError(uiTextIn(null, "manga-reader-khong-tra-ve-tep-anh"), 502);
   const blob = await res.blob();
-  if (blob.size <= 32) throw new TransferHttpError("Ảnh từ manga-reader rỗng.", 502);
+  if (blob.size <= 32) throw new TransferHttpError(uiTextIn(null, "anh-tu-manga-reader-rong"), 502);
   return blob;
 }

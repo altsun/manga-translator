@@ -3,6 +3,7 @@ import { createState } from "./project.js";
 import { uid } from "./util.js";
 import { normalizeKeepOriginal } from "./page-policy.js";
 import { normalizeTranslationProfile } from "./translation-profile.js";
+import { uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 
 export const READER_SOURCE = "manga-reader";
 const CHAPTER_KINDS = new Set(["manual", "reader"]);
@@ -13,14 +14,14 @@ function cleanLanguage(value) {
 
 export function normalizeReaderOrigin(raw) {
   const url = new URL(raw);
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Địa chỉ manga-reader không hợp lệ.");
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(uiTextIn(null, "dia-chi-manga-reader-khong-hop-le"));
   return url.origin;
 }
 
 /** Khóa ổn định của project: manga-reader + truyện + ngôn ngữ. */
 export function readerProjectKey({ readerUrl, mangaSlug, language }) {
   const slug = String(mangaSlug || "").trim();
-  if (!slug) throw new Error("Thiếu mã truyện manga-reader.");
+  if (!slug) throw new Error(uiTextIn(null, "thieu-ma-truyen-manga-reader"));
   const lang = cleanLanguage(language);
   return `${READER_SOURCE}:${normalizeReaderOrigin(readerUrl)}:${encodeURIComponent(slug)}:${lang}`;
 }
@@ -41,13 +42,13 @@ export function makeChapter({
   id = uid("c"), kind = "manual", sourceId = null, number = null, title = "",
   readerPages = null, fingerprint = null, createdAt = new Date().toISOString(),
 } = {}) {
-  if (!CHAPTER_KINDS.has(kind)) throw new Error("Loại chương không hợp lệ.");
+  if (!CHAPTER_KINDS.has(kind)) throw new Error(uiTextIn(null, "loai-chuong-khong-hop-le"));
   return {
     id,
     kind,
     sourceId,
     number: Number.isFinite(number) ? number : null,
-    title: title || (number != null ? `Chương ${number}` : "Chương nhập tay"),
+    title: title || (number != null ? uiTemplateCanonical("chuong-0-6", number) : uiTextCanonical("chuong-nhap-tay-2")),
     createdAt,
     importedAt: null,
     fingerprint,
@@ -106,7 +107,7 @@ export function makeProject({
     || null;
   delete base.pages;
   bindActivePages(base);
-  if (!base.chapters.length && !suppliedChapters) ensureManualChapter(base, "Chương 1");
+  if (!base.chapters.length && !suppliedChapters) ensureManualChapter(base, uiTextCanonical("chuong-1-2"));
   return base;
 }
 
@@ -120,7 +121,7 @@ export function createReaderProject({ readerUrl, mangaSlug, language, name = "" 
   return makeProject({ id: readerProjectKey(source), name, source, chapters: [] });
 }
 
-export function ensureManualChapter(project, title = "Chương nhập tay") {
+export function ensureManualChapter(project, title = uiTextCanonical("chuong-nhap-tay-3")) {
   let chapter = activeChapter(project);
   if (chapter?.kind === "manual") return chapter;
   chapter = project.chapters.find((item) => item.kind === "manual");
@@ -132,7 +133,7 @@ export function ensureManualChapter(project, title = "Chương nhập tay") {
   return chapter;
 }
 
-export function addManualChapter(project, title = "Chương nhập tay", opts = {}) {
+export function addManualChapter(project, title = uiTextCanonical("chuong-nhap-tay-4"), opts = {}) {
   const chapter = makeChapter({ kind: "manual", title, ...opts });
   project.chapters.push(chapter);
   switchChapter(project, chapter.id);
@@ -141,7 +142,7 @@ export function addManualChapter(project, title = "Chương nhập tay", opts = 
 
 export function switchChapter(project, chapterId) {
   const next = project.chapters.find((chapter) => chapter.id === chapterId);
-  if (!next) throw new Error("Không tìm thấy chương.");
+  if (!next) throw new Error(uiTextIn(null, "khong-tim-thay-chuong"));
   const previous = activeChapter(project);
   if (previous) previous.activePageId = project.activeId || null;
   project.activeChapterId = next.id;
@@ -221,10 +222,10 @@ export function assertUniqueWorkspacePageIds(chapters) {
     for (const [pageIndex, page] of chapter.pages.entries()) {
       const id = page?.id;
       if (typeof id !== "string" || !id) continue;
-      const where = `chương ${chapterIndex + 1}, trang ${pageIndex + 1}`;
+      const where = uiTemplate("chuong-0-trang-1", undefined, chapterIndex + 1, pageIndex + 1);
       const first = firstById.get(id);
       if (first) {
-        const error = new Error(`Mã trang bị trùng (${first}; ${where}). Không thể dùng project này với bộ nhớ cục bộ.`);
+        const error = new Error(uiTemplate("ma-trang-bi-trung-0-1-khong-the-dung-project-nay", undefined, first, where));
         error.code = "workspace-duplicate-page-id";
         throw error;
       }
@@ -304,7 +305,7 @@ export function hydrateProject(metadata, assets = []) {
     });
     return hydrated;
   });
-  if (!project.chapters.length) ensureManualChapter(project, "Chương 1");
+  if (!project.chapters.length) ensureManualChapter(project, uiTextCanonical("chuong-1-3"));
   const selectedChapter = project.chapters.find((chapter) => chapter.id === metadata.activeChapterId)
     || project.chapters[0];
   project.activeChapterId = selectedChapter.id;
@@ -318,7 +319,7 @@ export function hydrateProject(metadata, assets = []) {
 }
 
 export function migrateLegacyProject(legacy, name = "") {
-  if (!legacy || !Array.isArray(legacy.pages)) throw new Error("Project cũ không hợp lệ.");
+  if (!legacy || !Array.isArray(legacy.pages)) throw new Error(uiTextIn(null, "project-cu-khong-hop-le"));
   const project = makeProject({ name: name || legacy.name || "", source: { kind: "local" } });
   project.glossary = structuredClone(legacy.glossary || []);
   project.tm = structuredClone(legacy.tm || []);
@@ -330,7 +331,7 @@ export function migrateLegacyProject(legacy, name = "") {
   project.settings.autoFont = project.settings.autoFont !== false;
   if (legacy.display) Object.assign(project.display, structuredClone(legacy.display));
   const chapter = project.chapters[0];
-  chapter.title = "Chương cũ";
+  chapter.title = uiTextCanonical("chuong-cu");
   chapter.pages = legacy.pages.map((page) => ({
     ...page,
     keepOriginal: normalizeKeepOriginal(page.keepOriginal),
@@ -360,7 +361,7 @@ export function projectSummary(project, now = Date.now()) {
   const chapters = project.chapters || [];
   return {
     id: project.id,
-    name: project.name || "Truyện chưa đặt tên",
+    name: project.name || uiTextIn(null, "truyen-chua-dat-ten-2"),
     source: project.source || { kind: "local" },
     sourceKey: project.sourceKey || projectSourceKey(project),
     chapterCount: chapters.length,
@@ -395,7 +396,7 @@ export function manifestPlaceholders(readerPages, chapterId) {
 
 export function createOrAppendReaderChapter(project, { chapter, readerPages, fingerprint = null }) {
   const sourceId = String(chapter.slug || chapter.id || "");
-  if (!sourceId) throw new Error("Chương manga-reader thiếu mã ổn định.");
+  if (!sourceId) throw new Error(uiTextIn(null, "chuong-manga-reader-thieu-ma-on-dinh"));
   let item = project.chapters.find((entry) => entry.kind === "reader" && entry.sourceId === sourceId);
   if (!item) {
     item = makeChapter({
@@ -416,7 +417,7 @@ export function createOrAppendReaderChapter(project, { chapter, readerPages, fin
 
 export function fillReaderPage(chapter, index, page) {
   const expected = chapter.pages[index];
-  if (!expected?.pending) throw new Error("Vị trí trang không còn chờ tải.");
+  if (!expected?.pending) throw new Error(uiTextIn(null, "vi-tri-trang-khong-con-cho-tai"));
   chapter.pages[index] = {
     ...page,
     keepOriginal: normalizeKeepOriginal(page.keepOriginal),
@@ -430,10 +431,10 @@ export function fillReaderPage(chapter, index, page) {
 }
 
 export function readerPageUrl(imageUrl, pageId) {
-  if (!imageUrl || !pageId) throw new Error("Thiếu thông tin ảnh manga-reader.");
+  if (!imageUrl || !pageId) throw new Error(uiTextIn(null, "thieu-thong-tin-anh-manga-reader"));
   const url = new URL(pageId, imageUrl.endsWith("/") ? imageUrl : `${imageUrl}/`);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
-    throw new Error("URL ảnh manga-reader không hợp lệ.");
+    throw new Error(uiTextIn(null, "url-anh-manga-reader-khong-hop-le"));
   }
   return url.href;
 }

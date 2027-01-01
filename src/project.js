@@ -9,6 +9,7 @@ import {
   migrateRegionTypographyPolicy,
   normalizeTypographyMetadata,
 } from "./typography-policy.js";
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 
 const DB_NAME = "manga-translator";
 const DB_VERSION = 1;
@@ -91,7 +92,7 @@ async function writeProject(state) {
       const actualRevision = versionReq.result?.revision ?? null;
       if (actualRevision !== savedRevision) {
         requestError = new DOMException(
-          "Bản lưu đã thay đổi ở tab khác hoặc chưa đọc được. Trước khi tải lại, hãy xuất project nếu cần giữ thay đổi hiện tại, nhưng bản xuất không khôi phục lịch sử bảo vệ nét cọ. Đừng tải lại khi còn chỉnh sửa chưa lưu.",
+          uiTextIn(null, "ban-luu-da-thay-doi-o-tab-khac-hoac-chua-doc-duo"),
           "ProjectRevisionConflict",
         );
         t.abort();
@@ -132,7 +133,7 @@ async function writeProject(state) {
       // The request error bubbles before IDBTransaction.error is populated.
       requestError ??= event.target?.error ?? t.error;
     };
-    t.onabort = () => reject(requestError ?? t.error ?? new Error("Không lưu được project."));
+    t.onabort = () => reject(requestError ?? t.error ?? new Error(uiTextIn(null, "khong-luu-duoc-project-2")));
   });
 }
 
@@ -217,26 +218,26 @@ const zipExt = (mime) => (mime.includes("jpeg") ? "jpg" : mime.includes("webp") 
 // Page IDs are opaque metadata; they never form a ZIP filename.
 export function preflightProjectExportPages(pages, { chapter = null, allowPending = false, ocrSettings } = {}) {
   const fail = (code, message, index = null) => {
-    const location = index == null ? "" : " trang " + (index + 1);
-    const chapterLabel = chapter == null ? "" : " (chương " + chapter + ")";
-    const error = new Error("Không thể xuất project" + location + chapterLabel + ": " + message + ".");
+    const location = index == null ? "" : uiTemplate("trang-0-location", undefined, index + 1);
+    const chapterLabel = chapter == null ? "" : uiTextIn(null, "chuong-3") + chapter + ")";
+    const error = new Error(uiTextIn(null, "khong-the-xuat-project") + location + chapterLabel + ": " + message + ".");
     error.code = code;
     throw error;
   };
-  if (!Array.isArray(pages)) fail("export-pages-format", "danh sách trang không hợp lệ");
+  if (!Array.isArray(pages)) fail("export-pages-format", uiTextIn(null, "danh-sach-trang-khong-hop-le"));
   const ids = new Set();
   const ready = [];
   for (const [index, page] of pages.entries()) {
     if (!page || typeof page.id !== "string" || page.id.length === 0 || ids.has(page.id)) {
-      fail("export-page-id", "mã trang không hợp lệ hoặc bị trùng", index);
+      fail("export-page-id", uiTextIn(null, "ma-trang-khong-hop-le-hoac-bi-trung"), index);
     }
     ids.add(page.id);
     if (allowPending && page.pending === true) continue;
     if (!(page.imageBlob instanceof Blob) || page.imageBlob.size === 0) {
-      fail("export-original-blob", "thiếu ảnh gốc hoặc ảnh gốc không hợp lệ", index);
+      fail("export-original-blob", uiTextIn(null, "thieu-anh-goc-hoac-anh-goc-khong-hop-le"), index);
     }
     if (page.cleanBlob != null && (!(page.cleanBlob instanceof Blob) || page.cleanBlob.size === 0)) {
-      fail("export-clean-blob", "ảnh đã xóa chữ không hợp lệ", index);
+      fail("export-clean-blob", uiTextIn(null, "anh-da-xoa-chu-khong-hop-le"), index);
     }
     // Capture identity and blob references before the first asynchronous wait.
     const snapshot = { ...page };
@@ -287,7 +288,7 @@ export async function exportProject(state) {
 
 const ARCHIVE_DECODE_LIMIT_MS = 180_000;
 const IMAGE_DECODE_LIMIT_MS = 20_000;
-const archiveDecodeTimeout = () => new DOMException("Đọc ảnh quá thời gian. Thử mở một project nhỏ hơn.", "TimeoutError");
+const archiveDecodeTimeout = () => new DOMException(uiTextIn(null, "doc-anh-qua-thoi-gian-thu-mo-mot-project-nho-hon"), "TimeoutError");
 
 export function archiveDecodeBudget(decode, { total = ARCHIVE_DECODE_LIMIT_MS,
     perImage = IMAGE_DECODE_LIMIT_MS, now = () => performance.now() } = {}) {
@@ -348,7 +349,7 @@ function archiveObject(value) {
 }
 
 function decodeArchiveRegion(region, pageLabel) {
-  const fail = () => { throw new Error(`Vùng chữ của trang ${pageLabel} không hợp lệ.`); };
+  const fail = () => { throw new Error(uiTemplate("vung-chu-cua-trang-0-khong-hop-le", undefined, pageLabel)); };
   if (!archiveObject(region) || ![region.x, region.y, region.w, region.h].every(Number.isFinite) ||
       region.w < 0 || region.h < 0) fail();
   const shape = region.shape ?? "rect";
@@ -397,7 +398,7 @@ function archiveStyle(value, size, fail) {
 
 function archiveList(value) {
   if (value == null) return [];
-  if (!Array.isArray(value)) throw new Error("Dữ liệu project không hợp lệ.");
+  if (!Array.isArray(value)) throw new Error(uiTextIn(null, "du-lieu-project-khong-hop-le"));
   return value;
 }
 
@@ -407,11 +408,11 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
   const decodeWithinBudget = decodeBudget ?? archiveDecodeBudget(decodeImage);
   const zip = await (await loadJSZip()).loadAsync(file);
   const metaFile = zip.file("project.json");
-  if (!metaFile) throw new Error("File project không hợp lệ (thiếu project.json)");
+  if (!metaFile) throw new Error(uiTextIn(null, "file-project-khong-hop-le-thieu-project-json"));
   const data = JSON.parse(await metaFile.async("string"));
   const state = createState();
   if (!archiveObject(data) || (data.settings != null && !archiveObject(data.settings))) {
-    throw new Error("Dữ liệu project không hợp lệ.");
+    throw new Error(uiTextIn(null, "du-lieu-project-khong-hop-le-2"));
   }
   state.name = typeof data.name === "string" ? data.name : "";
   state.glossary = archiveList(data.glossary);
@@ -427,12 +428,12 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
     profile: normalizeTranslationProfile(entry.profile),
   }));
   if (![...state.glossary, ...state.tm, ...state.styles].every(archiveObject)) {
-    throw new Error("Dữ liệu project không hợp lệ.");
+    throw new Error(uiTextIn(null, "du-lieu-project-khong-hop-le-3"));
   }
   Object.assign(state.settings, data.settings || {});
   state.settings.autoFont = state.settings.autoFont !== false;
   state.settings.toolsPos = normalizeToolsPosition(state.settings.toolsPos);
-  const invalidStyle = () => { throw new Error("Kiểu chữ trong project không hợp lệ."); };
+  const invalidStyle = () => { throw new Error(uiTextIn(null, "kieu-chu-trong-project-khong-hop-le")); };
   state.settings.style = archiveStyle(state.settings.style, 24, invalidStyle);
   state.styles = state.styles.map((preset) => ({
     ...preset, style: archiveStyle(preset.style, 24, invalidStyle),
@@ -446,10 +447,10 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
         (p.cleanFile != null && typeof p.cleanFile !== "string") ||
         (p.id != null && typeof p.id !== "string") ||
         (p.keepOriginal != null && typeof p.keepOriginal !== "boolean")) {
-      throw new Error(`Trang ${pageLabel} không hợp lệ.`);
+      throw new Error(uiTemplate("trang-0-khong-hop-le", undefined, pageLabel));
     }
     const id = p.id || uid("p");
-    if (ids.has(id)) throw new Error(`Mã trang ${pageLabel} bị trùng.`);
+    if (ids.has(id)) throw new Error(uiTemplate("ma-trang-0-bi-trung", undefined, pageLabel));
     ids.add(id);
     const regions = archiveList(p.regions).map((region) => decodeArchiveRegion(region, pageLabel));
     for (const region of regions) {
@@ -459,22 +460,22 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
       });
     }
     if (new Set(regions.map((r) => r.id)).size !== regions.length) {
-      throw new Error(`Mã vùng chữ của trang ${pageLabel} bị trùng.`);
+      throw new Error(uiTemplate("ma-vung-chu-cua-trang-0-bi-trung", undefined, pageLabel));
     }
     if (p.brushMask != null && (!archiveObject(p.brushMask) ||
         !archiveList(p.brushMask.strokes).every((stroke) => archiveObject(stroke) &&
           Number.isFinite(stroke.size) && Array.isArray(stroke.pts) &&
           stroke.pts.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite))))) {
-      throw new Error(`Nét cọ của trang ${pageLabel} không hợp lệ.`);
+      throw new Error(uiTemplate("net-co-cua-trang-0-khong-hop-le", undefined, pageLabel));
     }
     const imgEntry = zip.file(p.imageFile);
-    if (!imgEntry) throw new Error(`Thiếu ảnh gốc của trang ${pageLabel}.`);
+    if (!imgEntry) throw new Error(uiTemplate("thieu-anh-goc-cua-trang-0", undefined, pageLabel));
     const blob = await imgEntry.async("blob");
     const typed = blob.slice(0, blob.size, p.mime || blob.type || "image/png");
     let cleanBlob = null;
     if (p.cleanFile) {
       const cleanEntry = zip.file(p.cleanFile);
-      if (!cleanEntry) throw new Error(`Thiếu ảnh đã xoá chữ của trang ${pageLabel}.`);
+      if (!cleanEntry) throw new Error(uiTemplate("thieu-anh-da-xoa-chu-cua-trang-0", undefined, pageLabel));
       cleanBlob = await cleanEntry.async("blob");
     }
     let size;
@@ -486,7 +487,7 @@ export async function importProject(file, decodeImage = decodeArchiveImage, { on
       if (cleanBlob) await decodeWithinBudget(cleanBlob);
     } catch (err) {
       if (err?.name === "TimeoutError") throw err;
-      throw new Error(`Ảnh của trang ${pageLabel} không đọc được.`);
+      throw new Error(uiTemplate("anh-cua-trang-0-khong-doc-duoc", undefined, pageLabel));
     }
     state.pages.push({
       id,

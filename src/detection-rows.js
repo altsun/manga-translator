@@ -1,4 +1,5 @@
 import { intersectArea, rectRight, unionRects } from "./util.js";
+import { uiTextIn } from "./ui-locale.js";
 
 export const MAX_ROW_ANALYSIS_PIXELS = 262144;
 // Preserve the per-read limit even on high-resolution pages. A full-width
@@ -429,7 +430,7 @@ export function splitImageTextDetectionRows(image, dets) {
       canvas = document.createElement("canvas");
       ctx = canvas.getContext("2d", { willReadFrequently: true });
     }
-    if (!ctx) throw new Error("Canvas 2D không khả dụng.");
+    if (!ctx) throw new Error(uiTextIn(null, "canvas-2d-khong-kha-dung"));
     canvas.width = w;
     canvas.height = h;
     ctx.drawImage(image, x, y, w, h, 0, 0, w, h);

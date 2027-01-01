@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { flatBrushBounds, flatBrushPixels } from "../src/flat-brush.js";
+import { uiText, uiTemplate, uiTextIn, uiTextCanonical, uiTemplateCanonical } from "../src/ui-locale.js";
 
 // Geometric oracle: hand-authored residue, a remote protected ink pixel,
 // and the Chebyshev-distance-one ring of the labelled brush selection.
@@ -80,6 +81,13 @@ async function verifyCommit(mode, code = handler, prior = true) {
   const token = { cancel() {} };
   const originalRegions = JSON.stringify(page.regions);
   const env = {
+    uiText,
+    uiTextIn,
+    uiTemplate,
+
+    uiTextCanonical,
+
+    uiTemplateCanonical,
     state: { pages: [page, chapterOther], activeId: page.id },
     projectDirty: false, projectOpen: { active: false }, activePage: () => env.state.pages.find(p => p.id === env.state.activeId),
     pageActionsBlocked: () => mode === "blocked", keepOriginalEnabled: p => !!p.keepOriginal,

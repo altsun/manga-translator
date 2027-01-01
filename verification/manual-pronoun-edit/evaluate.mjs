@@ -1,8 +1,13 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
+globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { activeProfileWarnings, normalizeTranslationProfile, profileValidationErrors,
   validateRegionTranslation } from '../../src/translation-profile.js';
 import { loadCorpus, metrics, policy } from './oracle.mjs';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const profileFields = {
   characters: [...new Set(Object.values(policy.pair).flat())].map(id=>({

@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+import { DEFAULT_UI_LOCALE, UI_I18N_ATTRS, UI_LOCALE_STORAGE_KEY, UI_LOCALES, applyUiLocale, catalogKeys, hasUiKey, missingUiKeys, normalizeUiLocale, readUiLocale, resolveUiLocale, uiText, writeUiLocale } from "../src/ui-locale.js";
+
+const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+
+function memoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    dump: () => Object.fromEntries(map),
+  };
+}
+
+function markedElements(markup) {
+  const found = [];
+  for (const m of markup.matchAll(/data-i18n(?:-([a-z-]+))?="([^"]+)"/g)) {
+    found.push({ attr: m[1] || "text", key: m[2] });
+  }
+  return found;
+}
+
+test("normalizeUiLocale accepts supported tags and rejects the rest", () => {
+  assert.equal(normalizeUiLocale("vi"), "vi");
+  assert.equal(normalizeUiLocale("en"), "en");
+  assert.equal(normalizeUiLocale("EN"), "en");
+  assert.equal(normalizeUiLocale(" en_US "), "en");
+  assert.equal(normalizeUiLocale("en-GB"), "en");
+  for (const bad of ["", "   ", "fr", "jp", "english", null, undefined, 42, {}, []]) {
+    assert.equal(normalizeUiLocale(bad), null, String(bad));
+  }
+});
+
+test("invalid or missing locale falls back to Vietnamese, never to a blank UI", () => {
+  assert.equal(DEFAULT_UI_LOCALE, "vi");
+  assert.deepEqual(UI_LOCALES, ["vi", "en"]);
+  assert.equal(resolveUiLocale(undefined), "vi");
+  assert.equal(resolveUiLocale("zz"), "vi");
+  assert.equal(resolveUiLocale(""), "vi");
+  assert.equal(resolveUiLocale("en"), "en");
+});
+
+test("every English key exists in Vietnamese and vice versa: catalogs stay in sync", () => {
+  const vi = catalogKeys("vi");
+  const en = catalogKeys("en");
+  assert.ok(vi.length > 0);
+  assert.deepEqual(missingUiKeys("en"), []);
+  assert.deepEqual(missingUiKeys("vi"), []);
+  for (const key of vi) {
+    assert.equal(hasUiKey("en", key), true, `English catalog is missing ${key}`);
+    assert.equal(typeof uiText(key, "en"), "string");
+    assert.ok(uiText(key, "en").trim().length > 0, `English value empty for ${key}`);
+    assert.ok(uiText(key, "vi").trim().length > 0, `Vietnamese value empty for ${key}`);
+    assert.notEqual(uiText(key, "en"), key, `English value is still the raw key for ${key}`);
+  }
+  for (const key of en) assert.ok(vi.includes(key), `Vietnamese catalog is missing ${key}`);
+});
+
+test("English entries are translated, not left in Vietnamese (except deliberate shared labels)", () => {
+  // Symbols and the language's own name are intentionally identical in both.
+  const shared = new Set(["×", "Tiếng Việt", "English", "日本語 · Nhật", "한국어 · Hàn"]);
+  // A bare placeholder composite ({0}×{1}px · {2}{3}) has no translatable words.
+  const placeholderOnly = (value) =>
+    value.replace(/\{\d\}/g, "").replace(/[\s·×x\-]|px/g, "").length === 0;
+  // Vietnamese-specific letters (the × multiplication sign and Latin-1
+  // punctuation also live in the \u00C0-\u1EF9 block, so name the ranges we
+  // actually mean instead of taking the whole block).
+  const vietnamese = /[\u00C0-\u00C3\u00C8-\u00CA\u00CC-\u00CD\u00D2-\u00D5\u00D9-\u00DA\u00DD\u00E0-\u00E3\u00E8-\u00EA\u00EC-\u00ED\u00F2-\u00F5\u00F9-\u00FA\u00FD\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/;
+  const stillVietnamese = [];
+  for (const key of catalogKeys("en")) {
+    const en = uiText(key, "en");
+    if (shared.has(en)) continue;
+    if (placeholderOnly(en)) continue;
+    if (vietnamese.test(en) && en === uiText(key, "vi")) stillVietnamese.push(`${key} => ${en}`);
+  }
+  assert.deepEqual(stillVietnamese, [], "these English entries are still Vietnamese");
+});
+
+test("uiText falls back to Vietnamese for a missing key and to the key itself when unknown", () => {
+  assert.equal(uiText("menu.save", "en"), "Save");
+  assert.equal(uiText("menu.save", "vi"), "Lưu");
+  assert.equal(uiText("menu.save", "not-a-locale"), "Lưu");
+  assert.equal(uiText("nope.missing.key", "en"), "nope.missing.key");
+  assert.equal(uiText("nope.missing.key", "vi"), "nope.missing.key");
+});
+
+test("locale preference round-trips through storage and ignores corrupt values", () => {
+  const store = memoryStorage();
+  assert.equal(readUiLocale(store), "vi");
+  assert.equal(writeUiLocale("en", store), "en");
+  assert.equal(store.getItem(UI_LOCALE_STORAGE_KEY), "en");
+  assert.equal(readUiLocale(store), "en");
+  writeUiLocale("fr", store);
+  assert.equal(store.getItem(UI_LOCALE_STORAGE_KEY), "vi");
+  assert.equal(readUiLocale(store), "vi");
+  assert.equal(readUiLocale(memoryStorage({ [UI_LOCALE_STORAGE_KEY]: "??" })), "vi");
+});
+
+test("storage failures degrade to the in-memory locale instead of throwing", () => {
+  const hostile = {
+    getItem() { throw new Error("blocked"); },
+    setItem() { throw new Error("blocked"); },
+  };
+  assert.equal(readUiLocale(hostile), "vi");
+  assert.equal(writeUiLocale("en", hostile), "en");
+  assert.equal(readUiLocale(null), "vi");
+});
+
+// Minimal DOM double: enough for applyUiLocale without a browser.
+function fakeDocument(markup) {
+  const elements = markedElements(markup).map((entry) => {
+    const el = {
+      key: entry.key,
+      attr: entry.attr,
+      attrs: { ["data-i18n" + (entry.attr === "text" ? "" : "-" + entry.attr)]: entry.key },
+      textContent: "source",
+      childNodes: [],
+      getAttribute(name) { return this.attrs[name] ?? null; },
+      setAttribute(name, value) { this.attrs[name] = value; },
+      querySelector() { return null; },
+    };
+    return el;
+  });
+  const textEls = elements.filter((e) => e.attr === "text");
+  const attrEls = elements.filter((e) => e.attr !== "text");
+  return {
+    documentElement: { lang: "vi" },
+    createTextNode: (value) => ({ nodeType: 3, textContent: value }),
+    querySelectorAll(selector) {
+      if (selector === "[data-i18n]") return textEls;
+      const match = selector.match(/^\[data-i18n-([a-z-]+)\]$/);
+      if (match) return attrEls.filter((e) => e.attr === match[1]);
+      return [];
+    },
+  };
+}
+
+test("applyUiLocale sets document language and localizes marked text and attributes", () => {
+  const doc = fakeDocument(html);
+  assert.equal(applyUiLocale(doc, "en"), "en");
+  assert.equal(doc.documentElement.lang, "en");
+  const text = doc.querySelectorAll("[data-i18n]");
+  assert.ok(text.length > 0, "no data-i18n text nodes in index.html");
+  for (const el of text) {
+    assert.equal(el.textContent, uiText(el.key, "en"), el.key);
+  }
+  for (const attr of UI_I18N_ATTRS) {
+    for (const el of doc.querySelectorAll(`[data-i18n-${attr}]`)) {
+      assert.equal(el.attrs[attr], uiText(el.key, "en"), el.key);
+    }
+  }
+
+  assert.equal(applyUiLocale(doc, "vi"), "vi");
+  assert.equal(doc.documentElement.lang, "vi");
+  for (const el of text) assert.equal(el.textContent, uiText(el.key, "vi"), el.key);
+
+  assert.equal(applyUiLocale(doc, "bogus"), "vi");
+  assert.equal(doc.documentElement.lang, "vi");
+});
+
+test("applyUiLocale tolerates a document missing the marked elements", () => {
+  const doc = { documentElement: { lang: "vi" }, querySelectorAll: () => [] };
+  assert.equal(applyUiLocale(doc, "en"), "en");
+  assert.equal(doc.documentElement.lang, "en");
+  assert.equal(applyUiLocale(null, "en"), "en");
+});
+
+test("every data-i18n key in index.html resolves in both catalogs", () => {
+  const marked = markedElements(html);
+  assert.ok(marked.length > 100, `expected a broad markup migration, saw ${marked.length}`);
+  for (const entry of marked) {
+    assert.ok(hasUiKey("vi", entry.key), `vi catalog missing ${entry.key}`);
+    assert.ok(hasUiKey("en", entry.key), `en catalog missing ${entry.key}`);
+  }
+});
+
+test("the markup migration covers the toolbar, menu, dialogs and help", () => {
+  for (const section of ['class="toolbar"', 'id="topMenu"', 'id="urlModal"', 'id="libraryModal"', 'id="glossaryModal"', 'id="profileModal"', 'id="helpModal"']) {
+    assert.ok(html.includes(section), section);
+  }
+  const toolbar = html.slice(html.indexOf('class="toolbar"'), html.indexOf("</header>"));
+  assert.ok(markedElements(toolbar).length > 0, "toolbar has no localized markup");
+});
+
+test("Vietnamese remains the default content of the markup", () => {
+  const marked = markedElements(html);
+  assert.ok(marked.length > 0);
+  // Vietnamese must still be present inline so a missing catalog can never blank the UI.
+  assert.ok(/[\u00C0-\u1EF9]/.test(html));
+  const ids = [...html.matchAll(/<span data-i18n="([^"]+)">([^<]*)<\/span>/g)];
+  assert.ok(ids.length > 100, "marked spans should keep inline Vietnamese text");
+});
+
+test("the language selector is present, accessible and lists both locales", () => {
+  const select = html.slice(html.indexOf('id="uiLocale"'));
+  const block = select.slice(0, select.indexOf("</select>"));
+  assert.match(block, /aria-label="[^"]+"/, "select needs an accessible name");
+  assert.match(block, /title="[^"]+"/, "select needs a title");
+  assert.match(block, /<option value="vi"[\s>]/, "vi option missing");
+  assert.match(block, /<option value="en"[\s>]/, "en option missing");
+});
+
+test("UI locale storage key cannot collide with theme, keys or project settings", () => {
+  assert.equal(UI_LOCALE_STORAGE_KEY, "mt-ui-locale");
+  assert.match(main, /initUiLocale\(\)/);
+  assert.match(main, /uiLocale: \$\("uiLocale"\)/);
+  // The UI preference must not be written through any project/settings path.
+  assert.doesNotMatch(main, /mt-ui-locale/);
+});
+
+test("every catalog key referenced in src resolves in both catalogs", () => {
+  const dir = new URL("../src/", import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "ui-locale.js");
+  const nonKeys = new Set(["project", "locked", "region"]);
+  const spans = (src) => {
+    const out = [];
+    const re = /ui(?:TextIn|Text|Template)\(/g;
+    let m;
+    while ((m = re.exec(src))) {
+      let i = m.index + m[0].length;
+      let depth = 1;
+      while (i < src.length && depth > 0) {
+        const c = src[i];
+        if (c === "(") depth++;
+        else if (c === ")") depth--;
+        i++;
+      }
+      out.push(src.slice(m.index + m[0].length, i - 1));
+    }
+    return out;
+  };
+  const missing = [];
+  for (const f of files) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    for (const inner of spans(src)) {
+      for (const q of inner.matchAll(/"([a-z0-9][a-z0-9-]*)"/g)) {
+        const key = q[1];
+        if (nonKeys.has(key)) continue;
+        if (!hasUiKey("vi", key) || !hasUiKey("en", key)) missing.push(`${key} (${f})`);
+      }
+    }
+  }
+  assert.deepEqual(missing, [], "locale keys used in src must exist in both catalogs");
+});
+
+test("modules that call a locale helper import it", () => {
+  const dir = new URL("../src/", import.meta.url);
+  const helpers = ["uiText", "uiTemplate", "uiTextIn", "uiTextCanonical", "uiTemplateCanonical"];
+  const missing = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js") && n !== "ui-locale.js")) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    const importBlock = src.split("\n").filter((l) => l.includes("ui-locale.js")).join("\n");
+    for (const h of helpers) {
+      if (new RegExp(`\\b${h}\\(`).test(src) && !importBlock.includes(h)) missing.push(`${h} in ${f}`);
+    }
+  }
+  assert.deepEqual(missing, [], "a module that calls a locale helper must import it");
+});

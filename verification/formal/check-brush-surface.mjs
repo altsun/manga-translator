@@ -108,7 +108,7 @@ function verifyWiring({ mainSource = main, htmlSource = html, cssSource = css } 
   }
 
   const stageStart = htmlSource.indexOf('id="resultStage"');
-  const stageEnd = htmlSource.indexOf('<span class="pane-label">Bản dịch</span>', stageStart);
+  const stageEnd = htmlSource.indexOf('<span class="pane-label"', stageStart);
   assert.ok(stageStart >= 0 && stageEnd > stageStart, "resultStage must exist in index.html");
   const resultStage = htmlSource.slice(stageStart, stageEnd);
   const canvasAt = resultStage.indexOf('id="resultCanvas"');

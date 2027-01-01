@@ -12,6 +12,7 @@ import {
   manifestPlaceholders,
   switchChapter,
 } from "./workspace-model.js";
+import { uiTextIn } from "./ui-locale.js";
 
 function fatalTransferError(err) {
   return err instanceof TransferHttpError
@@ -108,7 +109,7 @@ export async function importReaderChapter({
       }
       onProgress?.({ index, completed: index + 1, total, remaining: chapterMissingCount(chapter) });
     } catch (err) {
-      failed.push({ index, pageId: expected.readerPageId, message: err?.message || "Không tải được trang." });
+      failed.push({ index, pageId: expected.readerPageId, message: err?.message || uiTextIn(null, "khong-tai-duoc-trang") });
       onProgress?.({ index, completed: index + 1, total, remaining: chapterMissingCount(chapter), failed: err });
       if (fatalTransferError(err)) {
         fatalError = err;

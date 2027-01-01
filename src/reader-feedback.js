@@ -1,3 +1,4 @@
+import { uiTextIn } from "./ui-locale.js";
 export const READER_FEEDBACK_VERSION = 1;
 
 export class ReaderFeedbackError extends Error {
@@ -27,7 +28,7 @@ function decodeBase64Url(value) {
 // workspace, and each page names the reader image revision it describes.
 export function buildReaderFeedbackLayer(project) {
   if (!project || typeof project.id !== "string" || !project.id) {
-    throw new ReaderFeedbackError("Project thiếu mã ổn định.", "invalid-project");
+    throw new ReaderFeedbackError(uiTextIn(null, "project-thieu-ma-on-dinh"), "invalid-project");
   }
   const chapters = [];
   for (const chapter of project.chapters || []) {
@@ -70,16 +71,16 @@ export function createReaderFeedbackLink(layer, {
   chapterId, pageId, regionId, now = Date.now(), expiresInMs = 60 * 60 * 1000,
 } = {}) {
   if (!layer || layer.version !== READER_FEEDBACK_VERSION) {
-    throw new ReaderFeedbackError("Lớp văn bản reader không đúng phiên bản.", "unsupported-layer");
+    throw new ReaderFeedbackError(uiTextIn(null, "lop-van-ban-reader-khong-dung-phien-ban"), "unsupported-layer");
   }
   if (!Number.isFinite(expiresInMs) || expiresInMs <= 0 || expiresInMs > 7 * 24 * 60 * 60 * 1000) {
-    throw new ReaderFeedbackError("Thời hạn liên kết phản hồi không hợp lệ.", "invalid-expiry");
+    throw new ReaderFeedbackError(uiTextIn(null, "thoi-han-lien-ket-phan-hoi-khong-hop-le"), "invalid-expiry");
   }
   const chapter = layer.chapters.find((item) => item.chapterId === chapterId);
   const page = chapter?.pages.find((item) => item.pageId === pageId);
   const region = page?.regions.find((item) => item.regionId === regionId);
   if (!chapter || !page || !region || !page.imageRevision) {
-    throw new ReaderFeedbackError("Không tìm thấy vị trí phản hồi trong lớp văn bản.", "unknown-target");
+    throw new ReaderFeedbackError(uiTextIn(null, "khong-tim-thay-vi-tri-phan-hoi-trong-lop-van-ban"), "unknown-target");
   }
   const payload = {
     version: READER_FEEDBACK_VERSION,
@@ -97,17 +98,17 @@ export function createReaderFeedbackLink(layer, {
 
 export function validateReaderFeedbackPayload(payload, { now = Date.now() } = {}) {
   if (!payload || payload.version !== READER_FEEDBACK_VERSION) {
-    throw new ReaderFeedbackError("Phiên bản phản hồi reader không được hỗ trợ.", "unsupported-version");
+    throw new ReaderFeedbackError(uiTextIn(null, "phien-ban-phan-hoi-reader-khong-duoc-ho-tro"), "unsupported-version");
   }
   if (typeof payload.projectId !== "string" || !payload.projectId ||
       typeof payload.chapterId !== "string" || !payload.chapterId ||
       typeof payload.pageId !== "string" || !payload.pageId ||
       typeof payload.regionId !== "string" || !payload.regionId ||
       typeof payload.imageRevision !== "string" || !payload.imageRevision) {
-    throw new ReaderFeedbackError("Liên kết phản hồi reader thiếu định danh ổn định.", "invalid-payload");
+    throw new ReaderFeedbackError(uiTextIn(null, "lien-ket-phan-hoi-reader-thieu-dinh-danh-on-dinh"), "invalid-payload");
   }
   if (!Number.isFinite(payload.expiresAt) || payload.expiresAt <= now) {
-    throw new ReaderFeedbackError("Liên kết phản hồi reader đã hết hạn.", "expired-link");
+    throw new ReaderFeedbackError(uiTextIn(null, "lien-ket-phan-hoi-reader-da-het-han"), "expired-link");
   }
   return payload;
 }
@@ -117,7 +118,7 @@ export function parseReaderFeedbackHash(hash, { now = Date.now() } = {}) {
   const match = text.match(/(?:^|[#&])readerFeedback=([A-Za-z0-9_-]+)/);
   if (!match) {
     if (/(?:^|[#&])readerFeedback=/.test(text)) {
-      throw new ReaderFeedbackError("Liên kết phản hồi reader không hợp lệ.", "invalid-link");
+      throw new ReaderFeedbackError(uiTextIn(null, "lien-ket-phan-hoi-reader-khong-hop-le"), "invalid-link");
     }
     return null;
   }
@@ -125,31 +126,31 @@ export function parseReaderFeedbackHash(hash, { now = Date.now() } = {}) {
   try {
     payload = JSON.parse(decodeBase64Url(match[1]));
   } catch {
-    throw new ReaderFeedbackError("Liên kết phản hồi reader không hợp lệ.", "invalid-link");
+    throw new ReaderFeedbackError(uiTextIn(null, "lien-ket-phan-hoi-reader-khong-hop-le-2"), "invalid-link");
   }
   return validateReaderFeedbackPayload(payload, { now });
 }
 
 export function resolveReaderFeedbackTarget(layer, payload, { now = Date.now() } = {}) {
   if (!layer || layer.version !== READER_FEEDBACK_VERSION) {
-    throw new ReaderFeedbackError("Lớp văn bản reader không đúng phiên bản.", "unsupported-layer");
+    throw new ReaderFeedbackError(uiTextIn(null, "lop-van-ban-reader-khong-dung-phien-ban-2"), "unsupported-layer");
   }
   validateReaderFeedbackPayload(payload, { now });
   if (payload.projectId !== layer.projectId) {
-    throw new ReaderFeedbackError("Phản hồi thuộc project khác.", "wrong-project");
+    throw new ReaderFeedbackError(uiTextIn(null, "phan-hoi-thuoc-project-khac"), "wrong-project");
   }
   const chapter = layer.chapters.find((item) => item.chapterId === payload.chapterId);
-  if (!chapter) throw new ReaderFeedbackError("Không còn chương tương ứng.", "missing-chapter");
+  if (!chapter) throw new ReaderFeedbackError(uiTextIn(null, "khong-con-chuong-tuong-ung-2"), "missing-chapter");
   if (chapter.imageRevision !== payload.imageRevision) {
-    throw new ReaderFeedbackError("Ảnh chương đã thay đổi; phản hồi đã cũ.", "stale-image-revision");
+    throw new ReaderFeedbackError(uiTextIn(null, "anh-chuong-da-thay-doi-phan-hoi-da-cu"), "stale-image-revision");
   }
   const page = chapter.pages.find((item) => item.pageId === payload.pageId);
-  if (!page) throw new ReaderFeedbackError("Không còn trang tương ứng.", "missing-page");
+  if (!page) throw new ReaderFeedbackError(uiTextIn(null, "khong-con-trang-tuong-ung"), "missing-page");
   if (page.imageRevision !== payload.imageRevision) {
-    throw new ReaderFeedbackError("Ảnh trang đã thay đổi; phản hồi đã cũ.", "stale-image-revision");
+    throw new ReaderFeedbackError(uiTextIn(null, "anh-trang-da-thay-doi-phan-hoi-da-cu"), "stale-image-revision");
   }
   const region = page.regions.find((item) => item.regionId === payload.regionId);
-  if (!region) throw new ReaderFeedbackError("Không còn vùng chữ tương ứng.", "missing-region");
+  if (!region) throw new ReaderFeedbackError(uiTextIn(null, "khong-con-vung-chu-tuong-ung"), "missing-region");
   return {
     projectId: layer.projectId,
     chapterId: chapter.chapterId,

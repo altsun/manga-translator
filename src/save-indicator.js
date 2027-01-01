@@ -1,3 +1,4 @@
+import { uiTextIn } from "./ui-locale.js";
 // A receipt concerns only the editor epoch and generation captured when the
 // write was requested. The storage queue may capture later bytes; never infer
 // that a later edit was included in the committed snapshot.
@@ -40,7 +41,7 @@ export function createSaveIndicator(notify = () => {}) {
   function settle(ticket, ...rejection) {
     if (!ticket || ticket.epoch !== epoch || !pending.delete(ticket)) return false;
     if (rejection.length) {
-      if (ticket.generation > committed) failure = rejection[0] || new Error("Không lưu được project.");
+      if (ticket.generation > committed) failure = rejection[0] || new Error(uiTextIn(null, "khong-luu-duoc-project"));
     } else {
       committed = Math.max(committed, ticket.generation);
       // An older completion may not clear failure or certify a newer edit.

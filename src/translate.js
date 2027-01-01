@@ -1,8 +1,9 @@
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 const TF_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/+esm";
 
 export const DIRECTIONS = {
-  "en-vi": { label: "Anh → Việt", model: "Xenova/opus-mt-en-vi" },
-  "vi-en": { label: "Việt → Anh", model: "Xenova/opus-mt-vi-en" },
+  "en-vi": { get label() { return uiTextIn(null, "anh-viet-2"); }, model: "Xenova/opus-mt-en-vi" },
+  "vi-en": { get label() { return uiTextIn(null, "viet-anh-2"); }, model: "Xenova/opus-mt-vi-en" },
 };
 
 let tfPromise = null;
@@ -45,7 +46,7 @@ function makeReporter(onProgress) {
 
 export async function ensureTranslator(dir, onProgress) {
   const cfg = DIRECTIONS[dir];
-  if (!cfg) throw new Error(`Chưa hỗ trợ cặp ngôn ngữ: ${dir}`);
+  if (!cfg) throw new Error(uiTemplate("chua-ho-tro-cap-ngon-ngu-0", undefined, dir));
   if (pipes.has(cfg.model)) return pipes.get(cfg.model);
   const { pipeline } = await getTF();
   const promise = pipeline("translation", cfg.model, {

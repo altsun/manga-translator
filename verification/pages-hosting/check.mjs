@@ -1,3 +1,7 @@
+globalThis.uiTextIn = uiTextIn;
+globalThis.uiTextCanonical = uiTextCanonical;
+globalThis.uiTemplate = uiTemplate;
+globalThis.uiTemplateCanonical = uiTemplateCanonical;
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -6,6 +10,7 @@ import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDirectEntry, sameRepositoryRoot, stage } from '../../scripts/prepare-pages.mjs';
 import { checkObserver, traceFixtureGit } from './git-diagnostic.mjs';
+import { uiTextIn, uiTemplate, uiTextCanonical, uiTemplateCanonical } from '../../src/ui-locale.js';
 
 const names = ['extra.js', 'theme.css', '.env', 'KEY.JS', 'archive.zip', 'draft.md'];
 const publicNames = new Set(['extra.js', 'theme.css']);
@@ -178,6 +183,8 @@ try {
     readFileSync(new URL('../../scripts/vendor-assets.mjs', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'src', 'browser-deps.js'),
     readFileSync(new URL('../../src/browser-deps.js', import.meta.url), 'utf8'));
+  writeFileSync(join(real, 'src', 'ui-locale.js'),
+    readFileSync(new URL('../../src/ui-locale.js', import.meta.url), 'utf8'));
   writeFileSync(join(real, 'package.json'), '{"type":"module"}');
   vendorFixture(real);
 

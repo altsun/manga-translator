@@ -950,3 +950,18 @@ aside.inspector { border-right: none; border-left: 1px solid var(--line); }
   .cleanup-review-figures { grid-template-columns: 1fr; }
   .cleanup-review-actions .primary { margin-left: 0; }
 }
+
+.ui-locale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-locale select {
+  min-width: 0;
+  max-width: 9rem;
+}
+@media (max-width: 680px) {
+  .ui-locale select { max-width: 7rem; }
+}

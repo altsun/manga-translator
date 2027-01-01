@@ -1,4 +1,5 @@
 import { keepOriginalEnabled, pageAutomationEligible, pageStatus } from "./page-policy.js";
+import { uiTextIn, uiTemplate } from "./ui-locale.js";
 
 const untranslated = (r) => !r.style.keep && !(r.text || "").trim();
 export const needsAutoOcr = (r) => untranslated(r) && !(r.source || "").trim();
@@ -116,17 +117,19 @@ export async function processAutomaticPage(page, { detect, ocr, translate, clean
 
 export function automaticMessage(result) {
   const { status, stage, missing, skipped } = result;
-  if (status === "done") return "Tự động xong trang này.";
-  if (status === "kept") return "Giữ nguyên trang hoặc mọi vùng.";
-  if (status === "interrupted") return "Đã dừng vì trang hoặc nguồn dịch thay đổi.";
-  if (status === "no-targets") return "Đã dịch, không có vùng phù hợp để xoá chữ.";
-  if (status === "key") return "Thiếu Gemini API key. Nhập key trong menu ⋯ hoặc chọn Offline.";
-  if (status === "empty") return "Không phát hiện được vùng nào.";
-  if (status === "preserved") return "Đã có bản dịch. Giữ nền đã chỉnh; dùng Xoá chữ AI nếu cần làm lại.";
-  if (status === "review") return `Đã dịch; ${result.review} vùng cần duyệt nền. Mở Duyệt nền để xem đề xuất.`;
-  if (skipped) return `Chưa lưu nền mới: ${skipped} vùng khó tách chữ. Thử lại hoặc dùng Cọ tẩy.`;
-  if (stage === "cleanup") return "Đã dịch, chưa xoá được chữ. Bấm Tự động để thử lại.";
-  if (stage === "detect") return "Lỗi nhận diện. Bấm Tự động để thử lại.";
-  const label = stage === "ocr" ? "OCR" : "Dịch";
-  return `${label} chưa xong${missing ? ` (thiếu ${missing} vùng)` : ""}. Chưa xoá chữ. Bấm Tự động để thử lại.`;
+  if (status === "done") return uiTextIn(null, "tu-dong-xong-trang-nay");
+  if (status === "kept") return uiTextIn(null, "giu-nguyen-trang-hoac-moi-vung");
+  if (status === "interrupted") return uiTextIn(null, "da-dung-vi-trang-hoac-nguon-dich-thay-doi");
+  if (status === "no-targets") return uiTextIn(null, "da-dich-khong-co-vung-phu-hop-de-xoa-chu");
+  if (status === "key") return uiTextIn(null, "thieu-gemini-api-key-nhap-key-trong-menu-hoac-ch");
+  if (status === "empty") return uiTextIn(null, "khong-phat-hien-duoc-vung-nao");
+  if (status === "preserved") return uiTextIn(null, "da-co-ban-dich-giu-nen-da-chinh-dung-xoa-chu-ai-");
+  if (status === "review") return uiTemplate("da-dich-0-vung-can-duyet-nen-mo-duyet-nen-de-xem", undefined, result.review);
+  if (skipped) return uiTemplate("chua-luu-nen-moi-0-vung-kho-tach-chu-thu-lai-hoa", undefined, skipped);
+  if (stage === "cleanup") return uiTextIn(null, "da-dich-chua-xoa-duoc-chu-bam-tu-dong-de-thu-lai");
+  if (stage === "detect") return uiTextIn(null, "loi-nhan-dien-bam-tu-dong-de-thu-lai");
+  const label = stage === "ocr" ? "OCR" : uiTextIn(null, "dich-6");
+  return missing
+    ? uiTemplate("0-chua-xong-1-vung-chua-xoa-chu-bam-tu-dong-de-thu-lai", undefined, label, missing)
+    : uiTemplate("0-chua-xong-chua-xoa-chu-bam-tu-dong-de-thu-lai", undefined, label);
 }

@@ -1,3 +1,4 @@
+import { uiTemplate } from "./ui-locale.js";
 // Preview-only minification. The native-resolution canvas remains the source
 // for export; this module only prepares the bitmap shown in the compare pane.
 
@@ -59,7 +60,7 @@ function createHighQualityCanvas(documentImpl, width, height) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error(`Cannot allocate preview canvas ${width}×${height}px.`);
+  if (!ctx) throw new Error(uiTemplate("cannot-allocate-preview-canvas-0-1-px", undefined, width, height));
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   return { canvas, ctx };
@@ -70,7 +71,7 @@ function boxDownsample(source, width, height, targetWidth, targetHeight, documen
   input.width = width;
   input.height = height;
   const inputContext = input.getContext("2d", { willReadFrequently: true });
-  if (!inputContext) throw new Error(`Cannot allocate preview canvas ${width}×${height}px.`);
+  if (!inputContext) throw new Error(uiTemplate("cannot-allocate-preview-canvas-0-1-px-2", undefined, width, height));
   inputContext.drawImage(source, 0, 0);
   const sourcePixels = inputContext.getImageData(0, 0, width, height).data;
 

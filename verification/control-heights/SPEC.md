@@ -28,9 +28,10 @@ The bounding state space is:
 - **Themes:** light and dark.
 - **Interaction flags:** all 16 combinations of hover, focus-visible, active,
   and disabled.
-- **Controls:** all 18 production controls parsed from `index.html`
-  (9 toolbar buttons, 2 toolbar selects, 1 toolbar text input, 1 chapter-bar
-  select, and 5 chapter-bar buttons).
+- **Controls:** all 19 production controls parsed from `index.html`
+  (9 toolbar buttons, 3 toolbar selects — including the UI language selector
+  `#uiLocale` — 1 toolbar text input, 1 chapter-bar select, and 5 chapter-bar
+  buttons).
 
 ## Model and implementation mapping
 
@@ -42,7 +43,7 @@ to the winning declarations. It does not hard-code each control's height.
 
 | Model component | Production input checked | Required property |
 | --- | --- | --- |
-| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 18 target controls are present and modeled. |
+| HTML parser | `<header class="toolbar">` and `<div class="chapterbar">` in `index.html` | Exactly 19 target controls are present and modeled. |
 | Finite cascade | `src/style.css`, including `@media` and `:hover` / `:focus-visible` / `:active` / `:disabled` | Winning `height`, `box-sizing`, padding, borders, button flex alignment, and SVG dimensions match the specification in every bounded state. |
 | Custom-property resolver | `:root`, `[data-theme="dark"]`, and `var(...)` references | `--control-h` resolves to a concrete 32px length in both themes. |
 | Box-model checker | Computed declarations | Every visible target control has outer height 32px and a non-negative content height; buttons and icons meet the alignment and fit properties. |

@@ -1,66 +1,67 @@
 import { inferManualAddressRoles } from "./manual-address.js";
+import { uiTextCanonical, uiTemplateCanonical, uiTextIn, uiTemplate } from "./ui-locale.js";
 
 export const PROFILE_TEXT_TYPES = ["dialogue", "narration", "sign", "sfx"];
 
 export const PROFILE_TEXT_TYPE_LABELS = {
-  dialogue: "Lời thoại",
-  narration: "Dẫn truyện",
-  sign: "Biển / chữ trong cảnh",
-  sfx: "Từ tượng thanh",
+  get dialogue() { return uiTextIn(null, "loi-thoai"); },
+  get narration() { return uiTextIn(null, "dan-truyen"); },
+  get sign() { return uiTextIn(null, "bien-chu-trong-canh"); },
+  get sfx() { return uiTextIn(null, "tu-tuong-thanh"); },
 };
 
 export const STYLE_PRESETS = {
-  natural: "Tự nhiên, đời thường",
-  formal: "Trang trọng, chỉn chu",
-  localized: "Việt hóa mạnh, giàu khẩu ngữ",
-  custom: "Tùy chỉnh",
+  get natural() { return uiTextIn(null, "tu-nhien-doi-thuong"); },
+  get formal() { return uiTextIn(null, "trang-trong-chin-chu"); },
+  get localized() { return uiTextIn(null, "viet-hoa-manh-giau-khau-ngu"); },
+  get custom() { return uiTextIn(null, "tuy-chinh"); },
 };
 
 export const FORMALITY_LEVELS = {
-  casual: "Thân mật / khẩu ngữ",
-  neutral: "Trung tính",
-  formal: "Trang trọng",
+  get casual() { return uiTextIn(null, "than-mat-khau-ngu"); },
+  get neutral() { return uiTextIn(null, "trung-tinh"); },
+  get formal() { return uiTextIn(null, "trang-trong"); },
 };
 
 export const FIDELITY_LEVELS = {
-  close: "Bám sát nghĩa gốc",
-  balanced: "Cân bằng",
-  natural: "Ưu tiên tiếng Việt tự nhiên",
+  get close() { return uiTextIn(null, "bam-sat-nghia-goc"); },
+  get balanced() { return uiTextIn(null, "can-bang"); },
+  get natural() { return uiTextIn(null, "uu-tien-tieng-viet-tu-nhien"); },
 };
 
 export const LOCALIZATION_LEVELS = {
-  low: "Ít Việt hóa",
-  medium: "Vừa phải",
-  high: "Việt hóa mạnh",
+  get low() { return uiTextIn(null, "it-viet-hoa"); },
+  get medium() { return uiTextIn(null, "vua-phai"); },
+  get high() { return uiTextIn(null, "viet-hoa-manh"); },
 };
 
 export const HONORIFIC_MODES = {
-  keep: "Giữ hậu tố Nhật (-san, -kun, -chan…)",
-  vietnamese: "Chuyển thành cách gọi Việt",
-  omit: "Lược bỏ khi không cần thiết",
+  get keep() { return uiTextIn(null, "giu-hau-to-nhat-san-kun-chan"); },
+  get vietnamese() { return uiTextIn(null, "chuyen-thanh-cach-goi-viet"); },
+  get omit() { return uiTextIn(null, "luoc-bo-khi-khong-can-thiet"); },
 };
 
 export const ADDRESS_GROUPS = {
-  peer: "Bạn cùng vai / cùng tuổi",
-  student: "Học sinh",
-  adult: "Người lớn",
-  teacher: "Giáo viên",
-  family: "Gia đình",
-  superior: "Cấp trên / đàn anh",
-  subordinate: "Cấp dưới / đàn em",
-  stranger: "Người lạ",
-  other: "Nhóm khác",
+  get peer() { return uiTextIn(null, "ban-cung-vai-cung-tuoi"); },
+  get student() { return uiTextIn(null, "hoc-sinh"); },
+  get adult() { return uiTextIn(null, "nguoi-lon"); },
+  get teacher() { return uiTextIn(null, "giao-vien"); },
+  get family() { return uiTextIn(null, "gia-dinh"); },
+  get superior() { return uiTextIn(null, "cap-tren-dan-anh"); },
+  get subordinate() { return uiTextIn(null, "cap-duoi-dan-em"); },
+  get stranger() { return uiTextIn(null, "nguoi-la"); },
+  get other() { return uiTextIn(null, "nhom-khac"); },
 };
 
 export const ENFORCEMENT_MODES = {
-  soft: "Ưu tiên",
-  locked: "Khóa cứng",
+  get soft() { return uiTextIn(null, "uu-tien-2"); },
+  get locked() { return uiTextIn(null, "khoa-cung-2"); },
 };
 
 export const POLITENESS_LEVELS = {
-  casual: "Thân mật",
-  neutral: "Trung tính",
-  formal: "Lịch sự",
+  get casual() { return uiTextIn(null, "than-mat"); },
+  get neutral() { return uiTextIn(null, "trung-tinh-2"); },
+  get formal() { return uiTextIn(null, "lich-su-2"); },
 };
 
 const STYLE_PRESET_IDS = new Set(Object.keys(STYLE_PRESETS));
@@ -306,19 +307,19 @@ export function profileValidationErrors(profile) {
   const characterIds = new Set(normalized.characters.map((item) => item.id));
   for (const rule of normalized.addressRules) {
     if (rule.startChapter != null && rule.endChapter != null && rule.startChapter > rule.endChapter) {
-      errors.push(`Quy tắc “${rule.label || rule.id}”: chương bắt đầu lớn hơn chương kết thúc.`);
+      errors.push(uiTemplateCanonical("quy-tac-0-chuong-bat-dau-lon-hon-chuong-ket-thuc", rule.label || rule.id));
     }
     if (rule.speakerId && !characterIds.has(rule.speakerId)) {
-      errors.push(`Quy tắc “${rule.label || rule.id}”: không tìm thấy người nói.`);
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-noi", rule.label || rule.id));
     }
     if (rule.listenerId && !characterIds.has(rule.listenerId)) {
-      errors.push(`Quy tắc “${rule.label || rule.id}”: không tìm thấy người nghe.`);
+      errors.push(uiTemplateCanonical("quy-tac-0-khong-tim-thay-nguoi-nghe", rule.label || rule.id));
     }
     if (!rule.selfTerm && !rule.addressTerm) {
-      errors.push(`Quy tắc “${rule.label || rule.id}” cần ít nhất một cách tự xưng hoặc gọi người nghe.`);
+      errors.push(uiTemplateCanonical("quy-tac-0-can-it-nhat-mot-cach-tu-xung-hoac-goi-", rule.label || rule.id));
     }
     if (rule.enforcement === "locked" && (!rule.selfTerm || !rule.addressTerm)) {
-      errors.push(`Quy tắc khóa cứng “${rule.label || rule.id}” cần đủ cả tự xưng và cách gọi.`);
+      errors.push(uiTemplateCanonical("quy-tac-khoa-cung-0-can-du-ca-tu-xung-va-cach-go", rule.label || rule.id));
     }
   }
   for (let i = 0; i < normalized.addressRules.length; i++) {
@@ -331,7 +332,7 @@ export function profileValidationErrors(profile) {
       const sameTarget = a.speakerId === b.speakerId && a.listenerId === b.listenerId &&
         a.listenerGroup === b.listenerGroup;
       if (sameTarget) {
-        errors.push(`Hai quy tắc cùng phạm vi đang chồng lấn: “${a.label || a.id}” và “${b.label || b.id}”.`);
+        errors.push(uiTemplateCanonical("hai-quy-tac-cung-pham-vi-dang-chong-lan-0-va-1", a.label || a.id, b.label || b.id));
       }
     }
   }
@@ -362,7 +363,7 @@ export function validateRegionTranslation({
       warnings.push({
         code: "locked-glossary",
         ruleId: entry.src,
-        message: `Thuật ngữ khóa cứng “${entry.src}” phải dùng “${entry.dst}”.`,
+        message: uiTemplateCanonical("thuat-ngu-khoa-cung-0-phai-dung-1", entry.src, entry.dst),
       });
     }
   }
@@ -375,7 +376,7 @@ export function validateRegionTranslation({
     warnings.push({
       code: "address-conflict",
       ruleId: "",
-      message: "Nhiều quy tắc xưng hô cùng độ cụ thể đang chồng lấn.",
+      message: uiTextCanonical("nhieu-quy-tac-xung-ho-cung-do-cu-the-dang-chong-"),
     });
   } else if (resolved.rule?.enforcement === "locked") {
     const allowedSelf = declaredTerms(resolved.rule.selfTerm);
@@ -384,8 +385,8 @@ export function validateRegionTranslation({
       const inferred = inferManualAddressRoles({ source, text });
       const exact = (value) => value.normalize("NFC").toLocaleLowerCase("vi");
       for (const [role, allowed, label] of [
-        ["self", allowedSelf, "tự xưng"],
-        ["listener", allowedAddress, "gọi người nghe"],
+        ["self", allowedSelf, uiTextCanonical( "tu-xung")],
+        ["listener", allowedAddress, uiTextCanonical( "goi-nguoi-nghe")],
       ]) {
         if (!allowed.length) continue;
         const { status, term } = inferred[role];
@@ -393,13 +394,13 @@ export function validateRegionTranslation({
           warnings.push({
             code: `unverified-address-${role}`,
             ruleId: resolved.rule.id,
-            message: `Chưa xác minh cách ${label} sau khi sửa bản dịch.`,
+            message: uiTemplateCanonical("chua-xac-minh-cach-0-sau-khi-sua-ban-dich", label),
           });
         } else if (status === "explicit" && !allowed.some((value) => exact(value) === exact(term))) {
           warnings.push({
             code: `locked-address-${role}`,
             ruleId: resolved.rule.id,
-            message: `Cách ${label} “${term}” trái quy tắc khóa cứng (${allowed.join(" / ")}).`,
+            message: uiTemplateCanonical("cach-0-1-trai-quy-tac-khoa-cung-2", label, term, allowed.join(" / ")),
           });
         }
       }
@@ -410,14 +411,14 @@ export function validateRegionTranslation({
         warnings.push({
           code: "locked-address-self",
           ruleId: resolved.rule.id,
-          message: `Cách tự xưng “${usedSelf}” trái quy tắc khóa cứng (${allowedSelf.join(" / ")}).`,
+          message: uiTemplateCanonical("cach-tu-xung-0-trai-quy-tac-khoa-cung-1", usedSelf, allowedSelf.join(" / ")),
         });
       }
       if (usedAddress && !allowedAddress.some((term) => includesTerm(usedAddress, term))) {
         warnings.push({
           code: "locked-address-listener",
           ruleId: resolved.rule.id,
-          message: `Cách gọi “${usedAddress}” trái quy tắc khóa cứng (${allowedAddress.join(" / ")}).`,
+          message: uiTemplateCanonical("cach-goi-0-trai-quy-tac-khoa-cung-1", usedAddress, allowedAddress.join(" / ")),
         });
       }
     }
@@ -490,7 +491,7 @@ export function acceptProfileWarnings(region, warnings, at = new Date().toISOStr
 
 function characterReviewLabel(profile, id) {
   const character = profile.characters.find((item) => item.id === id);
-  return character ? character.name : (id || "Chưa gán");
+  return character ? character.name : (id || uiTextIn(null, "chua-gan-2"));
 }
 
 export function groupProfileWarnings({ chapters = [], profile } = {}) {
@@ -515,8 +516,8 @@ export function groupProfileWarnings({ chapters = [], profile } = {}) {
         let group = groups.get(groupKey);
         if (!group) {
           const arcLabel = rule
-            ? `Chương ${rule.startChapter ?? 1}–${rule.endChapter ?? "∞"}`
-            : `Chương ${chapterNumber}`;
+            ? uiTemplate("chuong-0-1", undefined, rule.startChapter ?? 1, rule.endChapter ?? "∞")
+            : uiTemplate("chuong-0-5", undefined, chapterNumber);
           group = {
             key: groupKey,
             pairKey,
@@ -681,19 +682,19 @@ export function profileDiffSummary(before, after) {
   const a = normalizeTranslationProfile(before);
   const b = normalizeTranslationProfile(after);
   const parts = [];
-  if (styleSignature(a) !== styleSignature(b)) parts.push("văn phong");
+  if (styleSignature(a) !== styleSignature(b)) parts.push(uiTextIn(null, "van-phong-2"));
   if (a.characters.length !== b.characters.length) {
-    parts.push(`nhân vật ${a.characters.length} → ${b.characters.length}`);
+    parts.push(uiTemplate("nhan-vat-0-1", undefined, a.characters.length, b.characters.length));
   } else if (JSON.stringify(a.characters) !== JSON.stringify(b.characters)) {
-    parts.push("hồ sơ nhân vật");
+    parts.push(uiTextIn(null, "ho-so-nhan-vat"));
   }
   if (a.addressRules.length !== b.addressRules.length) {
-    parts.push(`quy tắc xưng hô ${a.addressRules.length} → ${b.addressRules.length}`);
+    parts.push(uiTemplate("quy-tac-xung-ho-0-1", undefined, a.addressRules.length, b.addressRules.length));
   } else if (JSON.stringify(a.addressRules) !== JSON.stringify(b.addressRules)) {
-    parts.push("quy tắc xưng hô");
+    parts.push(uiTextIn(null, "quy-tac-xung-ho"));
   }
-  if (JSON.stringify(a.chapters) !== JSON.stringify(b.chapters)) parts.push("ngữ cảnh chương");
-  return parts.length ? `Thay đổi: ${parts.join(", ")}.` : "Không có thay đổi.";
+  if (JSON.stringify(a.chapters) !== JSON.stringify(b.chapters)) parts.push(uiTextIn(null, "ngu-canh-chuong-2"));
+  return parts.length ? uiTemplate("thay-doi-0", undefined, parts.join(", ")) : uiTextIn(null, "khong-co-thay-doi");
 }
 
 export function preserveManualChapterNotes(previous, proposed) {
