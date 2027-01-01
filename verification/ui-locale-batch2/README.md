@@ -1,5 +1,12 @@
 # PR #135 locale panels - exact BEFORE/AFTER evidence and draft preservation
 
+> **Historical PR #135 bundle only.** This directory records merged PR #135
+> base `25ee6b179745ed5cc737327248379b4e99904e66` and head
+> `8237edc720970f6e10367101ca5787f7e8495cde` for provenance. It is not
+> BEFORE/AFTER evidence for PR #140's current base and HEAD; current PR #140
+> draft-retention evidence lives separately in
+> `verification/ui-locale-draft-retention/`.
+
 Follow-up to review
 [altsun/manga-translator#135 review 6583750234](https://github.com/altsun/manga-translator/pull/135#pullrequestreview-6583750234).
 The original PR is merged; its reviewed base and merged head are immutable

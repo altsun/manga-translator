@@ -1,0 +1,433 @@
+{
+  "browser": "159.0.8154.113",
+  "pr": "altsun/manga-translator#140",
+  "review": "https://github.com/altsun/manga-translator/pull/140#issuecomment-8285922435",
+  "scope": "PR #140 visible change: preserve the unsaved AI-assistant instruction and samples checkbox across locale-triggered profile pane rebuilds",
+  "base": {
+    "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+    "tree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+    "source": {
+      "index.html": "a99ce1fc5b2c26e743e62d2a8c0efc2b9feb925d6a51f43edb4ac6f6eff4a88d",
+      "src/automation.js": "ad8c020bb9eda9876f98da791a10c6df29f66f8277681508e6dbcac2a5d9c168",
+      "src/browser-deps.js": "c20a89aea29bf314a56065a6757e33dfeace3ce4799af8011b994997ad98df81",
+      "src/brush-surface.js": "a034a7cc04f8272a470d0c6e45f1fbb3f1facc0be2b53551fe344ff9c68b5a0d",
+      "src/build-info.js": "2df9b723a89319a7aa19f299488568e7128a72c6bb67f2be0f82922802ff7023",
+      "src/cleanup-policy.js": "227099deaeca69e955f204a86a652ba00ceb7e3dc5a58bb51d2f73589e61d917",
+      "src/cleanup-review.js": "d9d6cc1944fcf262986c72d76c9f6220a21a0c4b720ba246f1acafbfe6b8d448",
+      "src/detected-fill.js": "d291d1567b46eaa247d91e42ffce77fc79a35f2ec9afeda4ce909ff0ab533f21",
+      "src/detection-rows.js": "add0105df4e451ea2ba91306285c85bd029aede703c98e04dc96d541c119fb16",
+      "src/detector.js": "15a86d12e19d7b2155e61e61e4f467e8a4116d7c1f625f91ac50e317f02a0866",
+      "src/flat-brush-policy.js": "c1b9293102d40f66218a1f655bf27d0100984ce7755013bf20e72bbad1d62627",
+      "src/flat-brush.js": "822239039aa1ec81ac5d4f818b2b59eeda7b7df40aca686a8cd88c6de553466a",
+      "src/flat-paper.js": "9ba62a882a091c87e0508780b048f2ef3ac68d252af5df000802ee5ec430a0e4",
+      "src/font-coverage.js": "047670b2bc3922838f819ac21283355b6f746a823c2da15771ac1974cf1fe1a3",
+      "src/font-match-browser.js": "23df87c7174ddefc4706e78a667949838ebbf744d5f40ced0125ccb1ea8cc88b",
+      "src/font-match.js": "3bd5bc78bcfaf39bd9e7a823b298f59dcd693779ad5a8628e94836d719f74192",
+      "src/gemini-batch.js": "8f7f365bc274cdb6c4a18ed8ecb2db06fd509d0f318c4f4f315e0a115c015653",
+      "src/gemini-hearts.js": "4a9058ac8e8a6e49da282273e847f29d56d78ab1150d15a51881bdf67fd99878",
+      "src/gemini.js": "a1ab49add820cde92779ef6ca6140b4c51fefbfd8f8d2116b015bf8e7bd13342",
+      "src/image-display.js": "a3c929927e15910fef5bb0b82e5856921bf6b8165b3ac6d5c0070e2791469be2",
+      "src/image-fetch.js": "cbaf5c74d6562d03ee021cf3132c71d664e6711313512e307079b900064b19f7",
+      "src/ink-mask.js": "df2accbc2fde1dba5fe586222ab2284c19ca2781f4f92ad7ffae6b9b7e450146",
+      "src/inpaint-texture.js": "07ac93133372680fbe507fc5218c3392eb51376fec38d08ed64151beb9685ae7",
+      "src/inpaint.js": "393f4d95353cdbf5cb1e60c0f26e1d6bbbbebed3fc691eb16d346611322901a6",
+      "src/main.js": "e8a10dd59abaf32798be99c556463d9b92d2bb3a96da52492acd0d4af65d1f45",
+      "src/manual-address.js": "511c41686e928047dffc8325985e5b99df44d8691206a56d7fdf075be925d1e7",
+      "src/nested-labels.js": "99149da521cbd7e3ee792a36e8d3c725a5bbda31adc692444178dc392c007bf0",
+      "src/ocr-evidence.js": "5a4e5a1934f1c2ebf616e9882a8da8da6800e57ab01e92008dba71deecd734a6",
+      "src/ocr.js": "91cc5f7805409011cab4b4f9a3b8b655586081189a516cccbb5df7a9da3e70c9",
+      "src/page-policy.js": "856983a110b51042b793f441650e83c13db36386ebb2b9e60c20b259341f0a1f",
+      "src/paper-ghost.js": "c2e3c95877941e9c195798444fce14146fe1d2dbef91a56ff76b97a33985ddea",
+      "src/preview-downsample.js": "b657488e99aa7edd102a9630174a9d263df5ecb0a0244acfb21131216a11476c",
+      "src/project-open.js": "d00bda35d198949b3d2e551bb9a97bf9ba8831ec9665d3896b47e51c813e7417",
+      "src/project.js": "8e3ef33908123dc09fd34600799b36e8b8b3f517ebac80e2c17ca7ca20839b67",
+      "src/reader-feedback.js": "48022913fa4652aa5cd641909c9c684ca5c4fc805c49f016937fbb6fa01202a4",
+      "src/reconstruct-cleanup.js": "0a4495bf4511d0290f287cda74d50cbf53af9fd2acbf55592a611ad9bc829247",
+      "src/regions.js": "2c8e45a961fdd9bf1b22e922b5b3c97015babedefe06e38cdb7e533f1acc90d6",
+      "src/render.js": "1a180e06cfd1e02e1f9dc5d97962cb994d0f65234a500b1f177afa9d99bf15ed",
+      "src/save-indicator.js": "b041ed4098d59926a518f1fefed1b495174980c1b695e129b2d3bb418bb141c7",
+      "src/single-page-export.js": "55cccdb97ec112dd0bd1913608efd727292a7fb0a166f5f10b47d42c558f552d",
+      "src/source-style.js": "13004652ba825f567d5c08e407ba0befcd2b98d26eb7ddeeb53f68526a51c21e",
+      "src/speaker-suggestions.js": "e596bcdfb1de6cef8caab4f70e02727be85f73c2642e64f24d2a310fc4c5ed37",
+      "src/style.css": "dff77effb225ea054d949889d5b6412912d9f34a9c2be7199670b4ba485e5a95",
+      "src/table-title-layout.js": "8bcecb0a5c98b9d9187349da791eb341e39ca3c3ed4cf1357ca332c40079fed0",
+      "src/text-case.js": "d8c4956549ac4a42c998fcec86ff9f75ff07761032c1a491e22345381358750c",
+      "src/transfer-client.js": "d350d2628bc7f76d431858bff316f65498c922f1ee9d8912793be884286c0f7c",
+      "src/transfer-import.js": "8c456739a90c5c87304be43a199a89d3505145d0879edbeb00f270d0ea4429fd",
+      "src/translate.js": "0a2a78833ee21b9fc4c49f638ae4b5bda9968d4fd1f70e270278ff13837caac5",
+      "src/translation-profile.js": "13f7c004d294f957afff3e82073766e81507337c5347206f54889f2e31488899",
+      "src/translation-text.js": "fca086da70a8a3104134ee00a4328b2319e53baa7529a2bfd8f5dd16c1c9fb50",
+      "src/typography-policy.js": "ba553239a4f4111a4ebd715832129a57a8d9836c36131a779b84b061b2115bde",
+      "src/ui-locale.js": "c9c5eb75e59b54446d63d14c4efab79caf250fb17bf81152f8a37809d90ba1d5",
+      "src/util.js": "6928811a1dcef8a1fcc98c35c6bbaef6031c99762e8950fc5c104a09efca2131",
+      "src/version.js": "21ee2f7ef9d0040c8de98834f3f1df3f1bd1b16faf3a02c7e2d8f03dbdc6dadc",
+      "src/workspace-model.js": "305c77e7817b77a8be06fdb8a5eb20304339962eae65d8ca5b98c0fab5557f5f",
+      "src/workspace.js": "cf7288dbefc3d348639b64e2fdc1eea87e6fd425d97ba14f1bcda035140e9914"
+    }
+  },
+  "after": {
+    "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+    "tree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+    "source": {
+      "index.html": "a99ce1fc5b2c26e743e62d2a8c0efc2b9feb925d6a51f43edb4ac6f6eff4a88d",
+      "src/automation.js": "ad8c020bb9eda9876f98da791a10c6df29f66f8277681508e6dbcac2a5d9c168",
+      "src/browser-deps.js": "c20a89aea29bf314a56065a6757e33dfeace3ce4799af8011b994997ad98df81",
+      "src/brush-surface.js": "a034a7cc04f8272a470d0c6e45f1fbb3f1facc0be2b53551fe344ff9c68b5a0d",
+      "src/build-info.js": "2df9b723a89319a7aa19f299488568e7128a72c6bb67f2be0f82922802ff7023",
+      "src/cleanup-policy.js": "227099deaeca69e955f204a86a652ba00ceb7e3dc5a58bb51d2f73589e61d917",
+      "src/cleanup-review.js": "d9d6cc1944fcf262986c72d76c9f6220a21a0c4b720ba246f1acafbfe6b8d448",
+      "src/detected-fill.js": "d291d1567b46eaa247d91e42ffce77fc79a35f2ec9afeda4ce909ff0ab533f21",
+      "src/detection-rows.js": "add0105df4e451ea2ba91306285c85bd029aede703c98e04dc96d541c119fb16",
+      "src/detector.js": "15a86d12e19d7b2155e61e61e4f467e8a4116d7c1f625f91ac50e317f02a0866",
+      "src/flat-brush-policy.js": "c1b9293102d40f66218a1f655bf27d0100984ce7755013bf20e72bbad1d62627",
+      "src/flat-brush.js": "822239039aa1ec81ac5d4f818b2b59eeda7b7df40aca686a8cd88c6de553466a",
+      "src/flat-paper.js": "9ba62a882a091c87e0508780b048f2ef3ac68d252af5df000802ee5ec430a0e4",
+      "src/font-coverage.js": "047670b2bc3922838f819ac21283355b6f746a823c2da15771ac1974cf1fe1a3",
+      "src/font-match-browser.js": "23df87c7174ddefc4706e78a667949838ebbf744d5f40ced0125ccb1ea8cc88b",
+      "src/font-match.js": "3bd5bc78bcfaf39bd9e7a823b298f59dcd693779ad5a8628e94836d719f74192",
+      "src/gemini-batch.js": "8f7f365bc274cdb6c4a18ed8ecb2db06fd509d0f318c4f4f315e0a115c015653",
+      "src/gemini-hearts.js": "4a9058ac8e8a6e49da282273e847f29d56d78ab1150d15a51881bdf67fd99878",
+      "src/gemini.js": "a1ab49add820cde92779ef6ca6140b4c51fefbfd8f8d2116b015bf8e7bd13342",
+      "src/image-display.js": "a3c929927e15910fef5bb0b82e5856921bf6b8165b3ac6d5c0070e2791469be2",
+      "src/image-fetch.js": "cbaf5c74d6562d03ee021cf3132c71d664e6711313512e307079b900064b19f7",
+      "src/ink-mask.js": "df2accbc2fde1dba5fe586222ab2284c19ca2781f4f92ad7ffae6b9b7e450146",
+      "src/inpaint-texture.js": "07ac93133372680fbe507fc5218c3392eb51376fec38d08ed64151beb9685ae7",
+      "src/inpaint.js": "393f4d95353cdbf5cb1e60c0f26e1d6bbbbebed3fc691eb16d346611322901a6",
+      "src/main.js": "88aa2a10221c8d540185eb76d9cf4bd3694612fb32315066cc6afa024ee2f4fe",
+      "src/manual-address.js": "511c41686e928047dffc8325985e5b99df44d8691206a56d7fdf075be925d1e7",
+      "src/nested-labels.js": "99149da521cbd7e3ee792a36e8d3c725a5bbda31adc692444178dc392c007bf0",
+      "src/ocr-evidence.js": "5a4e5a1934f1c2ebf616e9882a8da8da6800e57ab01e92008dba71deecd734a6",
+      "src/ocr.js": "91cc5f7805409011cab4b4f9a3b8b655586081189a516cccbb5df7a9da3e70c9",
+      "src/page-policy.js": "856983a110b51042b793f441650e83c13db36386ebb2b9e60c20b259341f0a1f",
+      "src/paper-ghost.js": "c2e3c95877941e9c195798444fce14146fe1d2dbef91a56ff76b97a33985ddea",
+      "src/preview-downsample.js": "b657488e99aa7edd102a9630174a9d263df5ecb0a0244acfb21131216a11476c",
+      "src/project-open.js": "d00bda35d198949b3d2e551bb9a97bf9ba8831ec9665d3896b47e51c813e7417",
+      "src/project.js": "8e3ef33908123dc09fd34600799b36e8b8b3f517ebac80e2c17ca7ca20839b67",
+      "src/reader-feedback.js": "48022913fa4652aa5cd641909c9c684ca5c4fc805c49f016937fbb6fa01202a4",
+      "src/reconstruct-cleanup.js": "0a4495bf4511d0290f287cda74d50cbf53af9fd2acbf55592a611ad9bc829247",
+      "src/regions.js": "2c8e45a961fdd9bf1b22e922b5b3c97015babedefe06e38cdb7e533f1acc90d6",
+      "src/render.js": "1a180e06cfd1e02e1f9dc5d97962cb994d0f65234a500b1f177afa9d99bf15ed",
+      "src/save-indicator.js": "b041ed4098d59926a518f1fefed1b495174980c1b695e129b2d3bb418bb141c7",
+      "src/single-page-export.js": "55cccdb97ec112dd0bd1913608efd727292a7fb0a166f5f10b47d42c558f552d",
+      "src/source-style.js": "13004652ba825f567d5c08e407ba0befcd2b98d26eb7ddeeb53f68526a51c21e",
+      "src/speaker-suggestions.js": "e596bcdfb1de6cef8caab4f70e02727be85f73c2642e64f24d2a310fc4c5ed37",
+      "src/style.css": "dff77effb225ea054d949889d5b6412912d9f34a9c2be7199670b4ba485e5a95",
+      "src/table-title-layout.js": "8bcecb0a5c98b9d9187349da791eb341e39ca3c3ed4cf1357ca332c40079fed0",
+      "src/text-case.js": "d8c4956549ac4a42c998fcec86ff9f75ff07761032c1a491e22345381358750c",
+      "src/transfer-client.js": "d350d2628bc7f76d431858bff316f65498c922f1ee9d8912793be884286c0f7c",
+      "src/transfer-import.js": "8c456739a90c5c87304be43a199a89d3505145d0879edbeb00f270d0ea4429fd",
+      "src/translate.js": "0a2a78833ee21b9fc4c49f638ae4b5bda9968d4fd1f70e270278ff13837caac5",
+      "src/translation-profile.js": "13f7c004d294f957afff3e82073766e81507337c5347206f54889f2e31488899",
+      "src/translation-text.js": "fca086da70a8a3104134ee00a4328b2319e53baa7529a2bfd8f5dd16c1c9fb50",
+      "src/typography-policy.js": "ba553239a4f4111a4ebd715832129a57a8d9836c36131a779b84b061b2115bde",
+      "src/ui-locale.js": "c9c5eb75e59b54446d63d14c4efab79caf250fb17bf81152f8a37809d90ba1d5",
+      "src/util.js": "6928811a1dcef8a1fcc98c35c6bbaef6031c99762e8950fc5c104a09efca2131",
+      "src/version.js": "21ee2f7ef9d0040c8de98834f3f1df3f1bd1b16faf3a02c7e2d8f03dbdc6dadc",
+      "src/workspace-model.js": "305c77e7817b77a8be06fdb8a5eb20304339962eae65d8ca5b98c0fab5557f5f",
+      "src/workspace.js": "cf7288dbefc3d348639b64e2fdc1eea87e6fd425d97ba14f1bcda035140e9914"
+    }
+  },
+  "viewport": [
+    1280,
+    900
+  ],
+  "theme": "light",
+  "screenshots": [
+    {
+      "side": "before",
+      "scenario": "assistant-draft-en-before-switch",
+      "file": "before-assistant-draft-en-before-switch-1280x900-en.png",
+      "sha256": "2a68befdccf31b88fbf2208af301849d056b4e50eeb2ac7788a92fa4e3875018",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Open profile AI-assistant pane with non-empty HTML-sensitive instruction and samples checkbox unchecked, immediately before the EN->VI switch",
+      "observations": {
+        "instruction": "Keep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "before",
+      "scenario": "assistant-draft-vi-after-en-to-vi-switch",
+      "file": "before-assistant-draft-vi-after-en-to-vi-switch-1280x900-vi.png",
+      "sha256": "7f537c4b5fa3785a0b63d26c7b0e41c6ecdca4edf2e6db3cb0d743bb84079e5a",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "vi",
+      "state": "Same synthetic profile modal immediately after selecting VI; the profile pane is rebuilt",
+      "observations": {
+        "instruction": "",
+        "samplesChecked": true,
+        "selectLocale": "vi",
+        "storedLocale": "vi",
+        "activeProfileTab": "assistant",
+        "paneText": "AI chỉ tạo hoặc sửa bản nháp hồ sơ. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.\n\nYêu cầu bằng ngôn ngữ tự nhiên\nGửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng\nAI đề xuất hồ sơ\n\nCần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái."
+      }
+    },
+    {
+      "side": "before",
+      "scenario": "assistant-draft-en-after-vi-to-en-switch",
+      "file": "before-assistant-draft-en-after-vi-to-en-switch-1280x900-en.png",
+      "sha256": "02f6a685652e32fd4f85d579b3e702fb131405335ccf42445a5079d425661225",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Same synthetic profile modal immediately after switching back to EN; the pane is rebuilt again",
+      "observations": {
+        "instruction": "",
+        "samplesChecked": true,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "before",
+      "scenario": "assistant-draft-en-after-reopen",
+      "file": "before-assistant-draft-en-after-reopen-1280x900-en.png",
+      "sha256": "ecf8a39646b2af3dceab29c7b6853971456e1220e160ffcccdcd037ca776fe33",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Profile modal closed and reopened without applying; a fresh assistant draft is shown",
+      "observations": {
+        "instruction": "",
+        "samplesChecked": true,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "before",
+      "scenario": "assistant-leading-newline-en-before-switch",
+      "file": "before-assistant-leading-newline-en-before-switch-1280x900-en.png",
+      "sha256": "10b27e1196aa603bd7e425f050f940cb8cba96d654f1ca75051e771cc9bfac15",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Assistant instruction beginning with an unsaved leading newline and containing HTML-sensitive text, samples unchecked, immediately before the EN->VI switch",
+      "observations": {
+        "instruction": "\nKeep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "before",
+      "scenario": "assistant-leading-newline-vi-after-en-to-vi-switch",
+      "file": "before-assistant-leading-newline-vi-after-en-to-vi-switch-1280x900-vi.png",
+      "sha256": "dab9b952615fb6e82ef36a0e62ec2b18e737996c4322f296c9ad37217a8f62c7",
+      "revision": "21f3ce3245cb2ca757a9eb75fa26b7a3c2d43763",
+      "revisionTree": "fe59c3ebd39c906fbc303348a721a0a29aebb533",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "vi",
+      "state": "Same leading-newline instruction immediately after selecting VI and rebuilding the profile pane",
+      "observations": {
+        "instruction": "",
+        "samplesChecked": true,
+        "selectLocale": "vi",
+        "storedLocale": "vi",
+        "activeProfileTab": "assistant",
+        "paneText": "AI chỉ tạo hoặc sửa bản nháp hồ sơ. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.\n\nYêu cầu bằng ngôn ngữ tự nhiên\nGửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng\nAI đề xuất hồ sơ\n\nCần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-draft-en-before-switch",
+      "file": "after-assistant-draft-en-before-switch-1280x900-en.png",
+      "sha256": "2a68befdccf31b88fbf2208af301849d056b4e50eeb2ac7788a92fa4e3875018",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Open profile AI-assistant pane with non-empty HTML-sensitive instruction and samples checkbox unchecked, immediately before the EN->VI switch",
+      "observations": {
+        "instruction": "Keep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-draft-vi-after-en-to-vi-switch",
+      "file": "after-assistant-draft-vi-after-en-to-vi-switch-1280x900-vi.png",
+      "sha256": "788438b28fdc37430b8144548cfef0c260902a77bb71ebc0dfac1091b4011f27",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "vi",
+      "state": "Same synthetic profile modal immediately after selecting VI; the profile pane is rebuilt",
+      "observations": {
+        "instruction": "Keep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "vi",
+        "storedLocale": "vi",
+        "activeProfileTab": "assistant",
+        "paneText": "AI chỉ tạo hoặc sửa bản nháp hồ sơ. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.\n\nYêu cầu bằng ngôn ngữ tự nhiên\nGửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng\nAI đề xuất hồ sơ\n\nCần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-draft-en-after-vi-to-en-switch",
+      "file": "after-assistant-draft-en-after-vi-to-en-switch-1280x900-en.png",
+      "sha256": "1fa2782085952cc27310eb92e9fc474791c6d95fd955a661aacefbeb7d48d913",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Same synthetic profile modal immediately after switching back to EN; the pane is rebuilt again",
+      "observations": {
+        "instruction": "Keep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-draft-en-after-reopen",
+      "file": "after-assistant-draft-en-after-reopen-1280x900-en.png",
+      "sha256": "02f6a685652e32fd4f85d579b3e702fb131405335ccf42445a5079d425661225",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Profile modal closed and reopened without applying; a fresh assistant draft is shown",
+      "observations": {
+        "instruction": "",
+        "samplesChecked": true,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-leading-newline-en-before-switch",
+      "file": "after-assistant-leading-newline-en-before-switch-1280x900-en.png",
+      "sha256": "04a178ffced1fefcc04789e39fa6ada9ef1e2d72f9fb3cad21cbf8a518357b78",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "en",
+      "state": "Assistant instruction beginning with an unsaved leading newline and containing HTML-sensitive text, samples unchecked, immediately before the EN->VI switch",
+      "observations": {
+        "instruction": "\nKeep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "en",
+        "storedLocale": "en",
+        "activeProfileTab": "assistant",
+        "paneText": "The AI only creates or edits the profile draft. Review the tabs and press “Apply changes”; only then does the system mark old translations as needing retranslation.\n\nRequest in plain language\nSend the source/translation text of the open chapter as evidence\nAI suggests a profile\n\nNeeds a Gemini API key entered in the ⋯ menu. Without a key you can still write the whole profile by hand in the tabs on the left."
+      }
+    },
+    {
+      "side": "after",
+      "scenario": "assistant-leading-newline-vi-after-en-to-vi-switch",
+      "file": "after-assistant-leading-newline-vi-after-en-to-vi-switch-1280x900-vi.png",
+      "sha256": "0cc26123c223afa02b1b1933f986762249b79bc7f913daa8af829cb6025753e8",
+      "revision": "479785d894a8a5b9ea3c70dc46a75205c0c94f1b",
+      "revisionTree": "83af44f94645ff23cbc12682a153b18dbb9de332",
+      "browser": "159.0.8154.113",
+      "viewport": [
+        1280,
+        900
+      ],
+      "theme": "light",
+      "locale": "vi",
+      "state": "Same leading-newline instruction immediately after selecting VI and rebuilding the profile pane",
+      "observations": {
+        "instruction": "\nKeep <tone> & \"syntax\"",
+        "samplesChecked": false,
+        "selectLocale": "vi",
+        "storedLocale": "vi",
+        "activeProfileTab": "assistant",
+        "paneText": "AI chỉ tạo hoặc sửa bản nháp hồ sơ. Bạn xem lại các tab rồi bấm “Áp dụng thay đổi”; hệ thống mới đánh dấu bản dịch cũ là cần dịch lại.\n\nYêu cầu bằng ngôn ngữ tự nhiên\nGửi kèm chữ gốc/bản dịch của chương đang mở làm bằng chứng\nAI đề xuất hồ sơ\n\nCần Gemini API key đã nhập trong menu ⋯. Không có key vẫn có thể soạn toàn bộ hồ sơ thủ công ở các tab bên trái."
+      }
+    }
+  ],
+  "checks": [
+    "BEFORE base drops instruction and resets samples checkbox on EN->VI and VI->EN rebuilds",
+    "AFTER head preserves instruction and unchecked samples checkbox on EN->VI and VI->EN rebuilds",
+    "both revisions reset the assistant instruction and samples checkbox when the profile modal reopens",
+    "AFTER head preserves a leading-newline instruction exactly across the EN->VI rebuild",
+    "all profile-assistant pane labels are localized to the selected EN/VI locale"
+  ],
+  "status": "PASS"
+}
