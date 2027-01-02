@@ -481,7 +481,15 @@ test("batch 3: static Vietnamese text in index.html is marked for translation", 
 test("batch 4: key dialog keeps a space between its two sentences in both locales", () => {
   const keyModal = html.slice(html.indexOf('id="keyModal"'));
   const paragraph = keyModal.slice(0, keyModal.indexOf("</p>") + 4);
-  assert.match(paragraph, /<\/span><\/span>\s+<span><span data-i18n="gemini-doc-chu-truc-tiep-tu-anh">/);
+  // The separating whitespace must collapse to exactly one space in rendered
+  // text: the base revision's newline + indentation also matched \s+, so a
+  // plain \s+ assertion stayed green on the broken markup.
+  const boundary = /<\/span><\/span>([^<]*)<span><span data-i18n="gemini-doc-chu-truc-tiep-tu-anh">/.exec(paragraph);
+  assert.ok(boundary, "the two key-dialog sentence groups are adjacent in index.html");
+  assert.equal(boundary[1].replace(/[ \t\r\n\f]+/g, " "), " ", "rendered text keeps one space between the two sentences");
+  assert.equal(boundary[1], " ", "the separator is a single space in the source, not newline/indentation");
+  assert.match(paragraph, /data-i18n="lay-key-mien-phi-o"/);
+  assert.match(paragraph, /data-i18n="khong-can-ocr"/);
 });
 
 test("batch 3: new labels exist in both catalogs with distinct translations", () => {

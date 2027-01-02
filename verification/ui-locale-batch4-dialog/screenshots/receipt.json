@@ -1,0 +1,94 @@
+{
+  "pr": "altsun/manga-translator#144",
+  "base": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+  "after": "c8f4c14a899c44bd973bc34226a237d1c2de223b",
+  "viewport": [
+    1280,
+    900
+  ],
+  "deviceScaleFactor": 2,
+  "theme": "light",
+  "browser": "Chrome/159.0.8154.113",
+  "screenshots": [
+    {
+      "side": "before",
+      "scenario": "key-dialog-en",
+      "file": "before-key-dialog-en-1280x900-en.png",
+      "sha256": "d55ee01464946b287d01b8afd9fb34044dcd6a613b7313c8b24d85c4fb053daf",
+      "revision": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "en",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "renderedText": "Get a free key at Google AI Studio (aistudio.google.com). The key is stored on this machine only. Gemini reads the text straight from the image and translates with context — no OCR needed.",
+      "textLength": 188,
+      "expectedSeparator": "context — no OCR needed",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "after",
+      "scenario": "key-dialog-en",
+      "file": "after-key-dialog-en-1280x900-en.png",
+      "sha256": "d55ee01464946b287d01b8afd9fb34044dcd6a613b7313c8b24d85c4fb053daf",
+      "revision": "c8f4c14a899c44bd973bc34226a237d1c2de223b",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "en",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "renderedText": "Get a free key at Google AI Studio (aistudio.google.com). The key is stored on this machine only. Gemini reads the text straight from the image and translates with context — no OCR needed.",
+      "textLength": 188,
+      "expectedSeparator": "context — no OCR needed",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "before",
+      "scenario": "key-dialog-vi",
+      "file": "before-key-dialog-vi-1280x900-vi.png",
+      "sha256": "7811d1dd85bee937cc46a9e3d44a6c61e183a7b7f3546c3e6995dd92fb359762",
+      "revision": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "vi",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "renderedText": "\n        Lấy key miễn phí ở Google AI Studio (aistudio.google.com). Key chỉ lưu trong máy bạn.\n        Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — không cần OCR.\n      ",
+      "textLength": 180,
+      "expectedSeparator": "ngữ cảnh — không cần OCR",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "after",
+      "scenario": "key-dialog-vi",
+      "file": "after-key-dialog-vi-1280x900-vi.png",
+      "sha256": "7811d1dd85bee937cc46a9e3d44a6c61e183a7b7f3546c3e6995dd92fb359762",
+      "revision": "c8f4c14a899c44bd973bc34226a237d1c2de223b",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "vi",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "renderedText": "\n        Lấy key miễn phí ở Google AI Studio (aistudio.google.com). Key chỉ lưu trong máy bạn. Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — không cần OCR.\n      ",
+      "textLength": 172,
+      "expectedSeparator": "ngữ cảnh — không cần OCR",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    }
+  ]
+}
