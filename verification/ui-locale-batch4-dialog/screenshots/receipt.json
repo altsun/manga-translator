@@ -1,0 +1,110 @@
+{
+  "pr": "altsun/manga-translator#144",
+  "base": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+  "after": "ea919b29ac2111b8f0b5759c7a86057a98bc51f4",
+  "viewport": [
+    1280,
+    900
+  ],
+  "deviceScaleFactor": 2,
+  "theme": "light",
+  "browser": "Chrome/159.0.8154.113",
+  "screenshots": [
+    {
+      "side": "before",
+      "scenario": "key-dialog-en",
+      "file": "before-key-dialog-en-1280x900-en.png",
+      "sha256": "d55ee01464946b287d01b8afd9fb34044dcd6a613b7313c8b24d85c4fb053daf",
+      "revision": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "en",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "dialogVisible": true,
+      "dialogVisibleConfirmed": true,
+      "dialogTitle": "Enter Gemini API key",
+      "readyState": "complete",
+      "renderedText": "Get a free key at Google AI Studio (aistudio.google.com). The key is stored on this machine only. Gemini reads the text straight from the image and translates with context — no OCR needed.",
+      "textLength": 188,
+      "expectedSeparator": "context — no OCR needed",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "after",
+      "scenario": "key-dialog-en",
+      "file": "after-key-dialog-en-1280x900-en.png",
+      "sha256": "d55ee01464946b287d01b8afd9fb34044dcd6a613b7313c8b24d85c4fb053daf",
+      "revision": "ea919b29ac2111b8f0b5759c7a86057a98bc51f4",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "en",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "dialogVisible": true,
+      "dialogVisibleConfirmed": true,
+      "dialogTitle": "Enter Gemini API key",
+      "readyState": "complete",
+      "renderedText": "Get a free key at Google AI Studio (aistudio.google.com). The key is stored on this machine only. Gemini reads the text straight from the image and translates with context — no OCR needed.",
+      "textLength": 188,
+      "expectedSeparator": "context — no OCR needed",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "before",
+      "scenario": "key-dialog-vi",
+      "file": "before-key-dialog-vi-1280x900-vi.png",
+      "sha256": "cbbfba52fdc8f7e81712c6025dd919935fd6673d487325030ee0de360cf9a5e8",
+      "revision": "1ba73b5240c534c5c9653fe14a950b015a06b8c6",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "vi",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "dialogVisible": true,
+      "dialogVisibleConfirmed": true,
+      "dialogTitle": "Nhập Gemini API key",
+      "readyState": "complete",
+      "renderedText": "Lấy key miễn phí ở Google AI Studio (aistudio.google.com). Key chỉ lưu trong máy bạn. Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — không cần OCR.",
+      "textLength": 156,
+      "expectedSeparator": "ngữ cảnh — không cần OCR",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    },
+    {
+      "side": "after",
+      "scenario": "key-dialog-vi",
+      "file": "after-key-dialog-vi-1280x900-vi.png",
+      "sha256": "cbbfba52fdc8f7e81712c6025dd919935fd6673d487325030ee0de360cf9a5e8",
+      "revision": "ea919b29ac2111b8f0b5759c7a86057a98bc51f4",
+      "viewport": [
+        1280,
+        900
+      ],
+      "deviceScaleFactor": 2,
+      "theme": "light",
+      "language": "vi",
+      "syntheticState": "fixture projection of index.html, no project or image loaded, no API key typed",
+      "dialogVisible": true,
+      "dialogVisibleConfirmed": true,
+      "dialogTitle": "Nhập Gemini API key",
+      "readyState": "complete",
+      "renderedText": "Lấy key miễn phí ở Google AI Studio (aistudio.google.com). Key chỉ lưu trong máy bạn. Gemini đọc chữ trực tiếp từ ảnh và dịch theo ngữ cảnh — không cần OCR.",
+      "textLength": 156,
+      "expectedSeparator": "ngữ cảnh — không cần OCR",
+      "separatorObserved": true,
+      "browser": "Chrome/159.0.8154.113"
+    }
+  ]
+}
