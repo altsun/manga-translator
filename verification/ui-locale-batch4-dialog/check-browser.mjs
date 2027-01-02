@@ -39,8 +39,8 @@ mkdirSync(join(OUT, "screenshots"), { recursive: true });
 const VIEWPORT = { width: 1280, height: 900, deviceScaleFactor: 2 };
 const THEME = "light";
 const SCENARIOS = [
-  { locale: "en", slug: "key-dialog-en", expected: "context — no OCR needed" },
-  { locale: "vi", slug: "key-dialog-vi", expected: "ngữ cảnh — không cần OCR" },
+  { locale: "en", slug: "key-dialog-en", expected: "context — no OCR needed", expectedTitle: "Enter Gemini API key" },
+  { locale: "vi", slug: "key-dialog-vi", expected: "ngữ cảnh — không cần OCR", expectedTitle: "Nhập Gemini API key" },
 ];
 
 const lucideStub = `window.lucide = { createIcons() {
@@ -126,14 +126,28 @@ async function capture({ root, revision, side, scenario }) {
     await cdp("Emulation.setDeviceMetricsOverride", { ...VIEWPORT, mobile: false }, sessionId);
     await cdp("Page.navigate", { url: "http://127.0.0.1:" + server.address().port + "/index.html" }, sessionId);
 
+    // Wait for the app's module init to wire the click handler: a click must
+    // actually un-hide the dialog, not just see the elements exist.
     let ready = false;
-    for (let attempt = 0; attempt < 200 && !ready; attempt++) {
+    for (let attempt = 0; attempt < 300 && !ready; attempt++) {
       await wait(50);
-      ready = await evaluate('Boolean(window.lucide && document.querySelector("#btnKey") && document.querySelector("#keyModal"))', sessionId).catch(() => false);
+      ready = await evaluate(`(() => {
+        if (document.readyState !== "complete") return false;
+        if (!window.lucide) return false;
+        const btn = document.querySelector("#btnKey");
+        const modal = document.querySelector("#keyModal");
+        if (!btn || !modal || !document.querySelector("#uiLocale")) return false;
+        btn.classList.remove("hidden");
+        btn.click();
+        return !modal.classList.contains("hidden");
+      })()`, sessionId).catch(() => false);
     }
-    if (!ready) throw new Error("the editor did not become ready");
+    if (!ready) throw new Error("the editor did not become ready or the key dialog did not open");
 
     await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(THEME)}`, sessionId);
+    // The select's change handler applies the catalog; for the default locale
+    // confirm the title shows that locale's catalog text rather than assuming
+    // documentElement.lang alone means applyUiLocale ran.
     let switched = false;
     for (let attempt = 0; attempt < 100 && !switched; attempt++) {
       await wait(50);
@@ -142,24 +156,32 @@ async function capture({ root, revision, side, scenario }) {
         if (!select) return false;
         select.value = ${JSON.stringify(scenario.locale)};
         select.dispatchEvent(new Event("change", { bubbles: true }));
-        return document.documentElement.lang === ${JSON.stringify(scenario.locale)};
+        const title = document.querySelector('#keyModal [data-i18n="nhap-gemini-api-key"]');
+        return document.documentElement.lang === ${JSON.stringify(scenario.locale)} &&
+          !!title && title.textContent === ${JSON.stringify(scenario.expectedTitle)};
       })()`, sessionId).catch(() => false);
     }
     if (!switched) throw new Error("locale selector did not switch to " + scenario.locale);
 
-    await evaluate(`(() => { const btn = document.querySelector("#btnKey"); if (btn) { btn.classList.remove("hidden"); btn.click(); } })()`, sessionId);
-    await wait(400);
+    if (await evaluate('document.querySelector("#keyModal").classList.contains("hidden")', sessionId)) {
+      throw new Error("key dialog is not visible for locale " + scenario.locale);
+    }
+    await wait(300);
 
     const observed = await evaluate(`(() => {
       const p = document.querySelector("#keyModal p.muted");
+      const title = document.querySelector('#keyModal [data-i18n="nhap-gemini-api-key"]');
       return {
         renderedText: p ? p.innerText : null,
         textLength: p ? p.innerText.length : 0,
+        dialogTitle: title ? title.textContent : null,
         dialogVisible: !document.querySelector("#keyModal").classList.contains("hidden"),
+        readyState: document.readyState,
         locale: document.documentElement.lang,
         theme: document.documentElement.dataset.theme,
       };
     })()`, sessionId);
+    if (!observed.dialogVisible) throw new Error("key dialog is not visible for locale " + scenario.locale);
 
     const shot = await cdp("Page.captureScreenshot", { format: "png" }, sessionId);
     const file = side + "-" + scenario.slug + "-1280x900-" + scenario.locale + ".png";
@@ -177,6 +199,10 @@ async function capture({ root, revision, side, scenario }) {
       theme: observed.theme,
       language: observed.locale,
       syntheticState: "fixture projection of index.html, no project or image loaded, no API key typed",
+      dialogVisible: observed.dialogVisible,
+      dialogVisibleConfirmed: observed.dialogVisible === true,
+      dialogTitle: observed.dialogTitle,
+      readyState: observed.readyState,
       renderedText: observed.renderedText,
       textLength: observed.textLength,
       expectedSeparator: scenario.expected,
@@ -207,4 +233,4 @@ writeFileSync(join(OUT, "screenshots", "receipt.json"), JSON.stringify({
   browser: rows[0].browser,
   screenshots: rows,
 }, null, 2) + "\n");
-console.log(JSON.stringify({ out: OUT, rows: rows.map((r) => ({ side: r.side, scenario: r.scenario, separatorObserved: r.separatorObserved, file: r.file })) }, null, 2));
+console.log(JSON.stringify({ out: OUT, rows: rows.map((r) => ({ side: r.side, scenario: r.scenario, dialogVisible: r.dialogVisible, separatorObserved: r.separatorObserved, file: r.file })) }, null, 2));
