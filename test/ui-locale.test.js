@@ -406,14 +406,131 @@ test("applying a locale also refreshes the labels and panels that bypass data-i1
   assert.match(labels, /uiTextIn\(null, "lam-lai"\)/);
 });
 
+// Observe actual writes, rather than guessing JavaScript tokens from source.
+// All inputs are synthetic. No browser/network, HTML parsing or project state.
+function plainTextOracle(apply) {
+  const htmlWrites = [];
+  const mismatches = [];
+  const keys = [
+    "menu.save", "dan-url", "moi-dong-mot-url-trang-web-doc-qua-jina", "meo-bat",
+    "khung-de-zoom", "hoan-tac-4", "bat", "o-thanh-chuong-de-bo-qua-tu-dong",
+    "lay-key-mien-phi-o", "key-chi-luu-trong-may-ban", "gemini-doc-chu-truc-tiep-tu-anh",
+    "ocr-theo-tung-vung", "tu-chon-font-giong-ban-goc-sau-ocr", "tang-toc-webgpu-gpu-metal",
+    "nhan-bong-bong", "dung-proxy-anh-khi-host-chan-cors",
+    "doc-url-trang-chuong-bang-jina-reader", "bang-thuat-ngu-bo-nho-dich-o-menu",
+    "synthetic <b> & literal",
+  ];
+  let assertions = 0;
+  function watch(obj, location) {
+    Object.defineProperty(obj, "innerHTML", {
+      get() { return ""; },
+      set() { htmlWrites.push(location); },
+    });
+    return obj;
+  }
+  function expect(condition, label) {
+    assertions++;
+    if (!condition) mismatches.push(label);
+  }
+  for (const locale of ["en", "vi", "bogus"]) {
+    const resolved = locale === "en" ? "en" : "vi";
+    const groups = { plain: [], iconText: [], append: [], attrs: [] };
+    const expected = (key) => key === "menu.save" ? (resolved === "en" ? "Save" : "Lưu")
+      : key === "synthetic <b> & literal" ? "synthetic <b> & literal" : uiText(key, resolved);
+    for (const key of keys) {
+      const icon = watch({ nodeType: 1 }, "icon");
+      const node = watch({ nodeType: 3, textContent: "old" }, "text node");
+      const element = (children, hasIcon, location) => watch({
+        childNodes: children, textContent: "unchanged",
+        getAttribute(name) { return name === "data-i18n" ? key : null; },
+        querySelector() { return hasIcon ? icon : null; },
+        append(child) { this.childNodes.push(child); },
+      }, location);
+      groups.plain.push([key, element([], false, "plain")]);
+      groups.iconText.push([key, element([icon, node], true, "existing icon text"), icon, node]);
+      groups.append.push([key, element([icon], true, "append icon text"), icon]);
+      for (const attr of UI_I18N_ATTRS) {
+        const target = watch({
+          getAttribute(name) { return name === "data-i18n-" + attr ? key : null; },
+          setAttribute(name, value) { this[name] = value; },
+        }, "attribute");
+        groups.attrs.push([key, target, attr]);
+      }
+    }
+    const doc = {
+      documentElement: watch({ lang: "unset" }, "document element"),
+      createTextNode: (value) => watch({ nodeType: 3, textContent: value }, "appended node"),
+      querySelectorAll(selector) {
+        if (selector === "[data-i18n]") return [
+          ...groups.plain, ...groups.iconText, ...groups.append,
+        ].map(([, element]) => element);
+        return groups.attrs.filter(([, , attr]) => selector === "[data-i18n-" + attr + "]")
+          .map(([, target]) => target);
+      },
+    };
+    expect(apply(doc, locale) === resolved, "resolved locale");
+    expect(doc.documentElement.lang === resolved, "document language");
+    for (const [key, el] of groups.plain) expect(el.textContent === expected(key), "plain");
+    for (const [key, el, icon, node] of groups.iconText) {
+      expect(el.childNodes.length === 2 && el.childNodes[0] === icon && el.childNodes[1] === node
+        && node.textContent === expected(key) && el.textContent === "unchanged", "icon text");
+    }
+    for (const [key, el, icon] of groups.append) {
+      expect(el.childNodes.length === 2 && el.childNodes[0] === icon
+        && el.childNodes[1].nodeType === 3 && el.childNodes[1].textContent === expected(key)
+        && el.textContent === "unchanged", "icon append");
+    }
+    for (const [key, target, attr] of groups.attrs) expect(target[attr] === expected(key), "attribute");
+  }
+  return { htmlWrites, mismatches, assertions };
+}
+
+test("locale DOM-write oracle distinguishes real writes from comment/string syntax", async () => {
+  const source = fs.readFileSync(new URL("../src/ui-locale.js", import.meta.url), "utf8");
+  const anchor = "element.textContent = value;";
+  assert.equal(source.split(anchor).length, 2, "unique current plain-text assignment");
+  const worlds = [
+    ["actual", anchor, "", 0],
+    ["comment", anchor, "// innerHTML only in explanatory comment\n", 0],
+    ["literal", anchor, 'const note = "a//b"; void note; ', 0],
+    ["block comment", anchor, "/* innerHTML only in explanatory comment */ ", 0],
+    ["line-marker write", anchor, 'const note = "a//b"; void note; element.innerHTML = value; ', 57],
+    ["block-marker write", anchor, 'const a = "/*"; element.innerHTML = value; const b = "*/"; void a; void b; ', 57],
+    ["bracket write", anchor, 'element["innerHTML"] = value; ', 57],
+    ["icon branches write", "if (icon && element.childNodes?.length) {",
+      "if (icon) element.innerHTML = value; ", 114],
+    ["attribute write", "element.setAttribute?.(attr, uiText(key, resolved));",
+      "element.innerHTML = uiText(key, resolved); ", 171],
+  ];
+  let falseAccepts = 0;
+  let falseRejects = 0;
+  for (const [name, site, prefix, count] of worlds) {
+    // Execute only the exact local self-contained module and these inert
+    // source mutations; all writes target the synthetic DOM above.
+    assert.equal(source.split(site).length, 2, name + ' unique mutation site');
+    const mutated = source.replace(site, prefix + site);
+    const unsafe = count > 0;
+    const mod = await import("data:text/javascript;base64," + Buffer.from(mutated, "utf8").toString("base64"));
+    const result = plainTextOracle(mod.applyUiLocale);
+    assert.equal(result.assertions, 348, name + " coverage");
+    assert.deepEqual(result.mismatches, [], name + " plain-text behavior");
+    const detected = result.htmlWrites.length > 0;
+    falseAccepts += unsafe && !detected ? 1 : 0;
+    falseRejects += !unsafe && detected ? 1 : 0;
+    assert.equal(detected, unsafe, name);
+    assert.equal(result.htmlWrites.length, count, name + " exact writes");
+  }
+  assert.deepEqual({ falseAccepts, falseRejects }, { falseAccepts: 0, falseRejects: 0 });
+});
+
 // Batch 3: sentences that wrap part of themselves in bold markup are built
 // from per-fragment catalog entries, so applyUiLocale keeps writing plain
 // textContent only (no catalog value is ever interpreted as HTML).
 test("batch 3: catalogue values are applied as plain text, never as markup", () => {
-  const source = fs.readFileSync(new URL("../src/ui-locale.js", import.meta.url), "utf8");
-  // Strip comments so explanatory prose cannot break this source contract.
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-  assert.doesNotMatch(code, /innerHTML/, "locale application must not write HTML");
+  const observed = plainTextOracle(applyUiLocale);
+  assert.equal(observed.assertions, 348);
+  assert.deepEqual(observed.mismatches, [], "plain-text result");
+  assert.deepEqual(observed.htmlWrites, [], "locale application must not write HTML");
   assert.doesNotMatch(html, /data-i18n-html/, "markup must not be stored in catalog values");
   const parts = [
     "dan-url", "moi-dong-mot-url-trang-web-doc-qua-jina", "meo-bat", "khung-de-zoom",
