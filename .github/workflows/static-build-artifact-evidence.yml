@@ -1,0 +1,79 @@
+name: Retain static build verification evidence only
+
+'on':
+  pull_request:
+    branches: [fork-main]
+    types: [opened]
+    paths: ['.github/workflows/static-build-artifact-evidence.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  retain:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'opened' &&
+      github.run_attempt == 1 &&
+      github.repository == 'altsun/manga-translator' &&
+      github.repository_id == '1469579118' &&
+      github.event.repository.private == false &&
+      github.actor_id == '23631165' &&
+      github.event.sender.id == 23631165 &&
+      github.event.pull_request.user.id == 23631165 &&
+      github.event.pull_request.head.repo.id == 1469579118 &&
+      github.event.pull_request.base.repo.id == 1469579118 &&
+      github.event.pull_request.base.ref == 'fork-main' &&
+      github.event.pull_request.base.sha == '8b4adc3c22bc7cc9a24c760741aba03d0ae34d25' &&
+      github.event.pull_request.head.ref == 'mana/static-build-artifact-evidence-once-20270102'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out reviewed PR verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: policy
+          persist-credentials: false
+          set-safe-directory: false
+          fetch-depth: 1
+      - name: Check out exact accepted static source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8b4adc3c22bc7cc9a24c760741aba03d0ae34d25
+          path: source
+          persist-credentials: false
+          set-safe-directory: false
+          fetch-depth: 1
+      - name: Use the existing exact Node pin
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Install existing locked browser dependencies
+        working-directory: source
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - name: Check independent synthetic archive controls
+        run: python3 -B policy/verification/static-build-artifact-evidence/build.py --self-test
+      - name: Verify deterministic static staging and retain nonrelease bytes
+        run: python3 -B policy/verification/static-build-artifact-evidence/build.py
+        env:
+          ARTIFACT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          ARTIFACT_PR_REF: ${{ github.event.pull_request.head.ref }}
+          ARTIFACT_PR_ACTION: ${{ github.event.action }}
+          ARTIFACT_PR_NUMBER: ${{ github.event.pull_request.number }}
+      - name: Retain verification-only public static evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: manga-translator-static-build-verification-only
+          path: |
+            evidence-static/static-stage-verification-only.tar
+            evidence-static/manifest.json
+            evidence-static/receipt.json
+            evidence-static/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: false
+          overwrite: false
+          archive: true
