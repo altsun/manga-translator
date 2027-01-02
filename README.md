@@ -1,5 +1,9 @@
 # Manga Translator
 
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/altsun)
+
+[Support this project on GitHub Sponsors](https://github.com/sponsors/altsun)
+
 🇬🇧 English · [🇻🇳 Tiếng Việt](./README.vi.md)
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).
